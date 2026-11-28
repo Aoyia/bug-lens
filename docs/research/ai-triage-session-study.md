@@ -1,5 +1,8 @@
 # Bug Lens 历史会话与数据包消费深度调研报告：面向 AI Agent 的实证研究与优化架构
 
+> [!NOTE]
+> **历史调研快照说明**：本文档为历史实证研究快照，成文于旧版 TypeScript Triage CLI 尚存在时期（记录了早期 `data/*.js` 证据包、33 个 Antigravity 会话、WorkBuddy 会话 `fe1a7f96` 及 87 个真实导出包的实证取证数据）。自 `v0.7.44` 起，旧版 TS Triage CLI 已下线移除，全面由原生 Rust CLI [`crates/bug-lens-cli/`](../../crates/bug-lens-cli/Cargo.toml)（`.agents/skills/bug-lens-triage/bin/bug-lens-cli`）取代；下文正文引用的旧版 TS CLI 路径、代码行号与历史数据包结构均作为原始研究记录完整保留，现行架构与工具链状态请参见 [`docs/specifications/triage-toolchain-roadmap.md`](../specifications/triage-toolchain-roadmap.md)。
+
 ## 1. 执行摘要与核心论点
 
 ### 1.1 调研背景与全景范围

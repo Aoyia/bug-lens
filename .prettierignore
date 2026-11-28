@@ -8,4 +8,7 @@ crates/*/target
 site/dist
 site/.astro
 site/pnpm-lock.yaml
+demo-studio
+e2e/fixtures/triage-workbench/dist
+tests/fixtures/triage-golden/*.zip
 

@@ -1,5 +1,5 @@
 import { render } from "preact";
-import { OptionsApp } from "../../components/options/OptionsApp";
+import { OptionsApp } from "../../options/OptionsApp";
 
 const container = document.getElementById("app");
 if (container) {

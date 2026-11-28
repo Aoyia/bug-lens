@@ -27,7 +27,7 @@ node scripts/release-bump.mjs <version>
 - `crates/bug-lens-cli/Cargo.toml` (`version`)
 - `crates/bug-lens-cli/Cargo.lock` (`bug-lens-cli` `version`)
 - `src/manifest.json` (`version`)
-- `src/components/options/OptionsApp.tsx` (`.sidebar-footer` 兜底版本号)
+- `src/options/OptionsApp.tsx` (`.sidebar-footer` 兜底版本号)
 - `CHROMEWEBSTORE.md` (`Version Alignment` 与 `dist-zip/bug-lens-v<version>.zip`)
 - `README.md` (`bug-lens-v<version>.zip` 下载链接)
 - `README_zh.md` (`bug-lens-v<version>.zip` 下载链接)

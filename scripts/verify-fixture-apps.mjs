@@ -105,8 +105,8 @@ async function runVerification() {
   const resultsTable = [];
 
   try {
-    // 2. 真实启动 Playwright Chromium 无头浏览器
-    browser = await chromium.launch({ headless: true });
+    // 2. 真实启动 Playwright Chromium 有头浏览器
+    browser = await chromium.launch({ headless: false });
 
     for (const target of TARGETS) {
       const targetName = `${target.framework}-${target.mode}`;

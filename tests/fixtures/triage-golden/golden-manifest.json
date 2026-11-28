@@ -1,0 +1,79 @@
+{
+  "manifestVersion": 1,
+  "generatedAt": "2026-11-27T13:57:44.832Z",
+  "schemaVersion": 4,
+  "extensionVersion": "0.7.44",
+  "packs": [
+    {
+      "id": "session-form-bug",
+      "filename": "golden-session-form-bug.zip",
+      "kind": "session",
+      "sha256": "10c2c2446a5d735448786755c25dd25fa9bf75df3a8d913120ce93fe05a0d9a2",
+      "byteLength": 2634918,
+      "anchors": {
+        "failedUrlSubstr": "/api/triage/approval/submit",
+        "businessErrorUrlSubstr": "/api/triage/approval/precheck",
+        "businessErrorCode": 50001,
+        "businessErrorKeyword": "APPROVAL_PRECHECK_BLOCKED",
+        "requestBodyFieldKey": "standbyEnabled",
+        "jsonPathTargetUrlSubstr": "/api/triage/form/definition",
+        "jsonPathQuery": "data.definition.form.elements[0].id",
+        "jsonPathExpectedValue": "ssd_a",
+        "searchKeyword": "STANDBY_CONFIG_MISSING",
+        "consoleErrorSubstr": "standbyOptions",
+        "sceneSelectorSubstr": "ssd_a_container",
+        "sceneExpectedSubstr": "仅提交并保留其余 standby 窗口显示"
+      },
+      "groundTruth": {
+        "rootCauseSummary": "提交审批接口 /api/triage/approval/submit 返回 HTTP 500 STANDBY_CONFIG_MISSING，前端 resolveStandbyOptionsFromServer 未判空直接读取 standbyConfig.standbyOptions.length 抛出未捕获 TypeError，随后 350ms 定时器异常隐藏 #ssd_a_options 导致备用窗口列表消失。",
+        "targetSourceFile": "e2e/fixtures/triage-workbench/src/components/ApprovalFormWorkbench.vue"
+      },
+      "evalPrompt": "请基于证据包 golden-session-form-bug.zip 诊断 BPM 审批表单提交异常与备用窗口消失问题，给出根因、复现证据链及修复建议。"
+    },
+    {
+      "id": "screenshot-layout-bug",
+      "filename": "golden-screenshot-layout-bug.zip",
+      "kind": "screenshot",
+      "sha256": "28a4b525f6bdc4e944c2f615aea18eb5a212c69e44fcda0d355a6eb8ad6b3cde",
+      "byteLength": 150353,
+      "anchors": {
+        "componentName": "PlanTableBoard",
+        "componentFileSubstr": "PlanTableBoard.vue",
+        "selectorSubstr": "#plan-cell-compact",
+        "cssProperty": "white-space",
+        "winningRuleStylesheetSubstr": "table-override.css",
+        "cascadeSearchKeyword": "keep-all",
+        "layoutIssueTypes": ["text_overflow", "flex_squeeze", "grid_overflow"],
+        "annotationSubstrs": [
+          "表格单元格文字不折行被截断",
+          "Portal 下拉浮层过宽溢出视口"
+        ]
+      },
+      "groundTruth": {
+        "rootCauseSummary": "table-override.css 覆写了 base.css 的表格单元格折行策略（white-space: nowrap; word-break: keep-all; text-overflow: ellipsis），引发 #plan-cell-compact 文本截断、#plan-action-bar 弹性挤压及 #plan-metrics-grid 网格溢出；同时 Teleport 挂载到 body 的 #portal-dropdown-menu 固定宽度 1560px 超出视口。",
+        "targetSourceFile": "e2e/fixtures/triage-workbench/src/styles/table-override.css"
+      },
+      "evalPrompt": "请基于证据包 golden-screenshot-layout-bug.zip 定位发布排期看板表格截断、按钮挤压、网格溢出与 Portal 浮层越界的原因，并指出覆写样式所在文件。"
+    },
+    {
+      "id": "session-auth-no-scene",
+      "filename": "golden-session-auth-no-scene.zip",
+      "kind": "session",
+      "sha256": "81e53cf4ef8466a747f1e27c38163e705160cf5ea187a9369cd131e8b4b4a2c7",
+      "byteLength": 290975,
+      "anchors": {
+        "failedUrlSubstr": "/api/triage/auth/profile",
+        "expectedHttpStatus": 401,
+        "searchKeyword": "TOKEN_EXPIRED",
+        "headerKeyword": "WWW-Authenticate",
+        "consoleErrorSubstr": "TOKEN_EXPIRED",
+        "expectedSceneCount": 0
+      },
+      "groundTruth": {
+        "rootCauseSummary": "附件预览请求 GET /api/triage/auth/profile 携带过期 Bearer Token，网关返回 HTTP 401（响应头含 WWW-Authenticate，正文 code=AUTH_401 / msg=TOKEN_EXPIRED），前端捕获异常后打印控制台错误并展示 #auth-error-panel。",
+        "targetSourceFile": "e2e/fixtures/triage-workbench/src/components/AuthPortalPanel.vue"
+      },
+      "evalPrompt": "请基于证据包 golden-session-auth-no-scene.zip（未标记问题现场）排查附件预览加载失败的网络与控制台证据，定位鉴权失败根因。"
+    }
+  ]
+}

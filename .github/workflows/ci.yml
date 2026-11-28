@@ -128,7 +128,7 @@ jobs:
 
       - name: Test Triage Skill CLI
         shell: bash
-        run: npx tsx --test tests/triage-cli-contract.test.ts tests/triage-cli-pack.test.ts tests/triage-cli-query.test.ts tests/triage-cli-tools.test.ts tests/triage-cli-bundle.test.ts tests/triage-cli-skill-contract.test.ts
+        run: npx tsx --test tests/triage-cli/triage-cli-contract.test.ts tests/triage-cli/triage-cli-bundle.test.ts tests/triage-cli/triage-cli-skill-contract.test.ts tests/triage-cli/triage-cli-golden-e2e.test.ts
 
   site-build:
     name: Website Typecheck & Build

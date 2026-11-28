@@ -10,7 +10,7 @@ import {
   waitForDownloadCompletion,
   type DownloadTimingStats,
 } from "../../domain/download-path-resolver";
-import type { CdpEvidenceCollector } from "../../evidence/cdp-evidence-collector";
+import type { CdpEvidenceCollector } from "../../recording/cdp-evidence-collector";
 import type { ContentScriptManager } from "../../recording/content-script-manager";
 import type { InteractionCapture } from "../../recording/interaction-capture";
 import type { IssueSceneCapture } from "../../recording/issue-scene-capture";

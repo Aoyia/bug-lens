@@ -304,6 +304,34 @@ export class CdpPopup {
     );
   }
 
+  async fill(selector: string, value: string): Promise<void> {
+    await this.waitForSelector(selector);
+    await this.evaluate(
+      `(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        if (!(el instanceof HTMLInputElement) && !(el instanceof HTMLTextAreaElement)) {
+          throw new Error("ACTION_POPUP_FILL_UNSUPPORTED: " + ${JSON.stringify(selector)});
+        }
+        el.focus();
+        const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+        if (setter) setter.call(el, ${JSON.stringify(value)});
+        else el.value = ${JSON.stringify(value)};
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      })()`
+    );
+    await poll(
+      () =>
+        this.evaluate<string>(
+          `document.querySelector(${JSON.stringify(selector)})?.value ?? ""`
+        ),
+      (val) => val === value,
+      2_000,
+      `ACTION_POPUP_FILL_TIMEOUT: selector=${selector}`
+    );
+  }
+
   async evaluate<T>(expression: string): Promise<T> {
     const result = await this.send<{
       result?: { value?: T; unserializableValue?: string };

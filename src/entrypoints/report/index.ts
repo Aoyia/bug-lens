@@ -10,7 +10,7 @@ import type { IssueScenePreview } from "../../preview/issue-scene-view";
 import { EvidenceReportView } from "../../preview/evidence-report-view";
 import { bindWorkspaceResizer } from "../../preview/workspace-resizer";
 import { applyI18n, t } from "../../shared/i18n";
-import "../../shared/components/truncated-text";
+import "../../shared/ui/truncated-text";
 
 type StaticReportData = {
   protocolVersion: 3;

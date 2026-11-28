@@ -64,7 +64,7 @@ const targets = [
       ),
   },
   {
-    relPath: "src/components/options/OptionsApp.tsx",
+    relPath: "src/options/OptionsApp.tsx",
     replace: (content) =>
       content.replace(
         new RegExp(`(:\\s*")${escapeRegExp(oldVersion)}("\\})`),

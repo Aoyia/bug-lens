@@ -1,5 +1,5 @@
 import { render } from "preact";
-import { PopupApp } from "../../components/popup/PopupApp";
+import { PopupApp } from "../../popup/PopupApp";
 
 const container = document.getElementById("app");
 if (container) {

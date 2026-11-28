@@ -2240,7 +2240,10 @@ export class RecordingWidget {
     const safeDuration = Number.isFinite(durationMs)
       ? Math.max(0, durationMs)
       : 260;
-    if (safeDuration <= 0) {
+    if (
+      safeDuration <= 0 ||
+      (typeof document !== "undefined" && document.hidden)
+    ) {
       this.unmount();
       return Promise.resolve();
     }

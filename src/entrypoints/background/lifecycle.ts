@@ -426,9 +426,14 @@ export function createSessionLifecycle(
     ) {
       throw new Error(t("sessionNotContinuable"));
     }
-    const tab = (
-      await chrome.tabs.query({ active: true, currentWindow: true })
-    )[0];
+    const tab =
+      (await chrome.tabs.query({ active: true, currentWindow: true }))[0] ??
+      (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0] ??
+      (await chrome.tabs.query({ active: true })).find(
+        (entry) =>
+          typeof entry.id === "number" &&
+          Boolean(entry.url && /^https?:/.test(entry.url))
+      );
     if (!tab?.id) throw new Error(t("failedToReadTabForResume"));
     return startSession({
       tabId: tab.id,

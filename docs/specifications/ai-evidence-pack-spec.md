@@ -1,5 +1,8 @@
 # 面向 AI 的 Bug Lens 证据包格式规范、体积瘦身与捕获机制架构方案 (v2.0)
 
+> [!NOTE]
+> **规范状态说明（对齐 `v0.7.44`）**：本文档定义面向 AI 优先（AI-First）的 v2.0 极简证据包演进目标架构。现行扩展代码（`src/export/export-manifest.ts`）导出格式为 `EXPORT_FORMAT_VERSION = "3.0"` / `EXPORT_SCHEMA_VERSION = 4`（仍输出 `data/session-data.js`、`data/network-details.js` 与离线查看器）；消费端已由原生 Rust CLI [`crates/bug-lens-cli/`](../../crates/bug-lens-cli/Cargo.toml) 接管，并在 `open_pack` 阶段自动剥壳派生标准 `data/session-data.json` 与 `data/network-details.json`。
+
 ## 1. 规范概述与架构演进
 
 ### 1.1 演进背景与问题定义
@@ -473,7 +476,7 @@ export interface DomStylesV2 {
    - 默认模式：导出 `ai-evidence-pack-*.zip`，执行纯 JSON 结构与 CAS 去重，不写入 `report.html`、`assets/` 与 `data/*.js`；
    - 兼容开关：在扩展选项（Options）中提供“包含离线可视化 HTML 查看器（Include Offline HTML Viewer）”多选框。若开启，系统在标准 JSON 导出之外，派生打包 `report.html`、`assets/` 并生成 `data/*.js` 包装文件。
 2. **消费端（Triage CLI & AI Agent Skill）自适应协议解析器**：
-   Triage 工具链（`src/triage-cli/pack/open.ts`）在解包并装载证据包时，执行如下判别流：
+   原生 Rust Triage CLI（`crates/bug-lens-cli/src/pack/open.rs`）在解包并装载证据包时，兼容如下双模演进判别流：
    ```
    检查归档文件列表:
    ├── 优先匹配: session-data.json
@@ -702,7 +705,7 @@ export interface ConsoleAggregateRecord {
 
 #### 4.1.1 现状盲区分析
 
-源码 `src/recording/interaction-capture.ts:500-550` 仅在用户鼠标按下（`mousedown`）或按键按下（`keydown`）的瞬间同步触发截图。
+源码 `src/recording/interaction-capture.ts` 仅在用户鼠标按下（`mousedown`）或按键按下（`keydown`）的瞬间同步触发截图。
 
 - 下拉菜单展开动画通常需要 150ms~300ms；
 - 异步网络请求响应需要 200ms~1000ms；
@@ -879,7 +882,7 @@ Target Element: <ul class="el-select-dropdown__list"> (挂载于 body)
 
 ### 5.2 计算样式采样属性集扩展 (32 个核心排版属性)
 
-彻底废弃 `dom-snapshot.ts:520` 仅采集 11 个属性的硬编码机制，扩展为包含现代排版、定位与换行关键属性的 32 项集合：
+彻底废弃 `src/entrypoints/content/collector/dom-snapshot.ts` 仅采集有限硬编码样式属性的机制，扩展为包含现代排版、定位与换行关键属性的 32 项集合：
 
 ```typescript
 export const AI_CRITICAL_CSS_PROPERTIES = [
@@ -1083,7 +1086,7 @@ export interface CssWinnerRule {
 
 ### 8.1 导出端配置选项结构 (Options Contract)
 
-在扩展程序选项模型（`src/storage/options-storage.ts`）中增加 `aiEvidencePack` 配置分支：
+在扩展程序配置模型（`src/shared/settings.ts` 的 `AppSettings` / `AiSettings`）中规划增加 `aiEvidencePack` 配置分支：
 
 ```typescript
 export interface AiEvidencePackExportOptions {
@@ -1114,11 +1117,11 @@ export const DEFAULT_AI_EXPORT_OPTIONS: AiEvidencePackExportOptions = {
 };
 ```
 
-### 8.2 与 Milestone 3（Triage 工具链与 Skill 升级）的协同契约
+### 8.2 与 Triage 工具链及 Skill 演进的协同契约
 
 1. **输入契约保证**：
-   本规范导出的 `manifest.json`、`session-data.json`、`network-details.json` 与 `network/blobs/` 构成了 Milestone 3 消费端的标准输入。
+   本规范演进后的 `manifest.json`、`session-data.json`、`network-details.json` 与 `network/blobs/` 构成了 Triage 工具链的标准输入。
 2. **CLI 读取优先级契约**：
-   `src/triage-cli/pack/open.ts` 必须优先检查并读取 `session-data.json`；若命中则直接走流式按需加载，不再执行磁盘双写派生；
+   `crates/bug-lens-cli/src/pack/open.rs` 优先兼容现行 `data/session-data.js` 剥壳派生 `data/session-data.json`，演进支持 v2 规范后优先直读根目录 `session-data.json` 并保持基于 `PackStorage` 的磁盘按需读取。
 3. **Skill 排查指令适配**：
-   更新 `.agents/skills/bug-lens-triage/SKILL.md`，推荐 AI 优先读取 `summary` 与 `consoleSummary`，使用 `final-frame.jpg` 与 `step-N-settled.jpg` 确认视觉终态，通过 `dom-styles.json` 检索 CSS 规则，终结历史会话中的低效脚本编写摩擦。
+   配套更新 `.agents/skills/bug-lens-triage/SKILL.md`，推荐 AI 优先读取 `summary` 与 `consoleSummary`，使用 `final-frame.jpg` 与 `step-N-settled.jpg` 确认视觉终态，通过 `dom-styles.json` 检索 CSS 规则，终结历史会话中的低效脚本编写摩擦。

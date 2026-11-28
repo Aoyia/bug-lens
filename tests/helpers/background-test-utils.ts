@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type {
   ExportArtifact,
   RecordingSession,
-} from "../src/shared/protocol.ts";
+} from "../../src/shared/protocol.ts";
 
 /** 会话工厂：构造一个可用的 RecordingSession（默认 RECORDING 状态）。 */
 export function makeSession(
@@ -20,7 +20,7 @@ export function makeSession(
       initialTitle: "Example",
     },
     options: {
-      privacyMode: "standard",
+      privacyMode: "standard" as any,
       captureVideo: true,
       captureAudio: true,
       captureConsole: true,
@@ -28,7 +28,7 @@ export function makeSession(
       captureFrameworkState: true,
       mediaTimesliceMs: 1000,
       videoBitsPerSecond: 8_000_000,
-    },
+    } as any,
     timeline: { createdAtEpochMs: 1_700_000_000_000 },
     quality: {
       overall: "complete",

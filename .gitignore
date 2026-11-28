@@ -23,6 +23,7 @@ scripts/auto-commit.sh
 !.agents/skills/bug-lens-triage/**
 plans
 *.zip
+!tests/fixtures/triage-golden/*.zip
 test-results/
 /test-download*.mjs
 /test-ext-*/
@@ -35,8 +36,7 @@ memory.md
 worktrees/
 playwright-report/
 .random_sample*
-videos/
-/tools/
+/demo-studio/
 site/*-prototypes.html
 site/dist/
 site/.astro/

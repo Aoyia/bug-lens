@@ -4,7 +4,7 @@ import { setStorageBudgetListener } from "../../storage/storage-budget";
 import { StreamHealthMonitor } from "../../recording/stream-health-monitor";
 import { RecordingCoordinator } from "../../recording/recording-coordinator";
 import { ContentScriptManager } from "../../recording/content-script-manager";
-import { CdpEvidenceCollector } from "../../evidence/cdp-evidence-collector";
+import { CdpEvidenceCollector } from "../../recording/cdp-evidence-collector";
 import { InteractionCapture } from "../../recording/interaction-capture";
 import { NavigationCapture } from "../../recording/navigation-capture";
 import { IssueSceneCapture } from "../../recording/issue-scene-capture";

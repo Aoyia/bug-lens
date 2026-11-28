@@ -493,6 +493,18 @@ export class MediaProbe {
     });
   }
 
+  async waitForOverlayRemoved(
+    targetPage: Page,
+    timeoutMs = 5_000
+  ): Promise<boolean> {
+    return poll(
+      () => this.isOverlayRemoved(targetPage),
+      Boolean,
+      timeoutMs,
+      "OVERLAY_REMOVE_TIMEOUT"
+    );
+  }
+
   async snapshot(
     sessionId: string,
     targetTabId: number

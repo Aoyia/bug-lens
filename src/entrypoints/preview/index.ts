@@ -27,7 +27,7 @@ import {
   resolveUpgradeBannerReason,
   updateQuickExportGuideState,
 } from "../../domain/quick-export-guide";
-import "../../shared/components/truncated-text";
+import "../../shared/ui/truncated-text";
 
 const i18nReady = (async () => {
   await initI18nPreference();

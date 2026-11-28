@@ -44,7 +44,20 @@ function run(
   return new Promise((resolve, reject) => {
     execFile(file, args, { timeout }, (error, stdout, stderr) => {
       if (error) {
-        const code = (error as NodeJS.ErrnoException).code ?? "";
+        const execErr = error as NodeJS.ErrnoException & {
+          killed?: boolean;
+          signal?: NodeJS.Signals | null;
+        };
+        if (execErr.killed) {
+          const signalSuffix = execErr.signal ? ` (${execErr.signal})` : "";
+          reject(
+            new Error(
+              `${path.basename(file)} timed out after ${timeout}ms${signalSuffix}`
+            )
+          );
+          return;
+        }
+        const code = execErr.code ?? "";
         const detail = stderr.trim() || error.message;
         reject(
           new Error(
@@ -114,6 +127,58 @@ function appleScriptString(value: string): string {
   return `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 }
 
+const MACOS_VIRTUAL_KEYCODES: Record<string, number> = {
+  a: 0,
+  s: 1,
+  d: 2,
+  f: 3,
+  h: 4,
+  g: 5,
+  z: 6,
+  x: 7,
+  c: 8,
+  v: 9,
+  b: 11,
+  q: 12,
+  w: 13,
+  e: 14,
+  r: 15,
+  y: 16,
+  t: 17,
+  "1": 18,
+  "2": 19,
+  "3": 20,
+  "4": 21,
+  "6": 22,
+  "5": 23,
+  "9": 25,
+  "7": 26,
+  "8": 28,
+  "0": 29,
+  o: 31,
+  u: 32,
+  i: 34,
+  p: 35,
+  l: 37,
+  j: 38,
+  k: 40,
+  n: 45,
+  m: 46,
+};
+
+/**
+ * 将单字符主键映射为 macOS HIToolbox 虚拟键码。
+ */
+export function macOSVirtualKeyCodeForKey(key: string): number {
+  const code = MACOS_VIRTUAL_KEYCODES[key.toLocaleLowerCase()];
+  if (code === undefined) {
+    throw new Error(
+      `ACTION_SHORTCUT_UNSUPPORTED: 不支持的 macOS 虚拟键码 ${JSON.stringify(key)}`
+    );
+  }
+  return code;
+}
+
 function macOSPermissionHost(): string {
   return (
     process.env.E2E_PERMISSION_HOST_APP ??
@@ -124,7 +189,7 @@ function macOSPermissionHost(): string {
 }
 
 export function isMacOSInputPermissionError(error: unknown): boolean {
-  return /not allowed to send keystrokes|不允许发送按键|accessibility permission|辅助功能权限|\(1002\)|-2700|-1712|AppleEvent|ETIMEDOUT|killed/i.test(
+  return /not allowed to send keystrokes|不允许发送按键|accessibility permission|辅助功能权限|\(1002\)|not authorized to send apple events|-1743/i.test(
     String(error)
   );
 }
@@ -138,8 +203,10 @@ export async function checkMacOSAccessibilityPermission(): Promise<{
   }
   try {
     const { stdout } = await run("/usr/bin/osascript", [
+      "-l",
+      "JavaScript",
       "-e",
-      'tell application "System Events" to get UI elements enabled',
+      'ObjC.import("ApplicationServices"); String(Boolean($.AXIsProcessTrusted()));',
     ]);
     if (stdout.trim() === "true") {
       return { granted: true };
@@ -147,7 +214,7 @@ export async function checkMacOSAccessibilityPermission(): Promise<{
     return {
       granted: false,
       error: new Error(
-        "osascript failed: Accessibility permission is disabled (-2700)"
+        "Accessibility permission is disabled (AXIsProcessTrusted=false)"
       ),
     };
   } catch (error) {
@@ -173,6 +240,69 @@ export function formatMacOSInputPermissionError(
   ].join("\n");
 }
 
+function buildMacOSFocusHelpersJxa(): string {
+  return [
+    'ObjC.import("AppKit");',
+    'ObjC.import("ApplicationServices");',
+    'ObjC.import("Foundation");',
+    "function unwrapName(app) {",
+    "  if (!app || app.isNil()) return '';",
+    "  var nameObj = app.localizedName;",
+    "  return nameObj && !nameObj.isNil() ? ObjC.unwrap(nameObj) : '';",
+    "}",
+    "function findTargetApp(pid, appName) {",
+    "  if (pid) {",
+    "    var byPid = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);",
+    "    if (byPid && !byPid.isNil()) return byPid;",
+    "  }",
+    "  var apps = $.NSWorkspace.sharedWorkspace.runningApplications;",
+    "  var count = apps.count;",
+    "  for (var i = 0; i < count; i++) {",
+    "    var candidate = apps.objectAtIndex(i);",
+    "    if (unwrapName(candidate) === appName) return candidate;",
+    "  }",
+    "  return null;",
+    "}",
+    "function ensureFrontmost(targetApp, pid, appName) {",
+    "  if (targetApp) {",
+    "    targetApp.activateWithOptions($.NSApplicationActivateIgnoringOtherApps);",
+    "  }",
+    "  var targetPid = targetApp ? Number(targetApp.processIdentifier) : (pid || 0);",
+    "  var deadline = Date.now() + 1500;",
+    "  while (Date.now() < deadline) {",
+    "    var front = $.NSWorkspace.sharedWorkspace.frontmostApplication;",
+    "    if (front && !front.isNil()) {",
+    "      var fPid = Number(front.processIdentifier);",
+    "      var fName = unwrapName(front);",
+    "      if (targetPid ? fPid === targetPid : fName === appName) {",
+    "        return { ok: true, frontName: fName, frontPid: fPid };",
+    "      }",
+    "    }",
+    "    $.NSThread.sleepForTimeInterval(0.025);",
+    "  }",
+    "  var cur = $.NSWorkspace.sharedWorkspace.frontmostApplication;",
+    "  return {",
+    "    ok: false,",
+    "    frontName: unwrapName(cur),",
+    "    frontPid: cur && !cur.isNil() ? Number(cur.processIdentifier) : 0",
+    "  };",
+    "}",
+  ].join(" ");
+}
+
+type MacOSPreflightResult = {
+  trusted: boolean;
+  frontName: string;
+  frontPid: number;
+};
+
+type MacOSPressResult = {
+  ok: boolean;
+  reason?: string;
+  frontName?: string;
+  frontPid?: number;
+};
+
 class MacOSShortcutDriver implements NativeShortcutDriver {
   private readonly browserAppName: string;
   private readonly browserPid?: number;
@@ -182,44 +312,19 @@ class MacOSShortcutDriver implements NativeShortcutDriver {
     this.browserPid = browserPid;
   }
 
-  private async activateProcess(): Promise<void> {
-    if (this.browserPid) {
-      const jxa = [
-        'ObjC.import("AppKit");',
-        `var app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(${this.browserPid});`,
-        "if (app && !app.isNil()) {",
-        "  app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps);",
-        "}",
-      ].join(" ");
-      try {
-        await run("/usr/bin/osascript", ["-l", "JavaScript", "-e", jxa]);
-        return;
-      } catch {
-        // JXA 激活失败安全回退
-      }
-    }
-    const browserName = appleScriptString(
-      validateBrowserName(this.browserAppName)
-    );
-    await run("/usr/bin/osascript", [
-      "-e",
-      `tell application ${browserName} to activate`,
-    ]).catch(() => undefined);
-  }
-
   async preflight(): Promise<NativeShortcutDiagnostics> {
-    await this.activateProcess();
-    const script = [
-      "delay 0.15",
-      'tell application "System Events"',
-      'if UI elements enabled is false then error "Accessibility permission is disabled"',
-      'keystroke ""',
-      "return name of first application process whose frontmost is true",
-      "end tell",
-    ].join("\n");
+    const validatedBrowserName = validateBrowserName(this.browserAppName);
+    const pidArg = this.browserPid ? String(this.browserPid) : "0";
+    const jxa = [
+      buildMacOSFocusHelpersJxa(),
+      `var target = findTargetApp(${pidArg}, ${JSON.stringify(validatedBrowserName)});`,
+      `var focus = ensureFrontmost(target, ${pidArg}, ${JSON.stringify(validatedBrowserName)});`,
+      "JSON.stringify({ trusted: Boolean($.AXIsProcessTrusted()), frontName: focus.frontName, frontPid: focus.frontPid });",
+    ].join(" ");
+
     let result: { stdout: string; stderr: string };
     try {
-      result = await run("/usr/bin/osascript", ["-e", script]);
+      result = await run("/usr/bin/osascript", ["-l", "JavaScript", "-e", jxa]);
     } catch (error) {
       if (isMacOSInputPermissionError(error)) {
         throw new Error(formatMacOSInputPermissionError(error));
@@ -228,51 +333,75 @@ class MacOSShortcutDriver implements NativeShortcutDriver {
         `NATIVE_SHORTCUT_PREFLIGHT_FAILED: 预检全局快捷键驱动失败。${String(error)}`
       );
     }
+
+    let parsed: MacOSPreflightResult;
+    try {
+      parsed = JSON.parse(result.stdout) as MacOSPreflightResult;
+    } catch (error) {
+      throw new Error(
+        `NATIVE_SHORTCUT_PREFLIGHT_FAILED: 无法解析 JXA 预检输出 (${result.stdout}): ${String(error)}`
+      );
+    }
+
+    if (!parsed.trusted) {
+      throw new Error(
+        formatMacOSInputPermissionError(
+          new Error(
+            "Accessibility permission is disabled (AXIsProcessTrusted=false)"
+          )
+        )
+      );
+    }
+
     return {
       platform: process.platform,
       browserAppName: this.browserAppName,
-      focusedWindow: result.stdout,
+      focusedWindow: parsed.frontName,
     };
   }
 
   async press(shortcut: ActionShortcut): Promise<NativeShortcutDiagnostics> {
-    const browserName = appleScriptString(
-      validateBrowserName(this.browserAppName)
-    );
-    const modifierNames = shortcut.modifiers.map((modifier) => {
-      if (modifier === "command") return "command down";
-      if (modifier === "ctrl" || modifier === "macctrl") return "control down";
-      if (modifier === "alt") return "option down";
-      return "shift down";
+    const validatedBrowserName = validateBrowserName(this.browserAppName);
+    const keyCode = macOSVirtualKeyCodeForKey(shortcut.key);
+    const modifierMasks = shortcut.modifiers.map((modifier) => {
+      if (modifier === "command") return "$.kCGEventFlagMaskCommand";
+      if (modifier === "ctrl" || modifier === "macctrl")
+        return "$.kCGEventFlagMaskControl";
+      if (modifier === "alt") return "$.kCGEventFlagMaskAlternate";
+      return "$.kCGEventFlagMaskShift";
     });
+    const flagsExpr = modifierMasks.join(" | ");
+    const pidArg = this.browserPid ? String(this.browserPid) : "0";
 
-    if (this.browserPid) {
-      const jxa = `ObjC.import("AppKit"); var app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(${this.browserPid}); if (app && !app.isNil()) { app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps); }`;
-      await run("/usr/bin/osascript", ["-l", "JavaScript", "-e", jxa]).catch(
-        () => undefined
-      );
-    }
+    // 核心契约：必须先确保目标浏览器进程处于物理前台并完成焦点的短暂收敛，再通过 CoreGraphics CGEventPost 发送系统级按键（严禁在 JXA 对 CGEvent 调用 CFRelease）。
+    const jxa = [
+      'ObjC.import("CoreGraphics");',
+      buildMacOSFocusHelpersJxa(),
+      "if (!Boolean($.AXIsProcessTrusted())) {",
+      '  JSON.stringify({ ok: false, reason: "ACCESSIBILITY_DISABLED" });',
+      "} else {",
+      `  var target = findTargetApp(${pidArg}, ${JSON.stringify(validatedBrowserName)});`,
+      `  var focus = ensureFrontmost(target, ${pidArg}, ${JSON.stringify(validatedBrowserName)});`,
+      "  if (!focus.ok) {",
+      '    JSON.stringify({ ok: false, reason: "FOCUS_FAILED", frontName: focus.frontName, frontPid: focus.frontPid });',
+      "  } else {",
+      "    $.NSThread.sleepForTimeInterval(0.08);",
+      `    var flags = ${flagsExpr};`,
+      `    var keyDown = $.CGEventCreateKeyboardEvent(null, ${keyCode}, true);`,
+      "    $.CGEventSetFlags(keyDown, flags);",
+      `    var keyUp = $.CGEventCreateKeyboardEvent(null, ${keyCode}, false);`,
+      "    $.CGEventSetFlags(keyUp, flags);",
+      "    $.CGEventPost($.kCGHIDEventTap, keyDown);",
+      "    $.NSThread.sleepForTimeInterval(0.02);",
+      "    $.CGEventPost($.kCGHIDEventTap, keyUp);",
+      "    JSON.stringify({ ok: true, frontName: focus.frontName, frontPid: focus.frontPid });",
+      "  }",
+      "}",
+    ].join(" ");
 
-    const setFrontmostCommand = this.browserPid
-      ? `set frontmost of (first process whose unix id is ${this.browserPid}) to true`
-      : `set frontmost of (first process whose name is ${browserName}) to true`;
-
-    // 核心契约：必须先通过 System Events 精确置顶测试实例，配合 200ms 等待确保 macOS WindowServer 完成物理窗口键盘焦点绑定，然后再触发物理按键。
-    const script = [
-      'tell application "System Events"',
-      "  try",
-      `    ${setFrontmostCommand}`,
-      "  on error",
-      "    -- fallback if process query fails",
-      "  end try",
-      "  delay 0.2",
-      `  keystroke ${appleScriptString(shortcut.key)} using {${modifierNames.join(", ")}}`,
-      "  return name of first application process whose frontmost is true",
-      "end tell",
-    ].join("\n");
     let result: { stdout: string; stderr: string };
     try {
-      result = await run("/usr/bin/osascript", ["-e", script]);
+      result = await run("/usr/bin/osascript", ["-l", "JavaScript", "-e", jxa]);
     } catch (error) {
       if (isMacOSInputPermissionError(error)) {
         throw new Error(formatMacOSInputPermissionError(error));
@@ -281,10 +410,40 @@ class MacOSShortcutDriver implements NativeShortcutDriver {
         `NATIVE_SHORTCUT_FAILED: 系统级全局快捷键发送失败，无法拉起 Action Popup。${String(error)}`
       );
     }
+
+    let parsed: MacOSPressResult;
+    try {
+      parsed = JSON.parse(result.stdout) as MacOSPressResult;
+    } catch (error) {
+      throw new Error(
+        `NATIVE_SHORTCUT_FAILED: 无法解析 JXA 快捷键发送输出 (${result.stdout}): ${String(error)}`
+      );
+    }
+
+    if (parsed.reason === "ACCESSIBILITY_DISABLED") {
+      throw new Error(
+        formatMacOSInputPermissionError(
+          new Error(
+            "Accessibility permission is disabled (AXIsProcessTrusted=false)"
+          )
+        )
+      );
+    }
+    if (parsed.reason === "FOCUS_FAILED") {
+      throw new Error(
+        `BROWSER_FOCUS_FAILED: 无法置顶目标浏览器 (${this.browserAppName})，当前前台应用=${parsed.frontName || "unknown"}`
+      );
+    }
+    if (!parsed.ok) {
+      throw new Error(
+        `NATIVE_SHORTCUT_FAILED: 系统级全局快捷键发送失败，无法拉起 Action Popup。${result.stdout}`
+      );
+    }
+
     return {
       platform: process.platform,
       browserAppName: this.browserAppName,
-      focusedWindow: result.stdout,
+      focusedWindow: parsed.frontName,
       sentAtEpochMs: Date.now(),
     };
   }

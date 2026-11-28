@@ -1,6 +1,6 @@
 # 一核三出口：把缺陷现场做成结构化资产
 
-> 产品方案。基准代码 `.worktrees/v5`（Schema v5），2026-11。前置阅读：`docs/产品第一性原理.md`（P1–P5）。
+> 产品方案。演进设计与 `.worktrees/v5`（Schema v5 提案）对齐，2026-11；当前 `main`（`v0.7.44`）已运行 `EXPORT_SCHEMA_VERSION = 4`、二态期望置信度（`"explicit" | "missing"`）及原生 Rust CLI（`crates/bug-lens-cli/`）。前置阅读：`docs/产品第一性原理.md`（P1–P5）。
 
 ## 0. 一句话定位
 
@@ -61,7 +61,7 @@ flowchart LR
 
 返工的根因不是 AI 笨，是**输入缺了一半**。补这一半，在"标记那一刻"是 5 秒，在"AI 问回来那一刻"是 5 分钟加一次上下文重建。
 
-代码里已承认这点：`src/shared/protocol.ts:773-785` 的注释写明 confidence 区分"显式表达/仅症状标签/未捕获"，且**"禁止在缺失或仅标签时脑补为已知事实"**。设计者知道预期会缺、缺了会幻觉——只是产品把缺口**标注**出来了，没有系统性地**缩小**它。本方案做后者。
+代码里已承认这点：`src/shared/protocol.ts` 中 `ExpectedStatement` 的注释写明 `confidence` 区分"用户显式表达"与"未捕获/缺失"（`.worktrees/v5` 提案中进一步细分为三态 `"explicit" | "tag-only" | "missing"`），且**"禁止在缺失或仅标签时脑补为已知事实"**。设计者知道预期会缺、缺了会幻觉——只是产品把缺口**标注**出来了，没有系统性地**缩小**它。本方案做后者。
 
 ## 2. 核心洞察：价值本来就是人定的
 
@@ -71,9 +71,9 @@ flowchart LR
 
 ### 2.1 宁可降级，不能留空
 
-`ExpectedStatement.confidence` 取值为 `"explicit" | "tag-only" | "missing"`（`src/shared/protocol.ts:784`）。三态而非两态，意味着产品承认"我知道我不知道"。
+`ExpectedStatement.confidence` 在现行 `main`（`src/shared/protocol.ts`）取值为 `"explicit" | "missing"`，在 `.worktrees/v5` 方案中扩展为三态 `"explicit" | "tag-only" | "missing"`。显式置信度分级意味着产品承认"我知道我不知道"。
 
-这条纪律在四处贯彻：`src/domain/issue-scene.ts:104-141` 的 `normalizeExpected`——旧版字符串一律降级为 `missing`，只有标签无文本一律降级为 `tag-only`；`src/domain/privacy-policy.ts:742` 的 `sanitizeExpectedStatement` 脱敏后仍保留语义；`src/triage-cli/pack/narrative.ts:19-62` 的 `resolveSceneExpectation` 在 `tag-only` 时注入 `TAG_ONLY_EXPECTATION`、`missing` 时注入 `UNCAPTURED_EXPECTATION`；`src/triage-cli/tools/get-scene.ts:225` 直接把警告渲染进给 AI 的 Markdown。
+这条纪律在四处贯彻：`src/domain/issue-scene.ts` 的 `normalizeExpected`——旧版字符串一律降级为 `missing`（v5 方案中只有标签无文本降级为 `tag-only`）；`src/domain/privacy-policy.ts` 的 `sanitizeExpectedStatement` 脱敏后仍保留语义；原生 Rust CLI `crates/bug-lens-cli/src/pack/types.rs` 的 `IssueSceneNarrative::resolve_expected` 与 `crates/bug-lens-cli/src/tools/get_scene.rs` 在 `missing` 时向 AI 注入 `UNCAPTURED_EXPECTATION` 警示并渲染到文本/JSON 输出（v5 方案补充 `tag-only` 时的 `TAG_ONLY_EXPECTATION`）。
 
 **判断：这是当前产品最被低估的资产。** 它把"信息可能不准"从隐含风险变成显式契约。竞品能做更漂亮的采集面板，但抄不走这套可信度分级——因为它不是功能，是产品性格。
 
@@ -107,41 +107,41 @@ graph TD
 
 ### 3.1 expectation
 
-真实字段（`src/shared/protocol.ts:778-785`）：
+核心字段（`src/shared/protocol.ts` 的 `ExpectedStatement`）：
 
-| 字段         | 类型                                    | 说明                                             |
-| ------------ | --------------------------------------- | ------------------------------------------------ |
-| `text`       | `string`                                | 用户原话，可能为空串（仅标签形态）               |
-| `tags`       | `string[]?`                             | 症状标签，归一化后上限 8（`issue-scene.ts:118`） |
-| `confidence` | `"explicit" \| "tag-only" \| "missing"` | 可信度，**最关键**                               |
+| 字段         | 类型                                            | 说明                                                    |
+| ------------ | ----------------------------------------------- | ------------------------------------------------------- |
+| `text`       | `string`                                        | 用户原话，可能为空串（仅标签形态）                      |
+| `tags`       | `string[]?`                                     | 症状标签，归一化后上限 8（`src/domain/issue-scene.ts`） |
+| `confidence` | `"explicit" \| "missing"`（v5 增 `"tag-only"`） | 可信度，**最关键**                                      |
 
-它挂在 `narrative` 下（`protocol.ts:847-851`），与 `actual`、`note` 同级。会话级还有降级的 `userNarrative.expected?: string`（`protocol.ts:273-277`），保留了"没有截图也能说一句"的通道——但它是裸字符串、无 confidence，**这是要还的技术债**。
+它挂在 `IssueScene.narrative` 下，与 `actual`、`note` 同级。会话级在 `.worktrees/v5` 提案中另有 `userNarrative.expected?: string` 通道（裸字符串、无 confidence，后续应收敛为 `ExpectedStatement`）。
 
 ### 3.2 actual 与 trace
 
 `narrative.actual` 加 `note`。注意 actual 是**用户描述**的事实，不是采集的事实——采集的事实在 evidence 里，而"他觉得发生了什么"恰恰是判断偏差的核心材料。
 
-trace 由 `interactions[]` 全量构成（kind 覆盖 click/input/change/submit/keydown/navigation/scroll/contextmenu/dblclick/file，`protocol.ts:441-451`），`sequenceContext` 是锚点附近的稠密切片。复现路径与 Playwright 脚本都从这里来。
+trace 由 `interactions[]` 全量构成（`src/shared/protocol.ts` 的 `InteractionRecord["kind"]`），`sequenceContext` 是锚点附近的稠密切片。复现路径与 Playwright 脚本都从这里来。
 
 ### 3.3 evidence
 
-现场携带的是**指针**，不是全量副本：`screenshot.status` 与 `originalAssetId`/`annotatedAssetId`（`protocol.ts:853-860`）；`target: TargetDomSnapshot`（`protocol.ts:738-755`）含 `sanitizedHtml`、`ancestors`（截断 5 层）、`computedStyle`（截断 20 项，`issue-scene.ts:191-202`）、`locators[]`（带 `matchCount` 与 `stabilityScore`）；`FrameworkSnapshot`（`protocol.ts:339-343`）的节点带 `componentFile`、`componentLine`——**从 UI 元素直连源码位置**的桥；网络经 `bodyHash` 指向 CAS blob；`sequenceContext`（`protocol.ts:821-826`）冻结前 60 秒、最多 30 条交互 + 30 条 console，并注明"禁止当作已证实的因果链"。
+现场携带的是**指针**，不是全量副本：`screenshot.status` 与 `originalAssetId`/`annotatedAssetId`；`target: TargetDomSnapshot` 含 `sanitizedHtml`、`ancestors`（截断 5 层）、`computedStyle`（截断 20 项，`src/domain/issue-scene.ts`）、`locators[]`（带 `matchCount` 与 `stabilityScore`）；`FrameworkSnapshot`（`src/shared/protocol.ts`）的节点带 `componentFile`、`componentLine`——**从 UI 元素直连源码位置**的桥；网络正文（现行包为 `network/body-*.txt`，v2/v5 演进为 `bodyHash` 指向 CAS blob）；`sequenceContext` 冻结前 60 秒、最多 30 条交互 + 30 条 console，并注明"禁止当作已证实的因果链"。
 
 ### 3.4 context：最薄的一环
 
-| 需要的上下文                        | 现状                                                                 |
-| ----------------------------------- | -------------------------------------------------------------------- |
-| 环境（UA/平台/分辨率/视口/在线）    | 有，`EnvironmentInfo`（`protocol.ts:380-394`），会话级、自动、零摩擦 |
-| 扩展版本 / Schema 版本              | 有                                                                   |
-| 功能模块 / 影响范围 / 优先级 / 客户 | **全无**                                                             |
+| 需要的上下文                        | 现状                                                                    |
+| ----------------------------------- | ----------------------------------------------------------------------- |
+| 环境（UA/平台/分辨率/视口/在线）    | 有，`EnvironmentInfo`（`src/shared/protocol.ts`），会话级、自动、零摩擦 |
+| 扩展版本 / Schema 版本              | 有                                                                      |
+| 功能模块 / 影响范围 / 优先级 / 客户 | **全无**                                                                |
 
-后四项在 `protocol.ts` 里零命中——不是遗漏，是产品还停在"工程师视角"。出口 C 一旦成立就必须补，因为交付写工单第一个填的就是"影响哪些客户、什么优先级"。**但不能做成必填表单**。
+后四项在 `src/shared/protocol.ts` 里零命中——不是遗漏，是产品还停在"工程师视角"。出口 C 一旦成立就必须补，因为交付写工单第一个填的就是"影响哪些客户、什么优先级"。**但不能做成必填表单**。
 
 ### 3.5 三条原则
 
-1. **预期可降级**：`explicit → tag-only → missing` 单向，任何环节只能降不能升。已实现，必须守住。
-2. **事实可指针化**：现场只存锚点与哈希，正文进 CAS。已实现。
-3. **三出口同源真值**：禁止为某出口单独维护数据。工单里那句话必须能追溯到 `scene.narrative.expected.text`。`resolvePromptNarrative`（`evidence-package.ts:90-110`）已在做单点解析。
+1. **预期可降级**：`explicit → (tag-only) → missing` 单向，任何环节只能降不能升。已实现，必须守住。
+2. **事实可指针化**：现场只存锚点与哈希，正文进外部文件或 CAS。已实现。
+3. **三出口同源真值**：禁止为某出口单独维护数据。工单里那句话必须能追溯到 `scene.narrative.expected.text`。`src/preview/evidence-package.ts` 的 `resolveTicketNarrative` 已在做单点解析。
 
 ## 4. 三出口
 
@@ -164,11 +164,11 @@ flowchart TD
 ### 4.1 出口 A：给 AI 排查（已有，方向是做薄）
 
 - **受众**：排查 Agent，及把它当外脑的研发。
-- **产物**：Schema v5 包（默认 `full-viewer`，开启 AI 精简模式为 `ai-minimal`）。构成见 `evidence-package.ts:1904-1960`：`README.md`、`AI_PROMPT.md`、`reproduce.spec.ts`、`session-data.json`、`network-details.json`、`network/blobs/*.bin`、`issues/<sceneId>/*`、`screenshots/*`。
-- **关键字段**：`issueScenes[].scene.narrative`、`target.element.framework`、`locators[]`、`sequenceContext`、`networkEntries[].bodyHash`。
+- **产物**：当前 `main` 导出 `EXPORT_SCHEMA_VERSION = 4`（`README.md`、`AI_PROMPT.md`、`report.html`、`reproduce.spec.ts`、`data/session-data.js`、`data/network-details.js`、`network/body-*.txt`、`issues/<sceneId>/*`、`screenshots/*`），并由 `crates/bug-lens-cli/` 在 `open_pack` 阶段自动派生 `data/session-data.json` 与 `data/network-details.json`；`.worktrees/v5` / `ai-minimal` 方案进一步精简为纯 JSON + `network/blobs/*.bin`（参见 `src/preview/evidence-package.ts`）。
+- **关键字段**：`issueScenes[].scene.narrative`、`target.element.framework`、`locators[]`、`sequenceContext`、`networkEntries[]`。
 - **成功标准**：开包到可验证根因 ≤ 3 轮工具调用，不产生预期幻觉。
 
-**做薄，不做厚。** AI 能自己从 `session-data.json` 生成任何视图，甚至自己看截图；继续塞东西边际价值接近零，成本却是 Token——`ai-evidence-pack-spec.md` 的审计已证明录屏占体积 46.1%、AI 消费率不足 10%，控制台 76%~97.5% 是噪音。
+**做薄，不做厚。** AI 能自己从 `session-data.json` 生成任何视图，甚至自己看截图；继续塞东西边际价值接近零，成本却是 Token——`docs/specifications/ai-evidence-pack-spec.md` 的审计已证明录屏占体积 46.1%、AI 消费率不足 10%，控制台 76%~97.5% 是噪音。
 
 方向是"**锚点 + 指针**"：保留现场锚点、源码指针（`componentFile:componentLine`）、网络指针（`bodyHash`）、时序锚点；完整 DOM 与请求体下推为按需拉取；新增一句话 `sceneDigest`。不是删功能，是把入口从仓库改成索引。
 
@@ -177,7 +177,7 @@ flowchart TD
 - **受众**：测试工程师、CI 流水线。
 - **产物**：可运行的 Playwright 用例 + 预期校验点断言。
 
-测试要的从来不是工单，而是**一个 `npx playwright test` 就能红/绿的东西**。现状：`reproduce.spec.ts` 已在包里（`evidence-package.ts:1913-1923`），交互序列也被翻译成点击/输入/跳转，但断言是空的——`playwright-generator.ts:409-410` 只留一行 `// Add assertions here to verify the expected page state`。**出口 B 的全部缺口就是：有 trace，没 assertion。** 而 assertion 只能从 `expectation` 派生，所以"预期一等公民"是前置条件，顺序不能反。
+测试要的从来不是工单，而是**一个 `npx playwright test` 就能红/绿的东西**。现状：`reproduce.spec.ts` 已在包里（`src/preview/evidence-package.ts`），交互序列也被翻译成点击/输入/跳转，但当无控制台/网络错误时断言是空的——`src/preview/playwright-generator.ts` 只留一行 `// Add assertions here to verify the expected page state`。**出口 B 的全部缺口就是：有 trace，没 assertion。** 而 assertion 只能从 `expectation` 派生，所以"预期一等公民"是前置条件，顺序不能反。
 
 ```ts
 // 由 IssueScene 生成，confidence: explicit
@@ -206,7 +206,7 @@ test("提交订单后应显示成功提示并跳转", async ({ page }) => {
 - **受众**：交付实施、客户成功、项目经理，以及看工单的客户方接口人——他们不看 DOM 和 console。
 - **产物**：可直接粘贴进飞书/企微/邮件/工单系统的 Markdown，配 1~2 张截图。
 
-现状有雏形：`buildTicketTemplate`（`evidence-package.ts:750-900`）产出固定模板，`buildTicketBundle`（`:1061-1067`）包装成 Markdown + HTML 供 `ticket-preview-modal.ts` 预览与复制。**问题是它写的是工程师语言**：模板把 `narrative.actual` 原文直接贴进"实际表现"，而用户原话可能是"点了没反应，是不是又挂了"——对工程师是线索，对客户是灾难。
+现状有雏形：`src/preview/evidence-package.ts` 中的 `buildTicketTemplate` 产出固定模板，`buildTicketBundle` 包装成 Markdown + HTML 供 `src/preview/ticket-preview-modal.ts` 预览与复制。**问题是它写的是工程师语言**：模板把 `narrative.actual` 原文直接贴进"实际表现"，而用户原话可能是"点了没反应，是不是又挂了"——对工程师是线索，对客户是灾难。
 
 本质是**一次翻译**，必须回答五个问题：
 
@@ -239,7 +239,7 @@ test("提交订单后应显示成功提示并跳转", async ({ page }) => {
 
 任何在标记时刻弹出的表单，都会让用户算一次账："我就随便报一下，填这么多值不值？"答案几乎永远是"不值"。表单越完整，放弃率越高，最后得到大量 `missing`。
 
-现有速记卡（`expected-capture-card.ts`）方向正确：标记后、选元素前弹出，**一句话输入 + 5 个症状 chip + 15 秒自动跳过**（`:24-25`），超时时输入框有内容就自动提交保留、为空才跳过（`:327-345`）——"超时不丢数据"是产品成熟度的体现。可再进一步：当前是"先说话再框选"，而人的自然顺序是"先指再说"。
+现有速记卡（`src/entrypoints/content/collector/expected-capture-card.ts`）方向正确：标记后、选元素前弹出，**一句话输入 + 5 个症状 chip + 15 秒自动跳过**（`AUTO_SKIP_TIMEOUT_MS`），超时时输入框有内容就自动提交保留、为空才跳过（`resetAutoSkipTimer`）——"超时不丢数据"是产品成熟度的体现。可再进一步：当前是"先说话再框选"，而人的自然顺序是"先指再说"。
 
 ### 5.2 三段式：应该 / 实际 / 什么时候发现
 
@@ -294,7 +294,7 @@ flowchart TD
 | API 推送（Jira / 飞书 / 禅道）         | 自建工单列表与检索 |
 | 模板可配置                             | 工单权限模型       |
 
-现状已在正确路上：`buildTicketTemplate` + `buildTicketBundle` + `ticket-preview-modal.ts` 的"预览 + 复制"就是"模板 + 投递"，没有越界做状态管理。**这个克制要守住。** 只需补两块：模板从"一个"变"一套"（研发版/客户版/周报版）；字段映射表（"Jira 里'影响客户'对应 customfield_10301"，配一次自动填）——纯配置，不是系统建设。
+现状已在正确路上：`buildTicketTemplate` + `buildTicketBundle` + `src/preview/ticket-preview-modal.ts` 的"预览 + 复制"就是"模板 + 投递"，没有越界做状态管理。**这个克制要守住。** 只需补两块：模板从"一个"变"一套"（研发版/客户版/周报版）；字段映射表（"Jira 里'影响客户'对应 customfield_10301"，配一次自动填）——纯配置，不是系统建设。
 
 ## 7. 路线图
 
@@ -354,14 +354,14 @@ gantt
 
 **⑤ 三出口各自维护数据。** 各存一份最省事，但三个月后同一现场会在工单里说"跳转失败"、用例里断言"应该跳转"、AI 包里却没有预期。避法：**任何出口字段必须能追溯到 IssueScene 的某个路径**，先解析成视图模型再渲染。
 
-## 10. 与现有 v5 的关系
+## 10. 与现行版本（v0.7.44）及 v5 演进的关系
 
-本方案**不推翻 Schema v5，是在其上把"预期"从附属字段提升为一等公民**。
+本方案**不推翻核心数据模型，是在现有体系上把"预期"从附属字段提升为一等公民**：
 
-1. **数据模型不变。** `IssueScene`、`ExpectedStatement`、`FrameworkSnapshot`、`sequenceContext` 全部保留。唯一结构性改动是把 `userNarrative.expected?: string` 升级为 `ExpectedStatement`——这是还债不是重构，`normalizeExpected` 天然兼容字符串输入（`issue-scene.ts:107-110`），迁移零风险。
-2. **导出默认值不变。** 默认仍是 `full-viewer` 人类完整报告（`evidence-package.ts:1668`、`protocol.ts:883`），`ai-minimal` 依然显式可选。三出口**全部复用同一个 IssueScene**：A 走现有导出管线，B 增强现有 `reproduce.spec.ts`，C 增强现有 `buildTicketTemplate`。没有一个出口需要新数据源。
-3. **置信度纪律不变。** 三态、只降不升、AI 侧注入 `TAG_ONLY_EXPECTATION`/`UNCAPTURED_EXPECTATION`——已在 `protocol.ts:784`、`issue-scene.ts:104`、`privacy-policy.ts:742`、`narrative.ts:19-62` 实现的机制，是**地基而非改造对象**。
-4. **规格文档要补丁。** `docs/specifications/ai-evidence-pack-spec.md:341` 仍把 `expected` 写成 `expected?: string`，与代码的 `ExpectedStatement` 不一致，应在 P1 修正。
+1. **数据模型演进**：`IssueScene`、`ExpectedStatement`、`FrameworkSnapshot`、`sequenceContext` 全部保留。唯一结构性改动是在 v5 路线中将独立会话级叙事统一收敛为 `ExpectedStatement`——`normalizeExpected`（`src/domain/issue-scene.ts`）天然兼容字符串输入，迁移零风险。
+2. **导出默认值不变**：默认仍保留完整离线报告（`src/preview/evidence-package.ts` 与 `src/shared/protocol.ts`），`ai-minimal` 作为显式可选模式推进。三出口**全部复用同一个 IssueScene**：A 走现有导出管线，B 增强现有 `reproduce.spec.ts`，C 增强现有 `buildTicketTemplate`。没有一个出口需要新数据源。
+3. **置信度纪律不变**：只降不升、AI 侧注入 `UNCAPTURED_EXPECTATION`（以及 v5 规划中的 `TAG_ONLY_EXPECTATION`）——已在 `src/shared/protocol.ts`、`src/domain/issue-scene.ts`、`src/domain/privacy-policy.ts`（`sanitizeExpectedStatement`）、以及原生 Rust CLI `crates/bug-lens-cli/src/pack/types.rs` 与 `crates/bug-lens-cli/src/tools/get_scene.rs` 实现，是**地基而非改造对象**。
+4. **规格文档同步**：`docs/specifications/ai-evidence-pack-spec.md` 的 `SessionDataPayloadV2` 示例仍将 `expected` 写成 `expected?: string`，与代码的 `ExpectedStatement` 不一致，应在 P1 修正。
 
 一句话：**v5 把"现场"做对了，这份方案把"人"补进去。**
 

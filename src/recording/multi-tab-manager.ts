@@ -4,7 +4,7 @@ import {
   message,
 } from "../shared/protocol.ts";
 import type { ContentScriptManager } from "./content-script-manager.ts";
-import type { CdpEvidenceCollector } from "../evidence/cdp-evidence-collector.ts";
+import type { CdpEvidenceCollector } from "./cdp-evidence-collector.ts";
 import { recordMicroOp } from "../diagnostics/diagnostics-store.ts";
 
 export type MultiTabRepository = {

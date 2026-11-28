@@ -68,6 +68,10 @@ export type ExtensionFixtures = {
   isolatedDownloadDir: string;
   openActionPopup: (targetPage: Page) => Promise<CdpPopup>;
   waitForPopupClosed: (timeoutMs?: number) => Promise<void>;
+  openPreviewPage: (
+    sessionId: string,
+    options?: { waitForAutoOpenMs?: number }
+  ) => Promise<Page>;
   activeTabId: () => Promise<number | undefined>;
   mediaProbe: MediaProbe;
   serverUrl: string;
@@ -92,6 +96,153 @@ const LARGE_JSON_PAYLOAD = JSON.stringify({
   largeText: "x".repeat(Math.round(3.35 * 1024 * 1024)),
   status: "ok",
 });
+
+const TRIAGE_FORM_ELEMENTS = [
+  {
+    id: "ssd_a",
+    label: "Form A Standby",
+    type: "standby-selector",
+    required: true,
+    description:
+      "Primary standby configuration selector for BPM approval routing and sibling preservation.",
+    opt_ass: {
+      target: "standby_window",
+      mode: "preserve-siblings",
+    },
+    rules: [
+      {
+        type: "standby_options_required",
+        message: "Missing standbyOptions for field ssd_a",
+        trigger: "submit",
+      },
+    ],
+  },
+  ...Array.from({ length: 119 }, (_, idx) => {
+    const num = idx + 1;
+    return {
+      id: `bpm_field_${String(num).padStart(3, "0")}`,
+      label: `Approval Field ${num}`,
+      type: num % 3 === 0 ? "select" : num % 3 === 1 ? "input" : "textarea",
+      required: num % 4 === 0,
+      description: `BPM approval workbench field #${num} configuration for department routing and validation.`,
+      rules: [
+        {
+          type: "length",
+          max: 256,
+          message: `Field ${num} must not exceed 256 characters`,
+        },
+      ],
+    };
+  }),
+];
+
+const TRIAGE_FORM_DEFINITION_PAYLOAD = JSON.stringify({
+  code: 0,
+  data: {
+    definition: {
+      form: {
+        name: "bpm_approval_workbench_v2",
+        elements: TRIAGE_FORM_ELEMENTS,
+      },
+    },
+  },
+});
+
+const TRIAGE_DICT_CATEGORIES_PAYLOAD = JSON.stringify(
+  Array.from({ length: 25 }, (_, idx) => {
+    const num = idx + 1;
+    return {
+      id: `cat_${String(num).padStart(3, "0")}`,
+      code: `BPM_CATEGORY_${String(num).padStart(3, "0")}`,
+      name: `Approval Category ${num}`,
+      group: num % 2 === 0 ? "finance" : "operations",
+      enabled: true,
+      description: `Standard workflow dictionary category #${num} for BPM approval classification and SLA routing.`,
+    };
+  })
+);
+
+function serveStaticFixtureFile(
+  res: http.ServerResponse,
+  targetDir: string,
+  rawFile: string | undefined,
+  notFoundMessage: string
+): void {
+  let decodedFile = "";
+  try {
+    decodedFile = rawFile ? decodeURIComponent(rawFile) : "";
+  } catch {
+    res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("Bad Request");
+    return;
+  }
+
+  const fileToServe =
+    decodedFile && decodedFile.length > 0 ? decodedFile : "index.html";
+  const resolvedPath = path.resolve(targetDir, fileToServe);
+  const safeTargetPrefix = targetDir.endsWith(path.sep)
+    ? targetDir
+    : targetDir + path.sep;
+
+  if (
+    !resolvedPath.startsWith(safeTargetPrefix) &&
+    resolvedPath !== targetDir
+  ) {
+    res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("Forbidden");
+    return;
+  }
+
+  if (fs.existsSync(resolvedPath) && fs.statSync(resolvedPath).isFile()) {
+    const ext = path.extname(resolvedPath);
+    let contentType = "application/octet-stream";
+    if (ext === ".html") contentType = "text/html; charset=utf-8";
+    else if (ext === ".js")
+      contentType = "application/javascript; charset=utf-8";
+    else if (ext === ".css") contentType = "text/css; charset=utf-8";
+    else if (ext === ".json" || ext === ".map")
+      contentType = "application/json; charset=utf-8";
+
+    res.writeHead(200, {
+      "Content-Type": contentType,
+      "Access-Control-Allow-Origin": "*",
+    });
+    res.end(fs.readFileSync(resolvedPath));
+    return;
+  }
+
+  res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+  res.end(notFoundMessage);
+}
+
+function handleTriagePostMock(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  statusCode: number,
+  payload: unknown
+): void {
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    });
+    res.end();
+    return;
+  }
+  let body = "";
+  req.on("data", (chunk) => {
+    body += chunk;
+  });
+  req.on("end", () => {
+    void body;
+    res.writeHead(statusCode, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Access-Control-Allow-Origin": "*",
+    });
+    res.end(JSON.stringify(payload));
+  });
+}
 
 export const test = base.extend<ExtensionFixtures>({
   serverUrl: async ({}, use) => {
@@ -216,6 +367,57 @@ export const test = base.extend<ExtensionFixtures>({
         );
         return;
       }
+      if (pathname === "/api/triage/form/definition") {
+        res.writeHead(200, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Access-Control-Allow-Origin": "*",
+        });
+        res.end(TRIAGE_FORM_DEFINITION_PAYLOAD);
+        return;
+      }
+      if (pathname === "/api/triage/dict/categories") {
+        res.writeHead(200, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Access-Control-Allow-Origin": "*",
+        });
+        res.end(TRIAGE_DICT_CATEGORIES_PAYLOAD);
+        return;
+      }
+      if (pathname === "/api/triage/approval/precheck") {
+        handleTriagePostMock(req, res, 200, {
+          code: 50001,
+          result: 1,
+          msg: "APPROVAL_PRECHECK_BLOCKED",
+          detail: "Standby configuration validation failed before submit",
+        });
+        return;
+      }
+      if (pathname === "/api/triage/approval/submit") {
+        handleTriagePostMock(req, res, 500, {
+          code: 50000,
+          error: "STANDBY_CONFIG_MISSING",
+          message: "Missing standbyOptions for field ssd_a",
+        });
+        return;
+      }
+      if (pathname === "/api/triage/auth/profile") {
+        res.writeHead(401, {
+          "Content-Type": "application/json; charset=utf-8",
+          "WWW-Authenticate":
+            'Bearer realm="bug-lens-triage", error="invalid_token", error_description="TOKEN_EXPIRED"',
+          "Access-Control-Allow-Origin": "*",
+        });
+        res.end(
+          JSON.stringify({
+            status: 401,
+            code: "AUTH_401",
+            msg: "TOKEN_EXPIRED",
+            detail: "Access token expired at gateway",
+          })
+        );
+        return;
+      }
       if (pathname.startsWith("/iframe-host.html")) {
         const iframeHostPath = path.resolve(
           process.cwd(),
@@ -257,6 +459,39 @@ export const test = base.extend<ExtensionFixtures>({
         res.end(fs.readFileSync(previewHtmlPath));
         return;
       }
+      if (
+        pathname === "/triage-workbench" ||
+        pathname.startsWith("/triage-workbench/")
+      ) {
+        const workbenchDir = path.resolve(
+          process.cwd(),
+          "e2e/fixtures/triage-workbench"
+        );
+        const workbenchDistDir = path.resolve(workbenchDir, "dist");
+        const workbenchBundlePath = path.resolve(workbenchDistDir, "bundle.js");
+        if (!fs.existsSync(workbenchBundlePath)) {
+          try {
+            execFileSync(
+              process.execPath,
+              [path.resolve(workbenchDir, "build.mjs")],
+              { stdio: "pipe" }
+            );
+          } catch (e) {
+            console.error("Auto-building triage-workbench failed:", e);
+          }
+        }
+        const rawFile =
+          pathname === "/triage-workbench"
+            ? ""
+            : pathname.slice("/triage-workbench/".length);
+        serveStaticFixtureFile(
+          res,
+          workbenchDistDir,
+          rawFile,
+          `Triage workbench file not found: ${pathname}`
+        );
+        return;
+      }
       if (pathname.startsWith("/apps/")) {
         const match = pathname.match(/^\/apps\/([^/]+)\/([^/]+)(?:\/(.*))?$/);
         if (!match) {
@@ -271,44 +506,13 @@ export const test = base.extend<ExtensionFixtures>({
           "e2e/fixtures/apps/dist",
           `${framework}-${mode}`
         );
-        const decodedFile = rawFile ? decodeURIComponent(rawFile) : "";
-        const fileToServe =
-          decodedFile && decodedFile.length > 0 ? decodedFile : "index.html";
-        const resolvedPath = path.resolve(targetDir, fileToServe);
-        const safeTargetPrefix = targetDir.endsWith(path.sep)
-          ? targetDir
-          : targetDir + path.sep;
-
-        if (
-          !resolvedPath.startsWith(safeTargetPrefix) &&
-          resolvedPath !== targetDir
-        ) {
-          res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
-          res.end("Forbidden");
-          return;
-        }
-
-        if (fs.existsSync(resolvedPath) && fs.statSync(resolvedPath).isFile()) {
-          const ext = path.extname(resolvedPath);
-          let contentType = "application/octet-stream";
-          if (ext === ".html") contentType = "text/html; charset=utf-8";
-          else if (ext === ".js")
-            contentType = "application/javascript; charset=utf-8";
-          else if (ext === ".css") contentType = "text/css; charset=utf-8";
-          else if (ext === ".json" || ext === ".map")
-            contentType = "application/json; charset=utf-8";
-
-          res.writeHead(200, {
-            "Content-Type": contentType,
-            "Access-Control-Allow-Origin": "*",
-          });
-          res.end(fs.readFileSync(resolvedPath));
-          return;
-        } else {
-          res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
-          res.end(`Fixture app file not found: ${pathname}`);
-          return;
-        }
+        serveStaticFixtureFile(
+          res,
+          targetDir,
+          rawFile,
+          `Fixture app file not found: ${pathname}`
+        );
+        return;
       }
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(fs.readFileSync(mockHtmlPath));
@@ -351,6 +555,7 @@ export const test = base.extend<ExtensionFixtures>({
         "--allow-file-access-from-files",
         "--no-first-run",
         "--no-default-browser-check",
+        "--disable-features=Translate",
         `--window-position=${windowPosition}`,
         `--window-size=${windowSize}`,
       ],
@@ -647,6 +852,41 @@ export const test = base.extend<ExtensionFixtures>({
 
   activeTabId: async ({ serviceWorker }, use) => {
     await use(async () => (await activeTab(serviceWorker))?.id);
+  },
+
+  openPreviewPage: async ({ context, extensionId }, use) => {
+    const open = async (
+      sessionId: string,
+      options?: { waitForAutoOpenMs?: number }
+    ): Promise<Page> => {
+      const waitForAutoOpenMs = options?.waitForAutoOpenMs ?? 3_000;
+      const targetPath = `/preview.html?sessionId=${sessionId}`;
+      const fullUrl = `chrome-extension://${extensionId}${targetPath}`;
+      const findExisting = () =>
+        context
+          .pages()
+          .find((p) => !p.isClosed() && p.url().includes(targetPath));
+
+      let previewPage = findExisting();
+      if (!previewPage && waitForAutoOpenMs > 0) {
+        const deadline = Date.now() + waitForAutoOpenMs;
+        while (Date.now() < deadline) {
+          previewPage = findExisting();
+          if (previewPage) break;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      }
+
+      if (!previewPage) {
+        previewPage = await context.newPage();
+        await previewPage.goto(fullUrl);
+      }
+
+      await previewPage.waitForLoadState("domcontentloaded");
+      await previewPage.bringToFront();
+      return previewPage;
+    };
+    await use(open);
   },
 
   mediaProbe: async ({ context, serviceWorker }, use) => {
