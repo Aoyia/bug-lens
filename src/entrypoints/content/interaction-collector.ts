@@ -752,6 +752,101 @@ if (typeof window !== "undefined") {
     let lastFrameworkTickAt = 0;
     const FRAMEWORK_TICK_MIN_INTERVAL_MS = 3_000;
 
+    // 顶层视口变化防抖上报器（120ms 防抖 + >=2px 变化去重，驱动 offscreen 录屏动态适配横竖屏与窗口缩放）
+    let viewportObserverActive = false;
+    let viewportDebounceTimer: number | undefined;
+    let lastReportedViewportW = 0;
+    let lastReportedViewportH = 0;
+
+    const readTopViewport = () => {
+      if (typeof window === "undefined") {
+        return { width: 0, height: 0, dpr: 1 };
+      }
+      const docEl = document.documentElement;
+      const width =
+        (typeof window.innerWidth === "number" && window.innerWidth > 0
+          ? window.innerWidth
+          : docEl?.clientWidth) || 0;
+      const height =
+        (typeof window.innerHeight === "number" && window.innerHeight > 0
+          ? window.innerHeight
+          : docEl?.clientHeight) || 0;
+      const dpr =
+        typeof window.devicePixelRatio === "number" &&
+        Number.isFinite(window.devicePixelRatio) &&
+        window.devicePixelRatio > 0
+          ? window.devicePixelRatio
+          : 1;
+      return { width, height, dpr };
+    };
+
+    const onTopViewportResize = () => {
+      if (!viewportObserverActive || !session) return;
+      if (viewportDebounceTimer !== undefined) {
+        window.clearTimeout(viewportDebounceTimer);
+      }
+      viewportDebounceTimer = window.setTimeout(() => {
+        viewportDebounceTimer = undefined;
+        if (!viewportObserverActive || !session) return;
+        const { width, height, dpr } = readTopViewport();
+        if (width <= 0 || height <= 0) return;
+        if (
+          Math.abs(width - lastReportedViewportW) < 2 &&
+          Math.abs(height - lastReportedViewportH) < 2
+        ) {
+          return;
+        }
+        lastReportedViewportW = width;
+        lastReportedViewportH = height;
+        void chrome.runtime
+          .sendMessage(
+            message(
+              "recording/viewport-changed",
+              {
+                sessionId: session.sessionId,
+                nonce: session.nonce,
+                width,
+                height,
+                devicePixelRatio: dpr,
+              },
+              session.sessionId,
+              "background"
+            )
+          )
+          .catch(() => undefined);
+      }, 120);
+    };
+
+    const startTopViewportObserver = () => {
+      if (
+        !isTopFrame ||
+        viewportObserverActive ||
+        typeof window === "undefined"
+      ) {
+        return;
+      }
+      const initial = readTopViewport();
+      lastReportedViewportW = initial.width;
+      lastReportedViewportH = initial.height;
+      viewportObserverActive = true;
+      window.addEventListener("resize", onTopViewportResize);
+      window.visualViewport?.addEventListener("resize", onTopViewportResize);
+    };
+
+    const stopTopViewportObserver = () => {
+      if (
+        viewportDebounceTimer !== undefined &&
+        typeof window !== "undefined"
+      ) {
+        window.clearTimeout(viewportDebounceTimer);
+        viewportDebounceTimer = undefined;
+      }
+      if (!viewportObserverActive || typeof window === "undefined") return;
+      viewportObserverActive = false;
+      window.removeEventListener("resize", onTopViewportResize);
+      window.visualViewport?.removeEventListener("resize", onTopViewportResize);
+    };
+
     // 框架状态采集节流：普通触发 3s 内只上报一次，start 触发不受限；
     // 且仅会话开启 captureFrameworkState 时才采集（性能/隐私开关）
     function captureFrameworkTick(trigger: FrameworkStateTrigger): void {
@@ -855,6 +950,7 @@ if (typeof window !== "undefined") {
           syncHostPlatform();
           if (health && mountedWidget) mountedWidget.updateHealth(health);
           monitor?.start();
+          startTopViewportObserver();
           captureFrameworkTick("start");
         } else {
           iframeReporter?.start();
@@ -863,6 +959,7 @@ if (typeof window !== "undefined") {
       } else {
         observer.detach();
         if (isTopFrame) {
+          stopTopViewportObserver();
           mountedWidget?.resetPosition();
           mountedWidget?.unmount();
           monitor?.stop();

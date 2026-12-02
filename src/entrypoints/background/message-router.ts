@@ -451,6 +451,45 @@ export function createMessageRouter(
           );
           return { ok: true, active: true };
         }
+        // 主录制标签页顶层视口尺寸/朝向变化：实时转发给 offscreen 视频裁剪 Worker 刷新居中适配参数
+        case "recording/viewport-changed": {
+          const active = await db.getActiveSession();
+          const isValidPrimaryTopFrame = Boolean(
+            active &&
+            active.id === incoming.payload.sessionId &&
+            active.nonce === incoming.payload.nonce &&
+            RECORDING_STATUSES.includes(active.status) &&
+            sender.tab?.id === active.target.tabId &&
+            (sender.frameId === undefined || sender.frameId === 0)
+          );
+          if (isValidPrimaryTopFrame) {
+            void chrome.runtime
+              .sendMessage(
+                message(
+                  "offscreen/update-viewport",
+                  {
+                    sessionId: active!.id,
+                    width: incoming.payload.width,
+                    height: incoming.payload.height,
+                    devicePixelRatio: incoming.payload.devicePixelRatio,
+                    ...(typeof sender.tab?.width === "number" &&
+                    typeof sender.tab?.height === "number" &&
+                    sender.tab.width > 0 &&
+                    sender.tab.height > 0
+                      ? {
+                          tabWidth: sender.tab.width,
+                          tabHeight: sender.tab.height,
+                        }
+                      : {}),
+                  },
+                  active!.id,
+                  "offscreen"
+                )
+              )
+              .catch(() => undefined);
+          }
+          return { ok: true };
+        }
         // content script 上报框架状态快照（在存储预算内写入）
         case "framework/state": {
           const state = incoming.payload.state;

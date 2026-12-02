@@ -902,6 +902,16 @@ export type Envelope<T extends string, P = unknown> = {
   sessionId?: string;
   payload: P;
 };
+export type VideoViewportCropPayload = {
+  viewportWidth: number;
+  viewportHeight: number;
+  devicePixelRatio: number;
+  lockedWidth: number;
+  lockedHeight: number;
+  tabWidth?: number;
+  tabHeight?: number;
+};
+
 export type RuntimeMessage =
   | Envelope<
       "session/start",
@@ -1010,6 +1020,28 @@ export type RuntimeMessage =
         timesliceMs: number;
         videoBitsPerSecond?: number;
         sourceType?: "tab" | "desktop";
+        viewportCrop?: VideoViewportCropPayload;
+      }
+    >
+  | Envelope<
+      "recording/viewport-changed",
+      {
+        sessionId: string;
+        nonce: string;
+        width: number;
+        height: number;
+        devicePixelRatio: number;
+      }
+    >
+  | Envelope<
+      "offscreen/update-viewport",
+      {
+        sessionId: string;
+        width: number;
+        height: number;
+        devicePixelRatio: number;
+        tabWidth?: number;
+        tabHeight?: number;
       }
     >
   | Envelope<"session/add-tab", { tabId: number; sessionId?: string }>
@@ -1184,6 +1216,8 @@ export type RuntimeMessageResponseMap = {
   "offscreen/flush-media": { ok: true };
   "offscreen/pause-media": { ok: true };
   "offscreen/resume-media": { ok: true };
+  "recording/viewport-changed": { ok: true };
+  "offscreen/update-viewport": { ok: true };
   "offscreen/status": { ok: true; active?: boolean };
   "offscreen/annotate-image": { ok: true };
   "offscreen/render-issue-image": { ok: true };

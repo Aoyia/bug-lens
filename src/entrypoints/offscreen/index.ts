@@ -2,6 +2,7 @@ import {
   isEnvelope,
   message,
   type RuntimeMessage,
+  type VideoViewportCropPayload,
 } from "../../shared/protocol";
 import { initI18nPreference, t } from "../../shared/i18n";
 import { db, type MediaChunkRecord } from "../../storage/db";
@@ -44,6 +45,8 @@ void initI18nPreference();
 let recorder: MediaRecorder | undefined; // 当前 MediaRecorder 实例
 let capturedStream: MediaStream | undefined; // getUserMedia 捕获的标签页媒体流
 let playbackContext: AudioContext | undefined; // 本地回放 tab 音频的 AudioContext
+let cropWorker: Worker | undefined; // 移动端视频裁剪 Worker
+let cropOutputTrack: MediaStreamTrack | undefined; // 裁剪 Worker 输出的视频轨
 let sequence = 0; // 分片序号，拼接 (sessionId:sequence) 分片 ID
 let activeSessionId: string | undefined; // 当前录制中的会话 ID
 installProcessFlightRecorder("offscreen", () => activeSessionId);
@@ -102,6 +105,155 @@ function chooseMimeType(audio: boolean): string | undefined {
   );
 }
 
+type MediaTrackProcessorCtor = new (init: { track: MediaStreamTrack }) => {
+  readable: ReadableStream<VideoFrame>;
+};
+
+type MediaTrackGeneratorCtor = new (init: {
+  kind: "video" | "audio";
+}) => MediaStreamTrack & { writable: WritableStream<VideoFrame> };
+
+async function teardownCropPipeline(): Promise<void> {
+  const worker = cropWorker;
+  cropWorker = undefined;
+  if (worker) {
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(() => resolve(), 500);
+      const onMsg = (ev: MessageEvent<{ type?: string }>) => {
+        if (ev.data?.type === "stopped") {
+          clearTimeout(timer);
+          worker.removeEventListener("message", onMsg);
+          resolve();
+        }
+      };
+      worker.addEventListener("message", onMsg);
+      try {
+        worker.postMessage({ cmd: "stop" });
+      } catch {
+        clearTimeout(timer);
+        worker.removeEventListener("message", onMsg);
+        resolve();
+      }
+    });
+    try {
+      worker.terminate();
+    } catch {}
+  }
+  if (cropOutputTrack) {
+    try {
+      cropOutputTrack.stop();
+    } catch {}
+    cropOutputTrack = undefined;
+  }
+}
+
+async function startCropPipeline(
+  videoTrack: MediaStreamTrack,
+  viewportCrop: VideoViewportCropPayload,
+  sessionId: string
+): Promise<MediaStreamTrack | undefined> {
+  const globalScope = globalThis as unknown as {
+    MediaStreamTrackProcessor?: MediaTrackProcessorCtor;
+    MediaStreamTrackGenerator?: MediaTrackGeneratorCtor;
+    Worker?: typeof Worker;
+    OffscreenCanvas?: typeof OffscreenCanvas;
+  };
+  const ProcessorCtor = globalScope.MediaStreamTrackProcessor;
+  const GeneratorCtor = globalScope.MediaStreamTrackGenerator;
+  if (
+    typeof ProcessorCtor !== "function" ||
+    typeof GeneratorCtor !== "function" ||
+    typeof globalScope.Worker !== "function" ||
+    typeof globalScope.OffscreenCanvas !== "function"
+  ) {
+    return undefined;
+  }
+
+  let worker: Worker | undefined;
+  let generator:
+    (MediaStreamTrack & { writable: WritableStream<VideoFrame> }) | undefined;
+  try {
+    const workerUrl = chrome.runtime.getURL("video-crop.worker.js");
+    worker = new globalScope.Worker(workerUrl);
+    const processor = new ProcessorCtor({ track: videoTrack });
+    generator = new GeneratorCtor({ kind: "video" });
+
+    const readyPromise = new Promise<void>((resolve, reject) => {
+      const onMsg = (ev: MessageEvent<{ type?: string; error?: string }>) => {
+        if (ev.data?.type === "ready") {
+          worker?.removeEventListener("message", onMsg);
+          resolve();
+        } else if (ev.data?.type === "error") {
+          worker?.removeEventListener("message", onMsg);
+          reject(new Error(ev.data.error || "VIDEO_CROP_WORKER_INIT_FAILED"));
+        }
+      };
+      worker!.addEventListener("message", onMsg);
+      worker!.addEventListener(
+        "error",
+        (err) => reject(new Error(err.message || "VIDEO_CROP_WORKER_ERROR")),
+        { once: true }
+      );
+      worker!.postMessage(
+        {
+          cmd: "start",
+          readable: processor.readable,
+          writable: generator!.writable,
+          lockedWidth: viewportCrop.lockedWidth,
+          lockedHeight: viewportCrop.lockedHeight,
+          viewport: {
+            width: viewportCrop.viewportWidth,
+            height: viewportCrop.viewportHeight,
+          },
+          ...(viewportCrop.tabWidth && viewportCrop.tabHeight
+            ? {
+                tabSize: {
+                  width: viewportCrop.tabWidth,
+                  height: viewportCrop.tabHeight,
+                },
+              }
+            : {}),
+        },
+        [
+          processor.readable as unknown as Transferable,
+          generator!.writable as unknown as Transferable,
+        ]
+      );
+    });
+
+    await withTimeout(readyPromise, 1500, "VIDEO_CROP_WORKER_TIMEOUT");
+
+    worker.addEventListener("error", (err) => {
+      void recordFlightLog({
+        level: "warn",
+        process: "offscreen",
+        sessionId,
+        code: "VIDEO_CROP_WORKER_RUNTIME_ERROR",
+        message: String(err.message || "Worker runtime error"),
+      }).catch(() => undefined);
+    });
+
+    cropWorker = worker;
+    cropOutputTrack = generator;
+    return generator;
+  } catch (error) {
+    try {
+      worker?.terminate();
+    } catch {}
+    try {
+      generator?.stop();
+    } catch {}
+    void recordFlightLog({
+      level: "warn",
+      process: "offscreen",
+      sessionId,
+      code: "VIDEO_CROP_PIPELINE_FALLBACK",
+      message: String(error instanceof Error ? error.message : error),
+    }).catch(() => undefined);
+    return undefined;
+  }
+}
+
 async function startMedia(
   payload: Extract<RuntimeMessage, { type: "offscreen/start-media" }>["payload"]
 ): Promise<void> {
@@ -143,8 +295,17 @@ async function startMedia(
       );
       source.connect(playbackContext.destination);
     }
+    const rawVideoTracks = capturedStream.getVideoTracks();
+    const croppedVideoTrack =
+      payload.viewportCrop && rawVideoTracks.length > 0
+        ? await startCropPipeline(
+            rawVideoTracks[0],
+            payload.viewportCrop,
+            payload.sessionId
+          )
+        : undefined;
     const recordingStream = new MediaStream([
-      ...capturedStream.getVideoTracks(),
+      ...(croppedVideoTrack ? [croppedVideoTrack] : rawVideoTracks),
       ...(payload.captureAudio ? capturedStream.getAudioTracks() : []),
     ]);
     recorder = new MediaRecorder(recordingStream, {
@@ -262,6 +423,7 @@ async function startMedia(
           try {
             recorder.stop();
           } catch {}
+          void teardownCropPipeline();
           void chrome.runtime
             .sendMessage(
               message(
@@ -281,6 +443,7 @@ async function startMedia(
     // timeslice 下限 250ms，避免分片过碎增加存储压力
     recorder.start(Math.max(250, payload.timesliceMs));
   } catch (error) {
+    await teardownCropPipeline().catch(() => undefined);
     capturedStream?.getTracks().forEach((track) => track.stop());
     capturedStream = undefined;
     recorder = undefined;
@@ -330,6 +493,7 @@ async function stopMedia(sessionId: string): Promise<void> {
     });
   }
 
+  await teardownCropPipeline().catch(() => undefined);
   capturedStream?.getTracks().forEach((track) => track.stop());
   await playbackContext?.close().catch(() => undefined);
   playbackContext = undefined;
@@ -741,6 +905,25 @@ chrome.runtime.onMessage.addListener((raw: unknown, _sender, sendResponse) => {
         sendResponse({ ok: true });
       } else if (incoming.type === "offscreen/resume-media") {
         await resumeMedia(incoming.payload.sessionId);
+        sendResponse({ ok: true });
+      } else if (incoming.type === "offscreen/update-viewport") {
+        if (cropWorker && activeSessionId === incoming.payload.sessionId) {
+          cropWorker.postMessage({
+            cmd: "update-viewport",
+            viewport: {
+              width: incoming.payload.width,
+              height: incoming.payload.height,
+            },
+            ...(incoming.payload.tabWidth && incoming.payload.tabHeight
+              ? {
+                  tabSize: {
+                    width: incoming.payload.tabWidth,
+                    height: incoming.payload.tabHeight,
+                  },
+                }
+              : {}),
+          });
+        }
         sendResponse({ ok: true });
       } else if (incoming.type === "offscreen/status") {
         sendResponse({

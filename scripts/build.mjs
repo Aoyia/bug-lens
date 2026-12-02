@@ -158,6 +158,7 @@ const entries = {
   options: "src/entrypoints/options/index.tsx",
   "report-template": "src/entrypoints/report/index.ts",
   "sourcemap.worker": "src/sourcemap/internal/sourcemap.worker.ts",
+  "video-crop.worker": "src/entrypoints/offscreen/video-crop.worker.ts",
 };
 
 async function copyStaticAssets() {

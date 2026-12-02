@@ -211,6 +211,341 @@ async function installResponsiveViewportMeta(page: Page): Promise<void> {
   });
 }
 
+type RgbTuple = [number, number, number];
+
+type VideoFrameSample = {
+  requestedSec: number;
+  actualSec: number;
+  topBarRgb: RgbTuple;
+  bottomBarRgb: RgbTuple;
+  contentTop: number;
+  contentBottom: number;
+  contentLeft: number;
+  contentRight: number;
+  corners: {
+    tl: RgbTuple;
+    tr: RgbTuple;
+    bl: RgbTuple;
+    br: RgbTuple;
+  };
+};
+
+async function installCalibrationRoute(
+  page: Page,
+  options?: { withIframe?: boolean }
+): Promise<void> {
+  const iframeHtml = options?.withIframe
+    ? '<iframe id="test-iframe" style="position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:160px;height:120px;border:2px solid #fff;background:#333;z-index:2;" srcdoc="<html><body style=margin:0;background:#333;color:#fff;font:12px/1.4 monospace>iframe</body></html>"></iframe>'
+    : "";
+  const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0" />
+<title>Mobile Video Calibration</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: #ff00ff;
+    font-family: monospace;
+  }
+  .corner {
+    position: fixed;
+    width: 36px;
+    height: 36px;
+    z-index: 1;
+    pointer-events: none;
+  }
+  .tl { top: 0; left: 0; background: #ff0000; }
+  .tr { top: 0; right: 0; background: #00ff00; }
+  .bl { bottom: 0; left: 0; background: #0000ff; }
+  .br { bottom: 0; right: 0; background: #ffff00; }
+  .center-hud {
+    position: fixed;
+    top: 32%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: rgba(255, 255, 255, 0.92);
+    color: #111;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 700;
+    z-index: 1;
+    pointer-events: none;
+  }
+  .bar-track {
+    margin-top: 6px;
+    width: 120px;
+    height: 10px;
+    background: #222;
+    position: relative;
+    overflow: hidden;
+  }
+  .bar-fill {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 32px;
+    background: #00ffff;
+  }
+</style>
+</head>
+<body>
+  <div class="corner tl"></div>
+  <div class="corner tr"></div>
+  <div class="corner bl"></div>
+  <div class="corner br"></div>
+  <div class="center-hud">
+    <div id="cal-info">init</div>
+    <div class="bar-track"><div class="bar-fill" id="cal-bar"></div></div>
+  </div>
+  ${iframeHtml}
+  <script>
+    const info = document.getElementById("cal-info");
+    const bar = document.getElementById("cal-bar");
+    let frame = 0;
+    function tick() {
+      frame += 1;
+      bar.style.left = ((frame * 3) % 88) + "px";
+      info.textContent = window.innerWidth + "x" + window.innerHeight + " f=" + frame;
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>`;
+
+  await page.route("**/*.html*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "text/html; charset=utf-8",
+      body: html,
+    });
+  });
+}
+
+async function dismissMobileBubbleIfPresent(
+  cdp: CDPSession,
+  page: Page
+): Promise<void> {
+  const bubble = page.locator("#__wbr_widget_bubble__");
+  if ((await bubble.count()) > 0 && (await bubble.isVisible())) {
+    await tapLocator(cdp, bubble.locator(".__wbr_bubble_got_it__"));
+    await expect(bubble).toBeHidden({ timeout: 2_000 });
+  }
+}
+
+async function readFlightRecorderLogs(
+  serviceWorker: Worker
+): Promise<Array<{ sessionId?: string; code?: string; message?: string }>> {
+  return serviceWorker.evaluate(async () => {
+    const res = await chrome.storage.local.get("bug_lens_diagnostics");
+    const diag = res?.bug_lens_diagnostics as
+      | {
+          flightRecorderLogs?: Array<{
+            sessionId?: string;
+            code?: string;
+            message?: string;
+          }>;
+        }
+      | undefined;
+    return Array.isArray(diag?.flightRecorderLogs)
+      ? diag.flightRecorderLogs
+      : [];
+  });
+}
+
+async function inspectPreviewVideoFrames(
+  previewPage: Page,
+  timestampsSec: number[]
+): Promise<{
+  videoWidth: number;
+  videoHeight: number;
+  duration: number;
+  readyState: number;
+  hasError: boolean;
+  samples: VideoFrameSample[];
+} | null> {
+  return previewPage.evaluate(async (targets) => {
+    const video = document.querySelector<HTMLVideoElement>("#video");
+    if (!video) return null;
+
+    const waitReady = () =>
+      new Promise<void>((resolve, reject) => {
+        if (
+          video.readyState >= 2 &&
+          Number.isFinite(video.duration) &&
+          video.duration > 0
+        ) {
+          resolve();
+          return;
+        }
+        const timer = setTimeout(() => {
+          cleanup();
+          if (video.readyState >= 2) resolve();
+          else reject(new Error("video readyState timeout"));
+        }, 12_000);
+        const check = () => {
+          if (
+            video.readyState >= 2 &&
+            Number.isFinite(video.duration) &&
+            video.duration > 0
+          ) {
+            cleanup();
+            resolve();
+          }
+        };
+        const onError = () => {
+          cleanup();
+          reject(
+            new Error(`video error: ${video.error?.message ?? "unknown"}`)
+          );
+        };
+        const cleanup = () => {
+          clearTimeout(timer);
+          video.removeEventListener("loadeddata", check);
+          video.removeEventListener("durationchange", check);
+          video.removeEventListener("canplay", check);
+          video.removeEventListener("error", onError);
+        };
+        video.addEventListener("loadeddata", check);
+        video.addEventListener("durationchange", check);
+        video.addEventListener("canplay", check);
+        video.addEventListener("error", onError, { once: true });
+      });
+
+    await waitReady();
+
+    const W = video.videoWidth;
+    const H = video.videoHeight;
+    const duration = video.duration;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+
+    const samples: VideoFrameSample[] = [];
+    for (const rawTarget of targets) {
+      const resolved =
+        rawTarget < 0
+          ? Math.max(0.1, duration + rawTarget)
+          : Math.min(Math.max(0.1, rawTarget), Math.max(0.1, duration - 0.15));
+
+      if (Math.abs(video.currentTime - resolved) >= 0.01) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, 3_000);
+          video.addEventListener(
+            "seeked",
+            () => {
+              clearTimeout(timer);
+              resolve();
+            },
+            { once: true }
+          );
+          video.currentTime = resolved;
+        });
+      }
+
+      ctx.drawImage(video, 0, 0, W, H);
+      const data = ctx.getImageData(0, 0, W, H).data;
+      const readRgb = (x: number, y: number): RgbTuple => {
+        const cx = Math.max(0, Math.min(W - 1, Math.round(x)));
+        const cy = Math.max(0, Math.min(H - 1, Math.round(y)));
+        const idx = (cy * W + cx) * 4;
+        return [data[idx]!, data[idx + 1]!, data[idx + 2]!];
+      };
+
+      const scanX = Math.floor(W * 0.15);
+      let contentTop = H;
+      let contentBottom = -1;
+      for (let y = 0; y < H; y++) {
+        const [r, g, b] = readRgb(scanX, y);
+        if (r + g + b > 40) {
+          if (y < contentTop) contentTop = y;
+          if (y > contentBottom) contentBottom = y;
+        }
+      }
+
+      const scanY =
+        contentBottom >= contentTop
+          ? Math.floor((contentTop + contentBottom) / 2)
+          : Math.floor(H / 2);
+      let contentLeft = W;
+      let contentRight = -1;
+      for (let x = 0; x < W; x++) {
+        const [r, g, b] = readRgb(x, scanY);
+        if (r + g + b > 40) {
+          if (x < contentLeft) contentLeft = x;
+          if (x > contentRight) contentRight = x;
+        }
+      }
+
+      const contentH = Math.max(1, contentBottom - contentTop + 1);
+      const inset = Math.max(5, Math.min(14, Math.round(contentH * 0.025)));
+
+      samples.push({
+        requestedSec: rawTarget,
+        actualSec: video.currentTime,
+        topBarRgb: readRgb(Math.floor(W / 2), 20),
+        bottomBarRgb: readRgb(Math.floor(W / 2), H - 20),
+        contentTop,
+        contentBottom,
+        contentLeft,
+        contentRight,
+        corners: {
+          tl: readRgb(contentLeft + inset, contentTop + inset),
+          tr: readRgb(contentRight - inset, contentTop + inset),
+          bl: readRgb(contentLeft + inset, contentBottom - inset),
+          br: readRgb(contentRight - inset, contentBottom - inset),
+        },
+      });
+    }
+
+    return {
+      videoWidth: W,
+      videoHeight: H,
+      duration,
+      readyState: video.readyState,
+      hasError: video.error !== null,
+      samples,
+    };
+  }, timestampsSec);
+}
+
+function expectRgbBlack(rgb: RgbTuple, label: string): void {
+  expect(rgb[0], `${label} R=${rgb[0]}`).toBeLessThan(30);
+  expect(rgb[1], `${label} G=${rgb[1]}`).toBeLessThan(30);
+  expect(rgb[2], `${label} B=${rgb[2]}`).toBeLessThan(30);
+}
+
+function expectCalibrationCorners(
+  corners: VideoFrameSample["corners"],
+  label: string
+): void {
+  // TL = 红
+  expect(corners.tl[0], `${label} TL R`).toBeGreaterThan(170);
+  expect(corners.tl[1], `${label} TL G`).toBeLessThan(80);
+  expect(corners.tl[2], `${label} TL B`).toBeLessThan(80);
+  // TR = 绿
+  expect(corners.tr[0], `${label} TR R`).toBeLessThan(90);
+  expect(corners.tr[1], `${label} TR G`).toBeGreaterThan(170);
+  expect(corners.tr[2], `${label} TR B`).toBeLessThan(90);
+  // BL = 蓝
+  expect(corners.bl[0], `${label} BL R`).toBeLessThan(90);
+  expect(corners.bl[1], `${label} BL G`).toBeLessThan(90);
+  expect(corners.bl[2], `${label} BL B`).toBeGreaterThan(170);
+  // BR = 黄
+  expect(corners.br[0], `${label} BR R`).toBeGreaterThan(170);
+  expect(corners.br[1], `${label} BR G`).toBeGreaterThan(170);
+  expect(corners.br[2], `${label} BR B`).toBeLessThan(90);
+}
+
 async function triggerScreenshotOverlay(
   serviceWorker: Worker,
   tabId: number,
@@ -1400,5 +1735,376 @@ test.describe("Bug Lens Chrome Extension E2E MOBILE-EMULATION: Chrome DevTools �
     await expect(widget).toBeHidden({ timeout: 5_000 });
     await cdp.detach().catch(() => undefined);
     logE2e("MOBILE-003 passed");
+  });
+
+  test("MOBILE-004: 移动端录屏锁定竖屏分辨率并在中途横竖屏与退出仿真切换时不断流不拉伸（像素级校验）", async ({
+    context,
+    serverUrl,
+    openActionPopup,
+    openPreviewPage,
+    mediaProbe,
+  }) => {
+    const targetPage = await context.newPage();
+    await installCalibrationRoute(targetPage);
+    const cdp = await context.newCDPSession(targetPage);
+    await enableMobileEmulation(cdp, 375, 667, 3);
+
+    await targetPage.goto(serverUrl);
+    await targetPage.bringToFront();
+    await targetPage
+      .waitForFunction(() => document.hasFocus(), undefined, { timeout: 2_000 })
+      .catch(() => undefined);
+
+    const popup = await openActionPopup(targetPage);
+    await popup.waitForSelector('[data-testid="record-panel"]');
+    const targetTabId = await popup.evaluate<number | undefined>(
+      "(async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id)()"
+    );
+    expect(targetTabId).toBeTruthy();
+    await popup.click('[data-testid="start-recording-btn"]');
+    await popup.dispose();
+
+    const session = await mediaProbe.waitForSession(targetTabId!);
+    const activeMedia = await mediaProbe.waitForActive(
+      session.id,
+      targetTabId!
+    );
+    expect(activeMedia.offscreenActive).toBe(true);
+
+    const widget = targetPage.locator("#__wbr_recording_widget__");
+    await expect(widget).toBeVisible({ timeout: 5_000 });
+
+    // 1. 竖屏 375x667 DPR=3 录制 1.5s
+    await delay(1_500);
+
+    // 2. 中途切换横屏 667x375 DPR=3 录制 1.5s
+    await enableMobileEmulation(cdp, 667, 375, 3);
+    await delay(1_500);
+
+    // 3. 退出仿真恢复 PC 桌面视口录制 1.2s
+    await cdp.send("Emulation.clearDeviceMetricsOverride");
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await cdp.send("Emulation.setEmitTouchEventsForMouse", { enabled: false });
+    await delay(1_200);
+
+    await mediaProbe.waitForMediaChunkCountGreaterThan(session.id, 0);
+
+    // 停止录制（已切回 PC 态，点击桌面停止按钮）
+    const stopBtn = targetPage.locator("#__wbr_stop_btn__");
+    await expect(stopBtn).toBeVisible({ timeout: 5_000 });
+    await stopBtn.click();
+
+    await mediaProbe.waitForSessionStatus(session.id, "PREVIEW_READY", 15_000);
+
+    const previewPage = await openPreviewPage(session.id);
+    const inspection = await inspectPreviewVideoFrames(
+      previewPage,
+      [0.7, 2.2, 3.6]
+    );
+    logE2e("MOBILE-004 inspection", inspection);
+
+    expect(inspection).toBeTruthy();
+    expect(inspection!.hasError).toBe(false);
+    expect(inspection!.readyState).toBeGreaterThanOrEqual(2);
+    expect(inspection!.videoWidth).toBe(750);
+    expect(inspection!.videoHeight).toBe(1334);
+    expect(Number.isFinite(inspection!.duration)).toBe(true);
+    expect(inspection!.duration).toBeGreaterThanOrEqual(3.2);
+
+    const [portraitSample, landscapeSample, pcSample] = inspection!.samples;
+
+    // Phase 1 (竖屏): 满铺 750x1334，四角标记完整且无上下/左右倒置
+    expect(portraitSample!.contentTop).toBeLessThanOrEqual(10);
+    expect(portraitSample!.contentBottom).toBeGreaterThanOrEqual(1323);
+    expect(portraitSample!.contentLeft).toBeLessThanOrEqual(10);
+    expect(portraitSample!.contentRight).toBeGreaterThanOrEqual(739);
+    expectCalibrationCorners(portraitSample!.corners, "MOBILE-004 portrait");
+
+    // Phase 2 (横屏): 居中 letterbox，上下黑边，中间内容带完整包含四角标记
+    expectRgbBlack(landscapeSample!.topBarRgb, "MOBILE-004 landscape topBar");
+    expectRgbBlack(
+      landscapeSample!.bottomBarRgb,
+      "MOBILE-004 landscape bottomBar"
+    );
+    expect(landscapeSample!.contentTop).toBeGreaterThanOrEqual(420);
+    expect(landscapeSample!.contentTop).toBeLessThanOrEqual(500);
+    expect(landscapeSample!.contentBottom).toBeGreaterThanOrEqual(830);
+    expect(landscapeSample!.contentBottom).toBeLessThanOrEqual(915);
+    expect(landscapeSample!.contentLeft).toBeLessThanOrEqual(10);
+    expect(landscapeSample!.contentRight).toBeGreaterThanOrEqual(739);
+    expectCalibrationCorners(landscapeSample!.corners, "MOBILE-004 landscape");
+
+    // Phase 3 (退出仿真恢复 PC): 居中 letterbox，上下黑边，中间内容带完整包含四角标记
+    expectRgbBlack(pcSample!.topBarRgb, "MOBILE-004 pc topBar");
+    expectRgbBlack(pcSample!.bottomBarRgb, "MOBILE-004 pc bottomBar");
+    expect(pcSample!.contentTop).toBeGreaterThan(200);
+    expect(pcSample!.contentBottom).toBeLessThan(1134);
+    expectCalibrationCorners(pcSample!.corners, "MOBILE-004 pc");
+
+    await cdp.detach().catch(() => undefined);
+    logE2e("MOBILE-004 passed", inspection);
+  });
+
+  test("MOBILE-005: 高频缩放防抖、暂停期间旋转恢复以及零裁剪降级告警", async ({
+    context,
+    serviceWorker,
+    serverUrl,
+    openActionPopup,
+    openPreviewPage,
+    mediaProbe,
+  }) => {
+    const targetPage = await context.newPage();
+    await installCalibrationRoute(targetPage);
+    const cdp = await context.newCDPSession(targetPage);
+    await enableMobileEmulation(cdp, 375, 667, 3);
+
+    await targetPage.goto(serverUrl);
+    await targetPage.bringToFront();
+    await targetPage
+      .waitForFunction(() => document.hasFocus(), undefined, { timeout: 2_000 })
+      .catch(() => undefined);
+
+    const popup = await openActionPopup(targetPage);
+    await popup.waitForSelector('[data-testid="record-panel"]');
+    const targetTabId = await popup.evaluate<number | undefined>(
+      "(async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id)()"
+    );
+    expect(targetTabId).toBeTruthy();
+    await popup.click('[data-testid="start-recording-btn"]');
+    await popup.dispose();
+
+    const session = await mediaProbe.waitForSession(targetTabId!);
+    const activeMedia = await mediaProbe.waitForActive(
+      session.id,
+      targetTabId!
+    );
+    expect(activeMedia.offscreenActive).toBe(true);
+
+    const widget = targetPage.locator("#__wbr_recording_widget__");
+    await expect(widget).toBeVisible({ timeout: 5_000 });
+    await dismissMobileBubbleIfPresent(cdp, targetPage);
+
+    // 1. 竖屏录制 500ms
+    await delay(500);
+
+    // 2. 高频连续缩放突发（6 次切换覆盖 120ms 防抖窗口）
+    const burstSizes: Array<[number, number]> = [
+      [390, 844],
+      [414, 896],
+      [360, 640],
+      [667, 375],
+      [430, 932],
+      [375, 667],
+    ];
+    for (const [w, h] of burstSizes) {
+      await enableMobileEmulation(cdp, w, h, 3);
+      await delay(80);
+    }
+    await delay(400);
+
+    // 3. 暂停录制 -> 暂停期间切横屏 -> 恢复录制继续横屏采集
+    await serviceWorker.evaluate(async (sid) => {
+      await chrome.runtime.sendMessage({
+        protocolVersion: 3,
+        messageId: crypto.randomUUID(),
+        sentAtEpochMs: Date.now(),
+        type: "offscreen/pause-media",
+        target: "offscreen",
+        sessionId: sid,
+        payload: { sessionId: sid },
+      });
+    }, session.id);
+    await delay(200);
+
+    await enableMobileEmulation(cdp, 667, 375, 3);
+    await delay(350);
+
+    await serviceWorker.evaluate(async (sid) => {
+      await chrome.runtime.sendMessage({
+        protocolVersion: 3,
+        messageId: crypto.randomUUID(),
+        sentAtEpochMs: Date.now(),
+        type: "offscreen/resume-media",
+        target: "offscreen",
+        sessionId: sid,
+        payload: { sessionId: sid },
+      });
+    }, session.id);
+    await delay(1_200);
+
+    // 保持横屏态通过移动胶囊菜单停止，保证末尾帧留在横屏状态
+    await tapLocator(cdp, widget);
+    const mobileStopBtn = targetPage.locator("#__wbr_mobile_stop_btn__");
+    await tapLocator(cdp, mobileStopBtn);
+
+    await mediaProbe.waitForSessionStatus(session.id, "PREVIEW_READY", 15_000);
+
+    const flightLogs = await readFlightRecorderLogs(serviceWorker);
+    const cropFallbackLogs = flightLogs.filter(
+      (entry) =>
+        entry.sessionId === session.id &&
+        (entry.code === "VIDEO_CROP_PIPELINE_FALLBACK" ||
+          entry.code === "VIDEO_CROP_WORKER_RUNTIME_ERROR" ||
+          entry.code === "MEDIA_RECORDER_FAILED")
+    );
+    expect(cropFallbackLogs).toEqual([]);
+
+    const previewPage = await openPreviewPage(session.id);
+    const inspection = await inspectPreviewVideoFrames(previewPage, [-0.35]);
+    logE2e("MOBILE-005 inspection", inspection);
+    expect(inspection).toBeTruthy();
+    expect(inspection!.hasError).toBe(false);
+    expect(inspection!.videoWidth).toBe(750);
+    expect(inspection!.videoHeight).toBe(1334);
+    expect(inspection!.duration).toBeGreaterThanOrEqual(1.8);
+
+    const tailSample = inspection!.samples[0]!;
+    expectRgbBlack(tailSample.topBarRgb, "MOBILE-005 tail topBar");
+    expectRgbBlack(tailSample.bottomBarRgb, "MOBILE-005 tail bottomBar");
+    expect(tailSample.contentTop).toBeGreaterThanOrEqual(420);
+    expect(tailSample.contentBottom).toBeLessThanOrEqual(915);
+    expectCalibrationCorners(tailSample.corners, "MOBILE-005 tail landscape");
+
+    await cdp.detach().catch(() => undefined);
+    logE2e("MOBILE-005 passed", inspection);
+  });
+
+  test("MOBILE-006: 子 iframe 与副标签页 resize 隔离不污染主录屏 + PC 桌面端对照组验证", async ({
+    context,
+    serverUrl,
+    openActionPopup,
+    openPreviewPage,
+    mediaProbe,
+  }) => {
+    // Part A: 移动端主 Tab 含子 iframe，期间切换宽屏副 Tab 与缩放子 iframe，均不得影响主 Tab 竖屏满铺画面
+    const targetPage = await context.newPage();
+    await installCalibrationRoute(targetPage, { withIframe: true });
+    const cdp = await context.newCDPSession(targetPage);
+    await enableMobileEmulation(cdp, 375, 667, 3);
+
+    await targetPage.goto(serverUrl);
+    await targetPage.bringToFront();
+    await targetPage
+      .waitForFunction(() => document.hasFocus(), undefined, { timeout: 2_000 })
+      .catch(() => undefined);
+
+    const popupA = await openActionPopup(targetPage);
+    await popupA.waitForSelector('[data-testid="record-panel"]');
+    const tabIdA = await popupA.evaluate<number | undefined>(
+      "(async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id)()"
+    );
+    expect(tabIdA).toBeTruthy();
+    await popupA.click('[data-testid="start-recording-btn"]');
+    await popupA.dispose();
+
+    const sessionA = await mediaProbe.waitForSession(tabIdA!);
+    await mediaProbe.waitForActive(sessionA.id, tabIdA!);
+
+    const widgetA = targetPage.locator("#__wbr_recording_widget__");
+    await expect(widgetA).toBeVisible({ timeout: 5_000 });
+    await dismissMobileBubbleIfPresent(cdp, targetPage);
+
+    await delay(500);
+
+    // 多次调整页内子 iframe 尺寸
+    for (const [iw, ih] of [
+      [100, 100],
+      [320, 120],
+      [180, 260],
+    ]) {
+      await targetPage.evaluate(
+        ({ w, h }) => {
+          const iframe = document.getElementById(
+            "test-iframe"
+          ) as HTMLIFrameElement | null;
+          if (iframe) {
+            iframe.style.width = `${w}px`;
+            iframe.style.height = `${h}px`;
+          }
+        },
+        { w: iw, h: ih }
+      );
+      await delay(120);
+    }
+
+    // 打开宽屏副标签页并触发 resize，然后切回主移动标签页继续录制
+    const secondaryPage = await context.newPage();
+    await secondaryPage.goto(serverUrl);
+    await secondaryPage.bringToFront();
+    await secondaryPage.evaluate(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    await delay(300);
+
+    await targetPage.bringToFront();
+    await delay(700);
+
+    await tapLocator(cdp, widgetA);
+    await tapLocator(cdp, targetPage.locator("#__wbr_mobile_stop_btn__"));
+    await mediaProbe.waitForSessionStatus(sessionA.id, "PREVIEW_READY", 15_000);
+
+    const previewA = await openPreviewPage(sessionA.id);
+    const inspectionA = await inspectPreviewVideoFrames(previewA, [-0.3]);
+    logE2e("MOBILE-006 inspectionA", inspectionA);
+    expect(inspectionA).toBeTruthy();
+    expect(inspectionA!.hasError).toBe(false);
+    expect(inspectionA!.videoWidth).toBe(750);
+    expect(inspectionA!.videoHeight).toBe(1334);
+
+    const tailA = inspectionA!.samples[0]!;
+    expect(tailA.contentTop).toBeLessThanOrEqual(10);
+    expect(tailA.contentBottom).toBeGreaterThanOrEqual(1323);
+    expect(tailA.contentLeft).toBeLessThanOrEqual(10);
+    expect(tailA.contentRight).toBeGreaterThanOrEqual(739);
+    expectCalibrationCorners(tailA.corners, "MOBILE-006 isolation portrait");
+
+    await previewA.close().catch(() => undefined);
+    await secondaryPage.close().catch(() => undefined);
+    await cdp.detach().catch(() => undefined);
+    await targetPage.close().catch(() => undefined);
+
+    // Part B: 纯 PC 桌面端对照组验证（不触发移动端裁剪，保持宽屏输出）
+    const pcPage = await context.newPage();
+    await pcPage.goto(serverUrl);
+    await pcPage.bringToFront();
+    await pcPage
+      .waitForFunction(() => document.hasFocus(), undefined, { timeout: 2_000 })
+      .catch(() => undefined);
+
+    const popupB = await openActionPopup(pcPage);
+    await popupB.waitForSelector('[data-testid="record-panel"]');
+    const tabIdB = await popupB.evaluate<number | undefined>(
+      "(async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id)()"
+    );
+    expect(tabIdB).toBeTruthy();
+    await popupB.click('[data-testid="start-recording-btn"]');
+    await popupB.dispose();
+
+    const sessionB = await mediaProbe.waitForSession(tabIdB!);
+    await mediaProbe.waitForActive(sessionB.id, tabIdB!);
+    await delay(1_200);
+
+    const stopBtnB = pcPage.locator("#__wbr_stop_btn__");
+    await expect(stopBtnB).toBeVisible({ timeout: 5_000 });
+    await stopBtnB.click();
+    await mediaProbe.waitForSessionStatus(sessionB.id, "PREVIEW_READY", 15_000);
+
+    const previewB = await openPreviewPage(sessionB.id);
+    const inspectionB = await inspectPreviewVideoFrames(previewB, [0.5]);
+    expect(inspectionB).toBeTruthy();
+    expect(inspectionB!.hasError).toBe(false);
+    expect(inspectionB!.videoWidth).toBeGreaterThan(inspectionB!.videoHeight);
+    expect(inspectionB!.videoWidth).toBeGreaterThanOrEqual(1000);
+
+    logE2e("MOBILE-006 passed", {
+      mobileIsolation: {
+        w: inspectionA!.videoWidth,
+        h: inspectionA!.videoHeight,
+      },
+      pcControl: {
+        w: inspectionB!.videoWidth,
+        h: inspectionB!.videoHeight,
+      },
+    });
   });
 });
