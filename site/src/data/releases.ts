@@ -14,6 +14,34 @@ export interface ReleaseEntry {
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: "0.7.45",
+    date: "2026-12-02",
+    cliCommand: "npx skills add Aoyia/bug-lens-skill -g -y",
+    highlights: {
+      zh: [
+        {
+          title: "移动端录屏自适应分辨率裁剪与动态视口适配：",
+          desc: "移动端仿真起录自动锁定高分竖屏画布（上限 2x DPR / 1920px 偶数对齐），通过 Offscreen 专属 Web Worker（WebGL2 主路径 + Canvas 2D 降级）实时居中裁剪，兼容居中 DevTools 与左上角嵌套布局，并在录制中途拖拽缩放、横竖屏切换或退出仿真时无缝等比居中不断流；PC 桌面端完全旁路零额外开销。",
+        },
+        {
+          title: "官网 Astro 5 重构、多语言演示与录制稳定性加固：",
+          desc: "官网迁移至 Astro 5 静态架构并上线中英文独立演示视频，AI 助手适配更名为 Grok Build；同步重构模块目录、修复后台标签页挂件关闭竞态与 CDP 跨源停录死锁，并补齐像素级移动录屏与全链路 E2E 回归覆盖。",
+        },
+      ],
+      en: [
+        {
+          title: "Adaptive Mobile Video Cropping & Live Viewport Adaptation: ",
+          desc: "Automatically locks high-DPI portrait canvas dimensions (up to 2x DPR / 1920px even-aligned) when recording in mobile emulation, using an offscreen Web Worker (WebGL2 primary with Canvas 2D fallback) to crop both centered DevTools and top-left tab layouts while adapting seamlessly to mid-recording resizes, orientation flips, and PC exit with zero overhead on desktop recordings.",
+        },
+        {
+          title:
+            "Astro 5 Website Rebuild, Localized Demos & Recording Hardening: ",
+          desc: "Migrates the landing site to Astro 5 SSG with localized English/Chinese demo videos and renames the Cursor assistant preset to Grok Build; reorganizes workspace modules, resolves background widget close races and CDP OOPIF stop deadlocks, and expands pixel-verified mobile recording and full E2E coverage.",
+        },
+      ],
+    },
+  },
+  {
     version: "0.7.44",
     date: "2026-11-26",
     cliCommand: "npx skills add Aoyia/bug-lens-skill -g -y",
