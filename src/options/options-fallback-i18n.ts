@@ -57,7 +57,7 @@ export const OPTIONS_FALLBACK_MESSAGES: Record<
     en: "Optimize AI_PROMPT.md structure for your preferred AI tool",
   },
   assistantGeneric: { zh: "通用 (Generic)", en: "Generic" },
-  assistantCursor: { zh: "Cursor", en: "Cursor" },
+  assistantGrokBuild: { zh: "Grok Build", en: "Grok Build" },
   assistantClaudeCode: { zh: "Claude Code", en: "Claude Code" },
   assistantAntigravity: { zh: "Antigravity", en: "Antigravity" },
   settingPromptLanguage: { zh: "Prompt 输出语言", en: "Prompt Language" },

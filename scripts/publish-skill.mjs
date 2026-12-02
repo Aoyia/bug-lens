@@ -60,7 +60,7 @@ if (!repoExists) {
   } else {
     console.log(`Creating public repository ${mirrorRepo}...`);
     run(
-      `gh repo create ${mirrorRepo} --public --description "Official Bug Lens triage agent skill for Claude Code, Cursor, Windsurf, and AI assistants."`
+      `gh repo create ${mirrorRepo} --public --description "Official Bug Lens triage agent skill for Claude Code, Grok Build, Windsurf, and AI assistants."`
     );
     // 配置禁用 Issues / Wiki，引导集中至主仓库
     try {
@@ -136,7 +136,7 @@ try {
 
 > Official Agent Skill for **[Bug Lens](https://github.com/Aoyia/bug-lens)** — Browser bug evidence triage & AI code fix.
 
-This repository distributes the official \`bug-lens-triage\` skill (powered by the native Rust \`bug-lens-cli\` binary) for modern AI coding assistants (Claude Code, Cursor, Windsurf, Antigravity, Codex, etc.).
+This repository distributes the official \`bug-lens-triage\` skill (powered by the native Rust \`bug-lens-cli\` binary) for modern AI coding assistants (Claude Code, Grok Build, Windsurf, Antigravity, Codex, etc.).
 
 ## Quick Install
 
@@ -198,7 +198,7 @@ Once installed, your AI programming assistant automatically gains the ability to
 
 > **[Bug Lens](https://github.com/Aoyia/bug-lens)** 官方 Agent Skill — 浏览器缺陷证据排查与 AI 代码修复。
 
-本仓库分发官方 \`bug-lens-triage\` Skill（内置原生 Rust \`bug-lens-cli\` 二进制），适用于 Claude Code、Cursor、Windsurf、Antigravity、Codex 等现代 AI 编程助手。
+本仓库分发官方 \`bug-lens-triage\` Skill（内置原生 Rust \`bug-lens-cli\` 二进制），适用于 Claude Code、Grok Build、Windsurf、Antigravity、Codex 等现代 AI 编程助手。
 
 ## 快速安装
 

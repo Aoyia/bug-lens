@@ -12,7 +12,7 @@ export const ZH_COPY: SiteCopy = {
     "100% 本地捕获浏览器交互轨迹、React/Vue 组件状态、Console 报错与网络报文，一键导出结构化 AI 提示词与离线证据包。",
   twitterTitle: "Bug Lens — 从 Bug 复现到 AI 修复，只需 3 秒",
   twitterDescription:
-    "专为 Cursor、Claude Code、Codex 与 Antigravity 打造的浏览器 Bug 现场录制与截图标注 Chrome 扩展。",
+    "专为 Grok Build、Claude Code、Codex 与 Antigravity 打造的浏览器 Bug 现场录制与截图标注 Chrome 扩展。",
 
   navAria: "主导航",
   navWorkflow: "工作流",
@@ -28,7 +28,7 @@ export const ZH_COPY: SiteCopy = {
   heroTitleHtml: '从 Bug 复现到 <span class="hl">AI 修复</span><br />只需 3 秒',
   heroTitlePlain: "从 Bug 复现到 AI 修复，只需 3 秒",
   heroSub:
-    "一键录制或独立截图标注，自动捕获操作轨迹、React/Vue 组件状态、Console 报错与网络报文，生成可直接交付给 Cursor、Claude Code 与 Antigravity 的结构化 Prompt 与离线证据包。",
+    "一键录制或独立截图标注，自动捕获操作轨迹、React/Vue 组件状态、Console 报错与网络报文，生成可直接交付给 Grok Build、Claude Code 与 Antigravity 的结构化 Prompt 与离线证据包。",
   effOldLabel: "传统排障",
   effOldTime: "5 min",
   effOldDesc: "截屏 ➔ 翻控制台 ➔ 复制报文 ➔ 手写长 Prompt",
@@ -41,7 +41,8 @@ export const ZH_COPY: SiteCopy = {
   altChromeStore: "Chrome 应用商店",
   altEdgeStore: "Microsoft Edge 商店",
   altOfflineZip: "离线安装包 (.zip)",
-  demoPlayerTag: "20 秒全闭环演示：网页捕获 ➔ 500 报错现场 ➔ IDE 直接采纳修复",
+  demoPlayerTag:
+    "41 秒实机全闭环：⌥R 交互步骤录制 ➔ 工单预览策展 ➔ Rust CLI 一轮修复",
   demoFallback: "您的浏览器暂不支持 HTML5 视频播放。",
 
   wfEyebrow: "4-Step Workflow",
@@ -155,7 +156,7 @@ export const ZH_COPY: SiteCopy = {
   skillEyebrow: "Agent Skill & Native CLI · 可选进阶",
   skillTitle: "为 AI Agent 打造的原生 Rust Triage 引擎",
   skillDesc:
-    "扩展本身已可独立运行；如果你使用 Claude Code、Cursor、Codex 或 Antigravity，只需一条命令安装官方 bug-lens-triage Skill，AI 即可直接流式解压并按需索引大型 ZIP 证据包，彻底告别临时解析脚本。",
+    "扩展本身已可独立运行；如果你使用 Claude Code、Grok Build、Codex 或 Antigravity，只需一条命令安装官方 bug-lens-triage Skill，AI 即可直接流式解压并按需索引大型 ZIP 证据包，彻底告别临时解析脚本。",
   skillPoints: [
     "2.49 MB 单一原生二进制（零外部依赖），流式防 Zip Bomb 与原子工作区切换",
     "自动生成标准 data/*.json 与 INDEX.md，完整提取顶层 requestBody 与 error",
@@ -164,7 +165,7 @@ export const ZH_COPY: SiteCopy = {
   skillCardBadge: "一步安装",
   skillCardPlatforms: "macOS · Linux · Windows",
   skillInstallLabel:
-    "全局安装诊断 Skill（支持 Claude Code / Cursor / Codex / Antigravity 等）",
+    "全局安装诊断 Skill（支持 Claude Code / Grok Build / Codex / Antigravity 等）",
   skillAutoInstallNote:
     "首次分析证据包时自动按系统下载并校验 SHA-256 原生 Rust CLI，无需手动安装第二步。",
   cliCopy: "复制",
@@ -232,7 +233,7 @@ export const ZH_COPY: SiteCopy = {
     {
       question: "支持哪些 AI 工具和前端技术栈？",
       answer:
-        "导出提示词兼容任意 AI 编程工具与对话助手（Cursor、Claude Code、Codex、Antigravity、Windsurf 等）；网页捕获适用于所有 Web 应用，并对 Vue 2、Vue 3 与 React 提供组件源码文件路径及响应式状态深度解析。",
+        "导出提示词兼容任意 AI 编程工具与对话助手（Grok Build、Claude Code、Codex、Antigravity、Windsurf 等）；网页捕获适用于所有 Web 应用，并对 Vue 2、Vue 3 与 React 提供组件源码文件路径及响应式状态深度解析。",
     },
     {
       question: "对浏览器版本有什么要求？常用快捷键是什么？",

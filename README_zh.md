@@ -39,7 +39,7 @@
 
 1. **安装插件**：下载预编译安装包 [bug-lens-v0.7.44.zip](https://github.com/Aoyia/bug-lens/releases/latest) 并解压，在 Chrome 扩展管理页（`chrome://extensions/` 开启开发者模式）点击 **“加载已解压的扩展程序”**。
 2. **一键录制**：在目标网页点击插件图标或按 `Cmd/Ctrl+Shift+Y` 开始录制并复现问题。
-3. **丢给 AI**：点击 **“结束并导出”**，Bug Lens 自动下载离线证据包并将生成的 AI 提示词写入剪贴板，直接粘贴到 Cursor、Claude Code、Codex 或 Antigravity 等 AI 助手即可开启精准修复！
+3. **丢给 AI**：点击 **“结束并导出”**，Bug Lens 自动下载离线证据包并将生成的 AI 提示词写入剪贴板，直接粘贴到 Grok Build、Claude Code、Codex 或 Antigravity 等 AI 助手即可开启精准修复！
 
 ---
 
@@ -48,7 +48,7 @@
 Bug Lens 提供官方 [`bug-lens-triage`](.agents/skills/bug-lens-triage/SKILL.md) 诊断技能（由原生 Rust 二进制 `bin/bug-lens-cli` 驱动），支持 AI 助手以低峰值内存将 `.zip` 证据包流式幂等解压至隔离工作区、自动剥离生成标准 `data/*.json` 与字段地图 `INDEX.md`，结合 CLI 宏观定位与 `jq` / `ffmpeg` 深度下钻，彻底告别临时解析脚本。
 
 ```bash
-# 全局安装（支持 Claude Code / Cursor / Antigravity 等）
+# 全局安装（支持 Claude Code / Grok Build / Antigravity 等）
 npx skills add Aoyia/bug-lens-skill -g -y
 
 # 一次性安装原生 Rust CLI 二进制（从 GitHub Releases 下载并校验 SHA-256）

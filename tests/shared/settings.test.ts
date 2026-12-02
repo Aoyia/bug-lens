@@ -53,7 +53,7 @@ describe("AppSettings Domain & Schema", () => {
         stopAction: "silentExport",
       },
       ai: {
-        targetAssistant: "cursor",
+        targetAssistant: "grok-build",
         customInstructions: "Always check Next.js App Router server components",
       },
     };
@@ -62,7 +62,13 @@ describe("AppSettings Domain & Schema", () => {
     assert.equal(merged.workflow.language, "en-US");
     assert.equal(merged.workflow.stopAction, "silentExport");
     assert.equal(merged.workflow.autoCopyPrompt, true); // 保留默认值
-    assert.equal(merged.ai.targetAssistant, "cursor");
+    assert.equal(merged.ai.targetAssistant, "grok-build");
+    assert.equal(
+      mergeAppSettings(DEFAULT_APP_SETTINGS, {
+        ai: { targetAssistant: "cursor" },
+      }).ai.targetAssistant,
+      "grok-build"
+    );
     assert.equal(
       merged.ai.customInstructions,
       "Always check Next.js App Router server components"
@@ -112,11 +118,11 @@ describe("AppSettings Domain & Schema", () => {
     };
 
     const prompt = buildAiPrompt(mockSnapshot as any, "/path/to/bug.zip", {
-      targetAssistant: "cursor",
+      targetAssistant: "grok-build",
       customInstructions: "Prioritize analyzing Zustand store mutations",
     });
 
-    assert.ok(prompt.includes("Cursor"));
+    assert.ok(prompt.includes("Grok Build"));
     assert.ok(prompt.includes("Prioritize analyzing Zustand store mutations"));
   });
 

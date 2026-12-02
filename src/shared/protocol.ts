@@ -6,7 +6,7 @@ import type {
 import type { PerfReportData } from "./dev-profiler.ts";
 
 export interface AiSettings {
-  targetAssistant: "generic" | "cursor" | "claude-code" | "antigravity";
+  targetAssistant: "generic" | "grok-build" | "claude-code" | "antigravity";
   promptLanguage: "auto" | "zh-CN" | "en-US";
   customInstructions: string;
   /** 剪贴板提示词模板：standard 为原有完整模板，compact 为精简模板（试用）。包内 AI_PROMPT.md 始终为完整模板。 */

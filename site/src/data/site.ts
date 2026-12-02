@@ -1,5 +1,24 @@
 export type Locale = "en" | "zh";
 
+export interface DemoMediaAsset {
+  mp4: string;
+  webm: string;
+  poster: string;
+}
+
+export const DEMO_MEDIA: Record<Locale, DemoMediaAsset> = {
+  en: {
+    mp4: "/assets/demo/bug-lens-demo-en.mp4",
+    webm: "/assets/demo/bug-lens-demo-en.webm",
+    poster: "/assets/demo/demo-poster-en.jpg",
+  },
+  zh: {
+    mp4: "/assets/demo/bug-lens-demo-zh.mp4",
+    webm: "/assets/demo/bug-lens-demo-zh.webm",
+    poster: "/assets/demo/demo-poster-zh.jpg",
+  },
+};
+
 export const SITE_NAME = "Bug Lens";
 export const SITE_ORIGIN = "https://aoyia.github.io";
 export const SITE_BASE = "/bug-lens";

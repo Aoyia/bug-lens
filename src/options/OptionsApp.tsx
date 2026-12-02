@@ -911,7 +911,7 @@ export function OptionsApp() {
                       ariaLabel={t("settingTargetAssistant")}
                       options={[
                         { value: "generic", label: t("assistantGeneric") },
-                        { value: "cursor", label: t("assistantCursor") },
+                        { value: "grok-build", label: t("assistantGrokBuild") },
                         {
                           value: "claude-code",
                           label: t("assistantClaudeCode"),
@@ -1166,7 +1166,7 @@ export function OptionsApp() {
                           </button>
                         </div>
                         <pre className="inline-code-content">
-                          {`# Global install (Antigravity / Claude Code / Cursor)\nnpx skills add Aoyia/bug-lens-skill -g -y\n\n# Or project-scoped install\nnpx skills add Aoyia/bug-lens-skill -y\n\n# Update / Uninstall\nnpx skills update bug-lens-triage\nnpx skills remove bug-lens-triage -g -y`}
+                          {`# Global install (Antigravity / Claude Code / Grok Build)\nnpx skills add Aoyia/bug-lens-skill -g -y\n\n# Or project-scoped install\nnpx skills add Aoyia/bug-lens-skill -y\n\n# Update / Uninstall\nnpx skills update bug-lens-triage\nnpx skills remove bug-lens-triage -g -y`}
                         </pre>
                       </div>
                     )}

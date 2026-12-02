@@ -12,7 +12,7 @@ export const EN_COPY: SiteCopy = {
     "Capture browser interactions, React/Vue state, console stacks, and network payloads locally — export structured AI prompts and offline evidence packs in one click.",
   twitterTitle: "Bug Lens — From Bug Scene to AI Fix in 3 Seconds",
   twitterDescription:
-    "One-click browser bug context recorder & screenshot annotator built for Cursor, Claude Code, Codex, and Antigravity.",
+    "One-click browser bug context recorder & screenshot annotator built for Grok Build, Claude Code, Codex, and Antigravity.",
 
   navAria: "Primary Navigation",
   navWorkflow: "Workflow",
@@ -29,7 +29,7 @@ export const EN_COPY: SiteCopy = {
     'From Bug Scene to <span class="hl">AI Fix</span><br />In 3 Seconds',
   heroTitlePlain: "From Bug Scene to AI Fix in 3 Seconds",
   heroSub:
-    "Record interactions or annotate screenshots in one click — automatically capturing click trails, React/Vue component state, console stacks, and network payloads into structured AI prompts and offline evidence packs for Cursor, Claude Code, and Antigravity.",
+    "Record interactions or annotate screenshots in one click — automatically capturing click trails, React/Vue component state, console stacks, and network payloads into structured AI prompts and offline evidence packs for Grok Build, Claude Code, and Antigravity.",
   effOldLabel: "Old Way",
   effOldTime: "5 min",
   effOldDesc: "Screenshot ➔ Dig Console ➔ Copy Payloads ➔ Draft Prompt",
@@ -43,7 +43,7 @@ export const EN_COPY: SiteCopy = {
   altEdgeStore: "Microsoft Edge Add-ons",
   altOfflineZip: "Offline ZIP",
   demoPlayerTag:
-    "20s End-to-End Demo: Browser Capture ➔ 500 Error ➔ IDE Fix Accepted",
+    "41s End-to-End Demo: ⌥R Step Capture ➔ Ticket Curation ➔ Rust CLI Fix",
   demoFallback: "Your browser does not support HTML5 video playback.",
 
   wfEyebrow: "4-Step Workflow",
@@ -157,7 +157,7 @@ export const EN_COPY: SiteCopy = {
   skillEyebrow: "Agent Skill & Native CLI · Optional Power-Up",
   skillTitle: "Native Rust Triage Engine for AI Agents",
   skillDesc:
-    "The Chrome extension works standalone out of the box. For Claude Code, Cursor, Codex, or Antigravity users, installing the bug-lens-triage Skill unlocks a native Rust CLI so agents stream-extract and query large evidence packs without ad-hoc scripts.",
+    "The Chrome extension works standalone out of the box. For Claude Code, Grok Build, Codex, or Antigravity users, installing the bug-lens-triage Skill unlocks a native Rust CLI so agents stream-extract and query large evidence packs without ad-hoc scripts.",
   skillPoints: [
     "Single 2.49 MB native binary (zero runtime deps) with streaming zip-bomb protection & atomic swaps",
     "Generates clean data/*.json and INDEX.md with full top-level requestBody & error extraction",
@@ -166,7 +166,7 @@ export const EN_COPY: SiteCopy = {
   skillCardBadge: "One-Command Setup",
   skillCardPlatforms: "macOS · Linux · Windows",
   skillInstallLabel:
-    "Install the triage Skill globally (Claude Code / Cursor / Codex / Antigravity, etc.)",
+    "Install the triage Skill globally (Claude Code / Grok Build / Codex / Antigravity, etc.)",
   skillAutoInstallNote:
     "On first run, the native Rust CLI is automatically downloaded for your OS and SHA-256 verified — no second step required.",
   cliCopy: "Copy",
@@ -234,7 +234,7 @@ export const EN_COPY: SiteCopy = {
     {
       question: "Which AI assistants and web frameworks are supported?",
       answer:
-        "Exported prompts work with Cursor, Claude Code, Codex, Antigravity, Windsurf, and any LLM chat. Capture works on all websites, with dedicated component source path and reactive state probes for Vue 2, Vue 3, and React.",
+        "Exported prompts work with Grok Build, Claude Code, Codex, Antigravity, Windsurf, and any LLM chat. Capture works on all websites, with dedicated component source path and reactive state probes for Vue 2, Vue 3, and React.",
     },
     {
       question: "What Chrome version and shortcuts are supported?",

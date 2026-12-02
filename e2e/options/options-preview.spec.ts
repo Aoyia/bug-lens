@@ -27,10 +27,10 @@ test.describe("Options Page 端到端自动化测试覆盖体系", () => {
     await page.waitForSelector(".custom-select-dropdown");
     await page.waitForTimeout(200);
 
-    // 选择 "Cursor"
-    await page.click('.custom-select-option:has-text("Cursor")');
+    // 选择 "Grok Build"
+    await page.click('.custom-select-option:has-text("Grok Build")');
     await expect(page.locator(".custom-select-trigger span")).toHaveText(
-      "Cursor"
+      "Grok Build"
     );
 
     await page.waitForSelector(".segmented-control");
@@ -105,7 +105,7 @@ test.describe("Options Page 端到端自动化测试覆盖体系", () => {
     await page.click(".custom-select-trigger");
     await expect(page.locator(".custom-select-dropdown")).toBeVisible();
     await expect(page.locator(".custom-select-option")).toHaveCount(4);
-    await page.click('.custom-select-option:has-text("Cursor")');
+    await page.click('.custom-select-option:has-text("Grok Build")');
     await expect(page.locator(".textarea-input")).toBeVisible();
     // 展开 AI Prompt 模板预览与 AI 排障 Skill 安装说明两个内联折叠框
     const inlineToggles = page.locator(".btn-inline-toggle");
@@ -116,7 +116,7 @@ test.describe("Options Page 端到端自动化测试覆盖体系", () => {
       page.locator(".inline-prompt-preview-box").nth(0)
     ).toBeVisible();
     await expect(page.locator(".inline-code-content").nth(0)).toContainText(
-      "Cursor"
+      "Grok Build"
     );
 
     await inlineToggles.nth(1).click();

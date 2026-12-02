@@ -165,12 +165,14 @@ export function mergeAppSettings(
     },
     ai: {
       targetAssistant:
-        srcAi.targetAssistant === "cursor" ||
-        srcAi.targetAssistant === "claude-code" ||
-        srcAi.targetAssistant === "antigravity" ||
-        srcAi.targetAssistant === "generic"
-          ? srcAi.targetAssistant
-          : target.ai.targetAssistant,
+        srcAi.targetAssistant === "cursor"
+          ? "grok-build"
+          : srcAi.targetAssistant === "grok-build" ||
+              srcAi.targetAssistant === "claude-code" ||
+              srcAi.targetAssistant === "antigravity" ||
+              srcAi.targetAssistant === "generic"
+            ? srcAi.targetAssistant
+            : target.ai.targetAssistant,
       promptLanguage:
         srcAi.promptLanguage === "zh-CN" ||
         srcAi.promptLanguage === "en-US" ||

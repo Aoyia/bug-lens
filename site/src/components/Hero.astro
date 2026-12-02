@@ -3,22 +3,26 @@ import type { SiteCopy } from "../data/i18n";
 import { LATEST_RELEASE } from "../data/releases";
 import {
   CHROME_STORE_URL,
+  DEMO_MEDIA,
   EDGE_STORE_URL,
   GITHUB_RELEASES_LATEST_URL,
   GITHUB_REPO_URL,
   IMAGE_DIMENSIONS,
+  type Locale,
   withBase,
 } from "../data/site";
 
 interface Props {
+  locale: Locale;
   copy: SiteCopy;
 }
 
-const { copy } = Astro.props;
+const { locale, copy } = Astro.props;
 const versionTag = `v${LATEST_RELEASE.version}`;
-const demoPoster = withBase("/assets/demo/demo-poster.jpg");
-const demoMp4 = withBase("/assets/demo/bug-lens-demo.mp4");
-const demoWebm = withBase("/assets/demo/bug-lens-demo.webm");
+const media = DEMO_MEDIA[locale];
+const demoPoster = withBase(media.poster);
+const demoMp4 = withBase(media.mp4);
+const demoWebm = withBase(media.webm);
 ---
 
 <section class="hero-section">
@@ -170,8 +174,8 @@ const demoWebm = withBase("/assets/demo/bug-lens-demo.webm");
             controls
             preload="metadata"
           >
-            <source src={demoMp4} type="video/mp4" />
             <source src={demoWebm} type="video/webm" />
+            <source src={demoMp4} type="video/mp4" />
             <span>{copy.demoFallback}</span>
           </video>
         </div>

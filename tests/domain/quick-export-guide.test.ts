@@ -473,14 +473,14 @@ test("saveAppSettings 支持从 silentExport 及非默认枚举值切回默认�
       ...DEFAULT_APP_SETTINGS.defaultRecording,
       privacyMode: "strict",
     },
-    ai: { ...DEFAULT_APP_SETTINGS.ai, targetAssistant: "cursor" },
+    ai: { ...DEFAULT_APP_SETTINGS.ai, targetAssistant: "grok-build" },
     storage: { ...DEFAULT_APP_SETTINGS.storage, compressionLevel: "small" },
   });
 
   let loaded = await loadAppSettings();
   assert.equal(loaded.workflow.stopAction, "silentExport");
   assert.equal(loaded.defaultRecording.privacyMode, "strict");
-  assert.equal(loaded.ai.targetAssistant, "cursor");
+  assert.equal(loaded.ai.targetAssistant, "grok-build");
   assert.equal(loaded.storage.compressionLevel, "small");
 
   await saveAppSettings({

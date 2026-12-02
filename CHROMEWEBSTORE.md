@@ -16,13 +16,13 @@ Bug Lens
 ### Short Description (Max 132 chars)
 
 ```text
-Capture browser bug context (Console, Network, User Actions) and export structured prompts for Cursor, Claude Code, Codex, and AI assistants.
+Capture browser bug context (Console, Network, Actions) and export structured prompts for Grok Build, Claude Code, Codex & AI.
 ```
 
 ### Detailed Description (English)
 
 ```text
-Bug Lens is a browser extension tailored for developers and AI code assistants (Cursor, Claude Code, Codex, Windsurf, Antigravity, etc.) to capture full-stack bug context from web sessions.
+Bug Lens is a browser extension tailored for developers and AI code assistants (Grok Build, Claude Code, Codex, Windsurf, Antigravity, etc.) to capture full-stack bug context from web sessions.
 
 Debugging frontend issues with AI assistants often fails because critical runtime context is missing. Bug Lens bridges this gap with one-click recording to collect clean, reproducible diagnostic evidence and formatted prompts.
 
@@ -36,7 +36,7 @@ Key Features:
 
 2. AI-Optimized Export Formats
 - Generates token-efficient Markdown prompts and structured JSON data.
-- Built-in formatting tailored for direct consumption by Cursor, Claude Code, Codex, and custom AI agents.
+- Built-in formatting tailored for direct consumption by Grok Build, Claude Code, Codex, and custom AI agents.
 - Automatically copies formatted AI prompts to the system clipboard upon export.
 
 3. Privacy-First & 100% Local Processing
@@ -58,7 +58,7 @@ Bug Lens does not collect, transmit, or share user data to remote servers. All d
 ### Detailed Description (Chinese / 中文详细说明)
 
 ```text
-Bug Lens 是一款专为开发者与 AI 编程助手（Cursor、Claude Code、Codex、Windsurf、Antigravity 等 AI）量身定制的网页端 Bug 现场证据捕获工具。
+Bug Lens 是一款专为开发者与 AI 编程助手（Grok Build、Claude Code、Codex、Windsurf、Antigravity 等 AI）量身定制的网页端 Bug 现场证据捕获工具。
 
 在使用 AI 辅助排查前端问题时，往往因为缺少运行时上下文导致 AI 无法准确定位。Bug Lens 让你一键将浏览器异常会话打包为结构化、高保真的诊断证据与提示词，让 AI 一步到位精准修复 Bug。
 
@@ -72,7 +72,7 @@ Bug Lens 是一款专为开发者与 AI 编程助手（Cursor、Claude Code、Co
 
 2. 专为 AI 编程优化的导出格式
 - 提供高 Token 效率的 Markdown 提示词与结构化 JSON 数据
-- 深度适配 Cursor、Claude Code、Codex 与各类 AI Agent 的上下文格式
+- 深度适配 Grok Build、Claude Code、Codex 与各类 AI Agent 的上下文格式
 - 导出完成后自动将结构化 Prompt 复制到系统剪贴板，即贴即用
 
 3. 隐私与数据安全第一
@@ -83,7 +83,7 @@ Bug Lens 是一款专为开发者与 AI 编程助手（Cursor、Claude Code、Co
 
 1. 捕获：在发生异常的网页点击 Bug Lens 开始录制（或使用快捷键 Alt+R / Option+R）并复现 Bug。
 2. 导出：点击“结束并导出”，系统自动打包证据并生成 AI 诊断提示词。
-3. 修复：直接粘贴给 Cursor、Claude Code、Codex 等 AI 助手，秒级获取根本原因分析与修复代码。
+3. 修复：直接粘贴给 Grok Build、Claude Code、Codex 等 AI 助手，秒级获取根本原因分析与修复代码。
 
 隐私与安全性说明：
 Bug Lens 不会向任何远程服务器收集、传输或共享用户数据。所有诊断证据均在本地存储与处理。
@@ -129,14 +129,14 @@ Record browser tab interactions, console error logs, network traffic, and DOM st
 
 建议提供至少 4 张 1280×800 规格的截图，按以下主题与构图进行制作：
 
-| Asset                                 | Dimensions   | Theme & Content Layout                                                                                                                                 | Status      |
-| :------------------------------------ | :----------- | :----------------------------------------------------------------------------------------------------------------------------------------------------- | :---------- |
-| **Store Icon**                        | 128×128 PNG  | `src/icons/icon_idle_128.png`                                                                                                                          | Ready       |
-| **Screenshot 1 (Hero / Workflow)**    | 1280×800 PNG | 主标题：AI 时代的网页 Debug 现场捕获器。<br>画面：左侧展示 Bug Lens 捕获的时序与网络/控制台报错，右侧展示 Cursor/Claude 基于该上下文自动输出修复代码。 | Required    |
-| **Screenshot 2 (Full-Stack Capture)** | 1280×800 PNG | 主标题：控制台 · 网络请求 · 操作时序 全景记录。<br>画面：UI 局部特写，高亮标注 Network 400/500 请求、Console Error 调用栈与用户操作时间线。            | Recommended |
-| **Screenshot 3 (AI Prompt Export)**   | 1280×800 PNG | 主标题：一键生成 AI 诊断提示词。<br>画面：展示结构化 Markdown Prompt 预览及自动复制到剪贴板的反馈通知。                                                | Recommended |
-| **Screenshot 4 (Local & Privacy)**    | 1280×800 PNG | 主标题：100% 本地运算，敏感数据自动脱敏。<br>画面：展示 Token 与 Cookie 字段被自动脱敏处理的界面特写。                                                 | Recommended |
-| **Small Promo Tile**                  | 440×280 PNG  | 品牌深色背景 + Bug Lens 图标 + 核心标语 "Bug Lens: Browser to AI Context"                                                                              | Optional    |
+| Asset                                 | Dimensions   | Theme & Content Layout                                                                                                                                     | Status      |
+| :------------------------------------ | :----------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------- |
+| **Store Icon**                        | 128×128 PNG  | `src/icons/icon_idle_128.png`                                                                                                                              | Ready       |
+| **Screenshot 1 (Hero / Workflow)**    | 1280×800 PNG | 主标题：AI 时代的网页 Debug 现场捕获器。<br>画面：左侧展示 Bug Lens 捕获的时序与网络/控制台报错，右侧展示 Grok Build/Claude 基于该上下文自动输出修复代码。 | Required    |
+| **Screenshot 2 (Full-Stack Capture)** | 1280×800 PNG | 主标题：控制台 · 网络请求 · 操作时序 全景记录。<br>画面：UI 局部特写，高亮标注 Network 400/500 请求、Console Error 调用栈与用户操作时间线。                | Recommended |
+| **Screenshot 3 (AI Prompt Export)**   | 1280×800 PNG | 主标题：一键生成 AI 诊断提示词。<br>画面：展示结构化 Markdown Prompt 预览及自动复制到剪贴板的反馈通知。                                                    | Recommended |
+| **Screenshot 4 (Local & Privacy)**    | 1280×800 PNG | 主标题：100% 本地运算，敏感数据自动脱敏。<br>画面：展示 Token 与 Cookie 字段被自动脱敏处理的界面特写。                                                     | Recommended |
+| **Small Promo Tile**                  | 440×280 PNG  | 品牌深色背景 + Bug Lens 图标 + 核心标语 "Bug Lens: Browser to AI Context"                                                                                  | Optional    |
 
 ---
 

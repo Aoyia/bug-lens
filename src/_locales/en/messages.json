@@ -4,7 +4,7 @@
     "description": "The name of the extension"
   },
   "extensionDescription": {
-    "message": "Capture browser bug context (Console, Network, User Actions) and export structured prompts for Cursor, Claude Code, Codex, and AI assistants.",
+    "message": "Capture browser bug context (Console, Network, Actions) and export structured prompts for Grok Build, Claude Code, Codex & AI.",
     "description": "The description of the extension"
   },
   "actionDefaultTitle": {
@@ -88,7 +88,7 @@
     "message": "Feed to AI"
   },
   "workflowAiHint": {
-    "message": "Auto-copies prompt on completion, paste directly into Cursor / Codex etc."
+    "message": "Auto-copies prompt on completion, paste directly into Grok Build / Codex etc."
   },
   "config": {
     "message": "Settings"
@@ -916,7 +916,7 @@
     }
   },
   "exportSuccessCopied": {
-    "message": "[ZIP] Evidence package downloaded\nAI Prompt copied, paste with ⌘V in Cursor / Codex etc. to diagnose"
+    "message": "[ZIP] Evidence package downloaded\nAI Prompt copied, paste with ⌘V in Grok Build / Codex etc. to diagnose"
   },
   "exportSuccessCanCopy": {
     "message": "ZIP downloaded, AI prompt ready to copy"
@@ -1634,10 +1634,10 @@
     "message": "Generating ZIP evidence package..."
   },
   "screenshotToastWithPath": {
-    "message": "[ZIP] Screenshot evidence downloaded\nAI Prompt copied (with path), paste with ⌘V in Cursor / Codex etc. to diagnose"
+    "message": "[ZIP] Screenshot evidence downloaded\nAI Prompt copied (with path), paste with ⌘V in Grok Build / Codex etc. to diagnose"
   },
   "screenshotToastWithoutPath": {
-    "message": "[ZIP] Screenshot evidence downloaded\nAI Prompt copied, paste with ⌘V in Cursor / Codex etc. to diagnose"
+    "message": "[ZIP] Screenshot evidence downloaded\nAI Prompt copied, paste with ⌘V in Grok Build / Codex etc. to diagnose"
   },
   "waitForEvidenceLoad": {
     "message": "Please wait for the evidence preview to finish loading."
@@ -1741,7 +1741,7 @@
     "message": "Fullscreen (double-click video)"
   },
   "aiPromptCopied": {
-    "message": "AI Prompt copied\nPaste with ⌘V in Cursor / Codex etc. to diagnose"
+    "message": "AI Prompt copied\nPaste with ⌘V in Grok Build / Codex etc. to diagnose"
   },
   "zipPathCopied": {
     "message": "ZIP absolute path copied"
@@ -2331,8 +2331,8 @@
   "assistantGeneric": {
     "message": "Generic"
   },
-  "assistantCursor": {
-    "message": "Cursor"
+  "assistantGrokBuild": {
+    "message": "Grok Build"
   },
   "assistantClaudeCode": {
     "message": "Claude Code"

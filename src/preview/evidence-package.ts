@@ -135,7 +135,7 @@ export function buildAiPrompt(
   snapshot: EvidencePackageSnapshot,
   zipPath?: string,
   promptOptions?: {
-    targetAssistant?: "generic" | "cursor" | "claude-code" | "antigravity";
+    targetAssistant?: AiSettings["targetAssistant"];
     promptLanguage?: AiSettings["promptLanguage"];
     customInstructions?: string;
   }
@@ -196,8 +196,8 @@ export function buildAiPrompt(
       ? `- Environment: ${formatEnvironmentSummary(snapshot.session.target.environment)}`
       : "- Environment: Unknown";
     const assistantTitle =
-      promptOptions?.targetAssistant === "cursor"
-        ? " (Tailored for Cursor Composer & Chat)"
+      promptOptions?.targetAssistant === "grok-build"
+        ? " (Tailored for Grok Build)"
         : promptOptions?.targetAssistant === "claude-code"
           ? " (Tailored for Claude Code)"
           : promptOptions?.targetAssistant === "antigravity"
@@ -254,8 +254,8 @@ Please follow this first-principles chain of diagnosis:
     ? `- 运行环境：${formatEnvironmentSummary(snapshot.session.target.environment)}`
     : "- 运行环境：未知";
   const assistantTitle =
-    promptOptions?.targetAssistant === "cursor"
-      ? "（针对 Cursor Composer 与 Chat 深度调优）"
+    promptOptions?.targetAssistant === "grok-build"
+      ? "（针对 Grok Build 深度调优）"
       : promptOptions?.targetAssistant === "claude-code"
         ? "（针对 Claude Code 终端诊断调优）"
         : promptOptions?.targetAssistant === "antigravity"

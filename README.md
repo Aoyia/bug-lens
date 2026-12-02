@@ -39,7 +39,7 @@ Standalone screenshot capture with pixel dimension measurement, directional arro
 
 1. **Install Extension**: Download the pre-compiled [bug-lens-v0.7.44.zip](https://github.com/Aoyia/bug-lens/releases/latest), unzip, and load via **"Load unpacked"** in Chrome (`chrome://extensions/` with Developer Mode enabled).
 2. **One-Click Record**: Click the extension icon (or press `Ctrl/Cmd+Shift+Y`) on any web page and reproduce the bug.
-3. **Feed to AI**: Click **"Stop & Export"**—Bug Lens automatically downloads the offline ZIP archive and copies the optimized `AI_PROMPT.md` to your clipboard. Simply paste into Cursor, Claude Code, Codex, Antigravity, or other AI assistants to fix the bug instantly!
+3. **Feed to AI**: Click **"Stop & Export"**—Bug Lens automatically downloads the offline ZIP archive and copies the optimized `AI_PROMPT.md` to your clipboard. Simply paste into Grok Build, Claude Code, Codex, Antigravity, or other AI assistants to fix the bug instantly!
 
 ---
 
@@ -48,7 +48,7 @@ Standalone screenshot capture with pixel dimension measurement, directional arro
 Bug Lens ships with an official [`bug-lens-triage`](.agents/skills/bug-lens-triage/SKILL.md) Agent Skill powered by a native Rust CLI (`bin/bug-lens-cli`), allowing AI assistants to stream-extract `.zip` evidence packs into an isolated workspace with low peak memory, generate plain `data/*.json` and `INDEX.md`, and combine fast macro CLI queries with direct `jq` / `ffmpeg` inspection.
 
 ```bash
-# Install globally for Claude Code, Cursor, Antigravity, etc.
+# Install globally for Claude Code, Grok Build, Antigravity, etc.
 npx skills add Aoyia/bug-lens-skill -g -y
 
 # One-time install of the native Rust CLI binary (SHA-256 verified from GitHub Releases)
