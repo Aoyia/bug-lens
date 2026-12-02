@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 
-const OFFSCREEN_SOURCE = resolve(
-  process.cwd(),
-  "src/entrypoints/offscreen/index.ts"
-);
+const OFFSCREEN_DIR = resolve(process.cwd(), "src/entrypoints/offscreen");
+
+function readOffscreenSources(): string {
+  return readdirSync(OFFSCREEN_DIR)
+    .filter((f) => f.endsWith(".ts") && !f.endsWith(".worker.ts"))
+    .sort()
+    .map((f) => readFileSync(resolve(OFFSCREEN_DIR, f), "utf8"))
+    .join("\n");
+}
 
 function loadDict(locale: "zh_CN" | "en") {
   return JSON.parse(
@@ -37,7 +42,7 @@ const OFFSCREEN_I18N_KEYS = [
 const CJK = /[\u4e00-\u9fff]/;
 
 test("offscreen 用户可见错误文案必须走 i18n（禁止硬编码）", () => {
-  const source = readFileSync(OFFSCREEN_SOURCE, "utf8");
+  const source = readOffscreenSources();
   for (const literal of HARDCODED_LITERALS) {
     assert.ok(
       !source.includes(literal),

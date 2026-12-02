@@ -108,10 +108,22 @@ test("selection-overlay 采集失败路径通过 onError 依赖上报错误", ()
 });
 
 test("interaction-collector 为选区采集失败接线了非阻塞 error 音色 Toast", () => {
-  const source = readFileSync(
-    resolve(process.cwd(), "src/entrypoints/content/interaction-collector.ts"),
-    "utf8"
-  );
+  const source = [
+    readFileSync(
+      resolve(
+        process.cwd(),
+        "src/entrypoints/content/interaction-collector.ts"
+      ),
+      "utf8"
+    ),
+    readFileSync(
+      resolve(
+        process.cwd(),
+        "src/entrypoints/content/collector/issue-flow-coordinator.ts"
+      ),
+      "utf8"
+    ),
+  ].join("\n");
   assert.match(
     source,
     /onError:\s*\(message\)\s*=>\s*\{?[\s\S]*?widget\.showToast\(\s*message,\s*5_?500,\s*"error"\s*\)/,

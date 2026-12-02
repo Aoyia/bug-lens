@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 
@@ -7,6 +7,19 @@ const LIFECYCLE_SOURCE = resolve(
   process.cwd(),
   "src/entrypoints/background/lifecycle.ts"
 );
+const LIFECYCLE_SUBMODULES_DIR = resolve(
+  process.cwd(),
+  "src/entrypoints/background/lifecycle"
+);
+
+function readAllLifecycleSources(): string {
+  const mainSource = readFileSync(LIFECYCLE_SOURCE, "utf8");
+  const subSources = readdirSync(LIFECYCLE_SUBMODULES_DIR)
+    .filter((f) => f.endsWith(".ts"))
+    .sort()
+    .map((f) => readFileSync(resolve(LIFECYCLE_SUBMODULES_DIR, f), "utf8"));
+  return [mainSource, ...subSources].join("\n");
+}
 
 function loadDict(locale: "zh_CN" | "en") {
   return JSON.parse(
@@ -27,7 +40,7 @@ const RESUME_I18N_KEYS = [
 ];
 
 test("lifecycle 续录流程用户可见错误必须走 i18n（禁止硬编码中文）", () => {
-  const source = readFileSync(LIFECYCLE_SOURCE, "utf8");
+  const source = readAllLifecycleSources();
   assert.ok(
     !source.includes("未找到中断会话"),
     "不得硬编码续录会话未找到的错误提示"

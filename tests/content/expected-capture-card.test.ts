@@ -254,10 +254,22 @@ test("速记卡：确认按钮路径不回归（有输入时 onSubmit）", () =>
 });
 
 test("速记卡：interaction-collector 为速记卡接线了 onCancel", () => {
-  const source = readFileSync(
-    resolve(process.cwd(), "src/entrypoints/content/interaction-collector.ts"),
-    "utf8"
-  );
+  const source = [
+    readFileSync(
+      resolve(
+        process.cwd(),
+        "src/entrypoints/content/interaction-collector.ts"
+      ),
+      "utf8"
+    ),
+    readFileSync(
+      resolve(
+        process.cwd(),
+        "src/entrypoints/content/collector/issue-flow-coordinator.ts"
+      ),
+      "utf8"
+    ),
+  ].join("\n");
   assert.match(
     source,
     /onCancel\(\)\s*\{[\s\S]*?widget\.setIssueSelecting\(false\)/,

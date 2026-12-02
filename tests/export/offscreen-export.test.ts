@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 
@@ -10,13 +10,18 @@ import {
 } from "../../src/preview/evidence-package.ts";
 import type { RecordingSession } from "../../src/shared/protocol.ts";
 
-const OFFSCREEN_SOURCE = resolve(
-  process.cwd(),
-  "src/entrypoints/offscreen/index.ts"
-);
+const OFFSCREEN_DIR = resolve(process.cwd(), "src/entrypoints/offscreen");
+
+function readOffscreenSources(): string {
+  return readdirSync(OFFSCREEN_DIR)
+    .filter((f) => f.endsWith(".ts") && !f.endsWith(".worker.ts"))
+    .sort()
+    .map((f) => readFileSync(resolve(OFFSCREEN_DIR, f), "utf8"))
+    .join("\n");
+}
 
 test("offscreen 导出不能使用空的静态模板占位 stub，必须调用 loadStaticReportAssets", () => {
-  const source = readFileSync(OFFSCREEN_SOURCE, "utf8");
+  const source = readOffscreenSources();
 
   // 禁止将静态模板硬编码为空对象
   assert.ok(

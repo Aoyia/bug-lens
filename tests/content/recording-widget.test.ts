@@ -1,6 +1,6 @@
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { RecordingWidget } from "../../src/entrypoints/content/collector/recording-widget.ts";
 import { t } from "../../src/shared/i18n.ts";
@@ -9,6 +9,19 @@ const WIDGET_SOURCE = resolve(
   process.cwd(),
   "src/entrypoints/content/collector/recording-widget.ts"
 );
+const WIDGET_SUBMODULES_DIR = resolve(
+  process.cwd(),
+  "src/entrypoints/content/collector/widget"
+);
+
+function readAllWidgetSources(): string {
+  const mainSource = readFileSync(WIDGET_SOURCE, "utf8");
+  const subSources = readdirSync(WIDGET_SUBMODULES_DIR)
+    .filter((f) => f.endsWith(".ts"))
+    .sort()
+    .map((f) => readFileSync(resolve(WIDGET_SUBMODULES_DIR, f), "utf8"));
+  return [mainSource, ...subSources].join("\n");
+}
 
 function loadDict(locale: "zh_CN" | "en") {
   return JSON.parse(
@@ -1560,7 +1573,7 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
 
 describe("RecordingWidget - i18n", () => {
   test("暂停状态标签不得硬编码英文文案，必须走 t()", () => {
-    const source = readFileSync(WIDGET_SOURCE, "utf8");
+    const source = readAllWidgetSources();
     assert.ok(
       !source.includes('"IDLE PAUSED"') && !source.includes("'IDLE PAUSED'"),
       "recording-widget.ts 不得硬编码 'IDLE PAUSED'，应通过 t('idlePaused') 提供"
@@ -1601,7 +1614,7 @@ describe("RecordingWidget - i18n", () => {
   });
 
   test("悬浮条圈选与停止按钮具有强化的 Tooltip 语义与快捷键提示", () => {
-    const source = readFileSync(WIDGET_SOURCE, "utf8");
+    const source = readAllWidgetSources();
     assert.ok(
       source.includes(
         't("widgetToolbarIssueTooltip", [this.shortcutKeyText])'
