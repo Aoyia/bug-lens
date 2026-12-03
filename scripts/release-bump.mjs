@@ -137,10 +137,11 @@ for (const target of targets) {
   const residualLines = [];
   afterLines.forEach((line, idx) => {
     if (!line.includes(oldVersion)) return;
-    // Allow historical changelog row in CHROMEWEBSTORE.md section 6
+    // Allow historical changelog row and archival screenshot folder paths in CHROMEWEBSTORE.md
     if (
       target.relPath === "CHROMEWEBSTORE.md" &&
-      line.trimStart().startsWith(`| \`v${oldVersion}\``)
+      (line.trimStart().startsWith(`| \`v${oldVersion}\``) ||
+        line.includes(`store-screenshots-v${oldVersion}`))
     ) {
       return;
     }
@@ -179,7 +180,11 @@ try {
     const unexpected = grepOut
       .split("\n")
       .filter(Boolean)
-      .filter((line) => !line.includes(`| \`v${oldVersion}\``));
+      .filter(
+        (line) =>
+          !line.includes(`| \`v${oldVersion}\``) &&
+          !line.includes(`store-screenshots-v${oldVersion}`)
+      );
     if (unexpected.length > 0) {
       console.error(
         "Unexpected residual version references:\n" + unexpected.join("\n")

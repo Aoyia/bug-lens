@@ -14,6 +14,35 @@ export interface ReleaseEntry {
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: "0.7.46",
+    date: "2026-12-03",
+    cliCommand: "npx skills add Aoyia/bug-lens-skill -g -y",
+    highlights: {
+      zh: [
+        {
+          title: "全新多皮肤系统（落日柔雾 & 猫猫手账）与离线报告同步：",
+          desc: "新增「落日柔雾」磨砂弥散光感与「猫猫」真实手账贴纸两套主题皮肤，完整覆盖 Popup、设置页、预览页与独立离线 HTML 报告（构建期内联 WebP 零外链，严格 CSP 兼容），支持设置页单行卡片一键切换、离线报告右上角三态循环切换及导出皮肤自动同步。",
+        },
+        {
+          title: "设置页双栏防抖重构、图标提示延迟与展示素材升级：",
+          desc: "将设置页左侧导航栏与右侧滚动区物理拆离，彻底消除高速滚动与弹性回弹下的侧栏抖动并精简顶栏与皮肤描述文案；全站图标按钮引入非对称 Tooltip 悬停延迟（450ms 悬停防误触、即时隐藏与点击即消）；官网演示视频与宽屏截图同步升级至 1080p30 与 Retina 2x。",
+        },
+      ],
+      en: [
+        {
+          title:
+            "Multi-Theme Skin System (Sunset Mist & Neko Journal) & Report Sync: ",
+          desc: "Introduces Sunset Mist frosted ambient glow and Neko real-cat stationery themes across Popup, Options, Preview, and standalone offline HTML reports (build-time inlined WebP assets with strict CSP compatibility), complete with one-click theme cards, 3-state report theme toggling, and export theme synchronization.",
+        },
+        {
+          title:
+            "Zero-Jitter Split-Pane Options, Tooltip Hover Delay & 2x Media Refresh: ",
+          desc: "Decouples the Options sidebar from the scrolling content pane to eliminate fast-scroll and overscroll jitter while streamlining the topbar and single-line theme descriptions; adds asymmetric tooltip hover delays (450ms hover / immediate leave & click dismiss) across icon buttons; upgrades landing demos to 1080p30 and Retina 2x screenshots.",
+        },
+      ],
+    },
+  },
+  {
     version: "0.7.45",
     date: "2026-12-02",
     cliCommand: "npx skills add Aoyia/bug-lens-skill -g -y",
