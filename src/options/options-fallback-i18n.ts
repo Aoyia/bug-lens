@@ -162,6 +162,12 @@ export const OPTIONS_FALLBACK_MESSAGES: Record<
     zh: "暖蜜桃与暮紫弥散光感底色、悬浮磨砂卡片与高对比炭黑主控，适合产品、测试与对外展示。",
     en: "Warm peach-lavender ambient glow, frosted cards, and crisp charcoal controls for PMs, QA, and client sharing.",
   },
+  themeNekoName: { zh: "猫猫", en: "Neko" },
+  themeNekoBadge: { zh: "手账", en: "Journal" },
+  themeNekoDesc: {
+    zh: "手账方格暖纸 + 和纸胶带 + 真实猫猫贴纸；日志表格保持高对比纯白清晰可读。",
+    en: "Warm grid-paper stationery with washi tape and real cat stickers; crisp white data sheets for logs.",
+  },
   settingSyncReportTheme: {
     zh: "离线报告同步当前皮肤",
     en: "Sync Theme to Offline Reports",
@@ -171,6 +177,7 @@ export const OPTIONS_FALLBACK_MESSAGES: Record<
     en: "Apply your selected theme to exported offline HTML reports; viewers can still toggle themes in the header",
   },
   reportThemeSwitchToSunset: { zh: "落日柔雾", en: "Sunset Mist" },
+  reportThemeSwitchToNeko: { zh: "猫猫", en: "Neko" },
   reportThemeSwitchToClassic: { zh: "经典瓷白", en: "Classic" },
   reportThemeToggleTitle: {
     zh: "切换报告外观皮肤",

@@ -26,6 +26,9 @@
   --bl-font-sm: clamp(11px, 0.35vw + 3px, 12.5px);
   --bl-font-base: clamp(12px, 0.4vw + 4px, 14px);
   --bl-font-md: clamp(13.5px, 0.45vw + 4px, 16px);
+
+  /* 5. 自研气泡非对称悬停延迟（过滤快速划过与直接点击） */
+  --bl-tooltip-delay: 450ms;
 }
 
 /* 5. 全站去原生细滚动条规范 (Custom Thin Scrollbars) */
@@ -50,7 +53,7 @@
   background: rgba(0, 0, 0, 0.28);
 }
 
-/* 6. 轻量级自研气泡规范 (Custom Tooltips - 替代原生 title 1.5s 迟滞) */
+/* 6. 轻量级自研气泡规范 (Custom Tooltips - 悬停 450ms 延迟展示，离开/按下立即收起) */
 [data-tooltip] {
   position: relative;
 }
@@ -72,8 +75,8 @@
   pointer-events: none;
   opacity: 0;
   transition:
-    opacity 0.12s ease,
-    transform 0.12s ease;
+    opacity 0.08s ease 0s,
+    transform 0.08s ease 0s;
   z-index: 9999;
 }
 [data-tooltip]::before {
@@ -88,16 +91,32 @@
   pointer-events: none;
   opacity: 0;
   transition:
-    opacity 0.12s ease,
-    transform 0.12s ease;
+    opacity 0.08s ease 0s,
+    transform 0.08s ease 0s;
   z-index: 9999;
 }
 [data-tooltip]:hover::after,
-[data-tooltip]:hover::before,
+[data-tooltip]:hover::before {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+  transition:
+    opacity 0.14s ease var(--bl-tooltip-delay, 450ms),
+    transform 0.14s ease var(--bl-tooltip-delay, 450ms);
+}
 [data-tooltip]:focus-visible::after,
 [data-tooltip]:focus-visible::before {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
+  transition:
+    opacity 0.12s ease 120ms,
+    transform 0.12s ease 120ms;
+}
+[data-tooltip]:active::after,
+[data-tooltip]:active::before {
+  opacity: 0;
+  transition:
+    opacity 0.06s ease 0s,
+    transform 0.06s ease 0s;
 }
 
 /* 下向气泡（适用于贴近顶部的操作区，如顶栏按钮） */
@@ -114,8 +133,31 @@
   transform: translateX(-50%) translateY(-2px);
 }
 [data-tooltip-pos="down"]:hover::after,
-[data-tooltip-pos="down"]:hover::before {
+[data-tooltip-pos="down"]:hover::before,
+[data-tooltip-pos="down"]:focus-visible::after,
+[data-tooltip-pos="down"]:focus-visible::before {
   transform: translateX(-50%) translateY(0);
+}
+[data-tooltip-pos="down"]:active::after,
+[data-tooltip-pos="down"]:active::before {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-tooltip]::after,
+  [data-tooltip]::before,
+  [data-tooltip-pos="down"]::after,
+  [data-tooltip-pos="down"]::before {
+    transform: translateX(-50%) translateY(0);
+  }
+  [data-tooltip]:hover::after,
+  [data-tooltip]:hover::before {
+    transition: opacity 0.01s linear var(--bl-tooltip-delay, 450ms);
+  }
+  [data-tooltip]:focus-visible::after,
+  [data-tooltip]:focus-visible::before {
+    transition: opacity 0.01s linear 120ms;
+  }
 }
 
 /* 7. 通用自研下拉选择组件规范 (Custom Select Component) */

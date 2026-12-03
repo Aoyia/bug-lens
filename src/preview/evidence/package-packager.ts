@@ -2,7 +2,11 @@ import { strToU8 } from "fflate";
 
 import { getSessionTitle, type NetworkEntry } from "../../shared/protocol";
 import { getLocale, isEn, t } from "../../shared/i18n.ts";
-import { normalizeTheme, type ThemeId } from "../../shared/theme.ts";
+import {
+  DEFAULT_THEME,
+  normalizeTheme,
+  type ThemeId,
+} from "../../shared/theme.ts";
 import { generatePlaywrightScript } from "../playwright-generator.ts";
 import {
   describeBrowserFromUserAgent,
@@ -582,8 +586,8 @@ export function buildEvidencePackage(
     : "";
   const reportScriptTag = `${i18nScript}<script src="data/session-data.js"></script>\n<script src="data/network-details.js"></script>`;
   const htmlOpeningTag =
-    reportTheme === "sunset"
-      ? `<html lang="${currentLocale}" data-theme="sunset">`
+    reportTheme !== DEFAULT_THEME
+      ? `<html lang="${currentLocale}" data-theme="${reportTheme}">`
       : `<html lang="${currentLocale}">`;
   let htmlContent = assets.html.replace(
     /<html(?=\s|>)(?:\s+(?:lang|data-theme)=(?:"[^"]*"|'[^']*'))*\s*>/i,

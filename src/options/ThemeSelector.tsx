@@ -31,10 +31,17 @@ const THEME_OPTIONS: ThemeCardOption[] = [
     badgeKey: "themeSunsetBadge",
     descKey: "themeSunsetDesc",
   },
+  {
+    id: "neko",
+    thumbClass: "thumb-neko",
+    nameKey: "themeNekoName",
+    badgeKey: "themeNekoBadge",
+    descKey: "themeNekoDesc",
+  },
 ];
 
 /**
- * Options 设置页独立皮肤选择器组件（经典瓷白 / 落日柔雾 + 离线报告同步开关）
+ * Options 设置页独立皮肤选择器组件（经典瓷白 / 落日柔雾 / 猫猫手账 + 离线报告同步开关）
  */
 export function ThemeSelector({
   theme,
@@ -51,7 +58,11 @@ export function ThemeSelector({
         </div>
       </div>
 
-      <div className="theme-cards-grid" role="group" aria-label={t("settingTheme")}>
+      <div
+        className="theme-cards-grid"
+        role="group"
+        aria-label={t("settingTheme")}
+      >
         {THEME_OPTIONS.map((opt) => {
           const isSelected = theme === opt.id;
           return (
@@ -101,9 +112,7 @@ export function ThemeSelector({
               type="checkbox"
               data-testid="sync-report-theme-switch"
               checked={syncReportTheme}
-              onChange={(e) =>
-                onToggleSyncReportTheme(e.currentTarget.checked)
-              }
+              onChange={(e) => onToggleSyncReportTheme(e.currentTarget.checked)}
             />
             <span className="slider"></span>
           </label>

@@ -15,21 +15,24 @@ import {
 import {
   applyTheme,
   normalizeTheme,
+  THEME_CACHE_KEY,
   type ThemeId,
 } from "../src/shared/theme.ts";
 
 describe("theme helpers", () => {
   test("normalizeTheme normalizes valid and fallback values", () => {
     assert.equal(normalizeTheme("sunset"), "sunset");
+    assert.equal(normalizeTheme("neko"), "neko");
     assert.equal(normalizeTheme("classic"), "classic");
     assert.equal(normalizeTheme(undefined), "classic");
     assert.equal(normalizeTheme(null), "classic");
     assert.equal(normalizeTheme("unknown"), "classic");
   });
 
-  test("applyTheme updates root data-theme attribute and tolerates missing globals", () => {
+  test("applyTheme updates root data-theme attribute, localStorage cache, and tolerates missing globals", () => {
     const calls: Array<
-      { op: "set"; name: string; value: string } | { op: "remove"; name: string }
+      | { op: "set"; name: string; value: string }
+      | { op: "remove"; name: string }
     > = [];
     const mockRoot = {
       setAttribute(name: string, value: string) {
@@ -41,9 +44,11 @@ describe("theme helpers", () => {
     } as unknown as HTMLElement;
 
     assert.equal(applyTheme("sunset", mockRoot), "sunset");
+    assert.equal(applyTheme("neko", mockRoot), "neko");
     assert.equal(applyTheme("classic", mockRoot), "classic");
     assert.deepEqual(calls, [
       { op: "set", name: "data-theme", value: "sunset" },
+      { op: "set", name: "data-theme", value: "neko" },
       { op: "remove", name: "data-theme" },
     ]);
 
@@ -51,8 +56,43 @@ describe("theme helpers", () => {
     assert.equal(typeof localStorage, "undefined");
     assert.doesNotThrow(() => {
       assert.equal(applyTheme("sunset"), "sunset");
+      assert.equal(applyTheme("neko"), "neko");
       assert.equal(applyTheme("classic", null), "classic");
     });
+
+    const storageMap = new Map<string, string>();
+    const originalStorageDescriptor = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "localStorage"
+    );
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      writable: true,
+      value: {
+        getItem(key: string) {
+          return storageMap.get(key) ?? null;
+        },
+        setItem(key: string, value: string) {
+          storageMap.set(key, value);
+        },
+      },
+    });
+    try {
+      assert.equal(applyTheme("neko", mockRoot), "neko");
+      assert.equal(storageMap.get(THEME_CACHE_KEY), "neko");
+      assert.equal(applyTheme("classic", mockRoot), "classic");
+      assert.equal(storageMap.get(THEME_CACHE_KEY), "classic");
+    } finally {
+      if (originalStorageDescriptor) {
+        Object.defineProperty(
+          globalThis,
+          "localStorage",
+          originalStorageDescriptor
+        );
+      } else {
+        delete (globalThis as Record<string, unknown>).localStorage;
+      }
+    }
   });
 
   test("mergeAppSettings backfills missing theme fields, preserves explicit values, and falls back on invalid theme", () => {
@@ -77,6 +117,15 @@ describe("theme helpers", () => {
     });
     assert.equal(sunsetMerged.workflow.theme, "sunset");
     assert.equal(sunsetMerged.workflow.syncReportTheme, false);
+
+    const nekoMerged = mergeAppSettings(DEFAULT_APP_SETTINGS, {
+      workflow: {
+        theme: "neko",
+        syncReportTheme: true,
+      },
+    });
+    assert.equal(nekoMerged.workflow.theme, "neko");
+    assert.equal(nekoMerged.workflow.syncReportTheme, true);
 
     const invalidMerged = mergeAppSettings(DEFAULT_APP_SETTINGS, {
       workflow: {
@@ -155,13 +204,13 @@ describe("theme helpers", () => {
     };
 
     const defaultHtml = readReportHtml(buildEvidencePackage(snapshot, assets));
-    assert.equal(defaultHtml.includes('data-theme="sunset"'), false);
+    assert.equal(defaultHtml.includes('data-theme="'), false);
     assert.ok(defaultHtml.includes(`<html lang="${expectedLocale}">`));
 
     const classicHtml = readReportHtml(
       buildEvidencePackage(snapshot, assets, { theme: "classic" })
     );
-    assert.equal(classicHtml.includes('data-theme="sunset"'), false);
+    assert.equal(classicHtml.includes('data-theme="'), false);
     assert.ok(classicHtml.includes(`<html lang="${expectedLocale}">`));
 
     const sunsetHtml = readReportHtml(
@@ -170,6 +219,14 @@ describe("theme helpers", () => {
     assert.ok(sunsetHtml.includes('data-theme="sunset"'));
     assert.ok(
       sunsetHtml.includes(`<html lang="${expectedLocale}" data-theme="sunset">`)
+    );
+
+    const nekoHtml = readReportHtml(
+      buildEvidencePackage(snapshot, assets, { theme: "neko" })
+    );
+    assert.ok(nekoHtml.includes('data-theme="neko"'));
+    assert.ok(
+      nekoHtml.includes(`<html lang="${expectedLocale}" data-theme="neko">`)
     );
   });
 });

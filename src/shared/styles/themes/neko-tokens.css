@@ -1,0 +1,212 @@
+/* ============================================================================
+   Bug Lens — 猫猫（Neko）手账皮肤公共视觉令牌与基础控件覆盖
+   仅在 :root 暴露缩略图预览变量 --bl-neko-loaf-thumb，其余严格限定在
+   html[data-theme="neko"] 作用域下，确保 Classic / Sunset 皮肤零变动。
+   ============================================================================ */
+
+:root {
+  --bl-neko-loaf-thumb: url("__NEKO_LOAF_DATA_URI__");
+}
+
+html[data-theme="neko"] {
+  /* 1. 真猫贴纸与肉垫 SVG 资产（构建期由 build.mjs 内联为 Base64 Data URI） */
+  --bl-neko-peek: url("__NEKO_PEEK_DATA_URI__");
+  --bl-neko-loaf: url("__NEKO_LOAF_DATA_URI__");
+  --bl-neko-sleep: url("__NEKO_SLEEP_DATA_URI__");
+  --bl-neko-paw-svg: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22%23e58b8c%22%3E%0A%20%20%20%20%3Cellipse%20cx%3D%2212%22%20cy%3D%2215.2%22%20rx%3D%224.4%22%20ry%3D%223.4%22%2F%3E%0A%20%20%20%20%3Ccircle%20cx%3D%227.1%22%20cy%3D%2210.4%22%20r%3D%221.55%22%2F%3E%0A%20%20%20%20%3Ccircle%20cx%3D%2210.2%22%20cy%3D%228.1%22%20r%3D%221.6%22%2F%3E%0A%20%20%20%20%3Ccircle%20cx%3D%2213.8%22%20cy%3D%228.1%22%20r%3D%221.6%22%2F%3E%0A%20%20%20%20%3Ccircle%20cx%3D%2216.9%22%20cy%3D%2210.4%22%20r%3D%221.55%22%2F%3E%0A%20%20%3C%2Fsvg%3E");
+
+  /* 2. 品牌与主交互色（可可棕主控 + 实体厚纸底边投影） */
+  --bl-primary: #4a3830;
+  --bl-primary-hover: #5e483e;
+  --bl-primary-shadow: #2b1f1a;
+  --bl-primary-fg: #fffefb;
+  --bl-primary-light: rgba(74, 56, 48, 0.08);
+  --bl-primary-soft: rgba(74, 56, 48, 0.08);
+  --bl-primary-border: rgba(74, 56, 48, 0.2);
+
+  /* 3. 语义情绪色与肉垫粉点缀 */
+  --bl-accent: #e58b8c;
+  --bl-accent-soft: rgba(229, 139, 140, 0.18);
+  --bl-danger: #d9534f;
+  --bl-danger-hover: #e1635f;
+  --bl-danger-soft: rgba(217, 83, 79, 0.1);
+  --bl-danger-border: rgba(217, 83, 79, 0.24);
+  --bl-warn: #c77b30;
+  --bl-warn-soft: rgba(199, 123, 48, 0.12);
+  --bl-success: #2b825b;
+  --bl-success-soft: rgba(43, 130, 91, 0.12);
+
+  /* 4. 中性文字层级（同时镜像 --bl-ink-* 供预览工作台选择器复用） */
+  --bl-text-main: #38312e;
+  --bl-text-sub: #6c615b;
+  --bl-text-muted: #988b84;
+  --bl-ink-main: #38312e;
+  --bl-ink-sub: #6c615b;
+  --bl-ink-muted: #988b84;
+
+  /* 5. 20px 手账方格暖纸底纹与纸感表面 */
+  --bl-canvas-bg:
+    linear-gradient(to right, rgba(96, 78, 66, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(96, 78, 66, 0.055) 1px, transparent 1px),
+    linear-gradient(155deg, #fcf9f4 0%, #f7f1e7 56%, #f0e8dc 100%);
+  --bl-popup-bg:
+    linear-gradient(to right, rgba(96, 78, 66, 0.052) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(96, 78, 66, 0.052) 1px, transparent 1px),
+    linear-gradient(160deg, #fcf9f4 0%, #f3ebdf 100%);
+  --bl-bg-size: 20px 20px, 20px 20px, 100% 100%;
+
+  --bl-bg-base: #f7f1e7;
+  --bl-bg-surface: #fffefb;
+  --bl-surface: #fffefb;
+  --bl-surface-elevated: #ffffff;
+  --bl-surface-subtle: #f7f0e6;
+  --bl-surface-hover: #efe6da;
+  --bl-surface-data: #ffffff;
+  --bl-titlebar-bg: rgba(255, 253, 249, 0.9);
+
+  /* 6. 边框与厚纸实体投影 */
+  --bl-border: rgba(74, 56, 48, 0.16);
+  --bl-border-subtle: rgba(74, 56, 48, 0.08);
+  --bl-shadow-card:
+    0 3px 0 rgba(74, 56, 48, 0.09), 0 10px 24px rgba(74, 56, 48, 0.06);
+  --bl-shadow-float:
+    0 18px 40px rgba(68, 52, 42, 0.13), 0 2px 8px rgba(68, 52, 42, 0.06);
+  --bl-shadow-pill:
+    0 3px 0 rgba(74, 56, 48, 0.08), 0 6px 14px rgba(74, 56, 48, 0.07);
+
+  /* 7. 温润手账圆角矩形令牌（区别于 Classic 锐角与 Sunset 全胶囊） */
+  --bl-radius-sm: 8px;
+  --bl-radius-md: 14px;
+  --bl-neko-radius-lg: 16px;
+  --bl-neko-radius-btn: 10px;
+  --bl-neko-radius-pill: 9999px;
+}
+
+/* 8. 细滚动条拇指色覆盖 */
+html[data-theme="neko"],
+html[data-theme="neko"] * {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(74, 56, 48, 0.22) transparent;
+}
+
+html[data-theme="neko"] ::-webkit-scrollbar-thumb {
+  background: rgba(74, 56, 48, 0.22);
+}
+
+html[data-theme="neko"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(74, 56, 48, 0.36);
+}
+
+/* 9. 轻量级自研气泡覆盖 (Custom Tooltips) */
+html[data-theme="neko"] [data-tooltip]::after {
+  color: #fffefb;
+  background-color: rgba(74, 56, 48, 0.94);
+  border-radius: 8px;
+  box-shadow: 0 8px 22px rgba(68, 52, 42, 0.2);
+}
+
+html[data-theme="neko"] [data-tooltip]::before {
+  border-color: rgba(74, 56, 48, 0.94) transparent transparent transparent;
+}
+
+html[data-theme="neko"] [data-tooltip-pos="down"]::before {
+  border-color: transparent transparent rgba(74, 56, 48, 0.94) transparent;
+}
+
+/* 10. 通用自研下拉选择组件覆盖 (Custom Select Component) */
+html[data-theme="neko"] .popup-select-trigger {
+  color: var(--bl-text-main);
+  background: var(--bl-surface-elevated);
+  border: 1px solid var(--bl-border);
+  border-radius: var(--bl-radius-sm);
+}
+
+html[data-theme="neko"] .popup-select-trigger:hover:not(:disabled) {
+  background: var(--bl-surface);
+  border-color: var(--bl-primary-border);
+}
+
+html[data-theme="neko"] .popup-select-open .popup-select-trigger,
+html[data-theme="neko"] .popup-select-trigger:focus-visible {
+  background: var(--bl-surface-elevated);
+  border-color: var(--bl-primary);
+  box-shadow: 0 0 0 2.5px rgba(74, 56, 48, 0.14);
+}
+
+html[data-theme="neko"] .popup-select-disabled .popup-select-trigger,
+html[data-theme="neko"] .popup-select-trigger:disabled {
+  background: var(--bl-surface-subtle);
+  color: var(--bl-text-sub);
+  border-color: var(--bl-border-subtle);
+}
+
+html[data-theme="neko"] .popup-select-arrow {
+  color: var(--bl-text-muted);
+}
+
+html[data-theme="neko"] .popup-select-menu,
+html[data-theme="neko"] .popup-select-up .popup-select-menu {
+  background: var(--bl-surface-elevated);
+  border: 1px solid var(--bl-border);
+  border-radius: 12px;
+  box-shadow: var(--bl-shadow-float);
+  padding: 4px;
+}
+
+html[data-theme="neko"] .popup-select-down .popup-select-menu {
+  box-shadow: var(--bl-shadow-float);
+}
+
+html[data-theme="neko"] .popup-select-item {
+  color: var(--bl-text-main);
+  border-radius: 8px;
+}
+
+html[data-theme="neko"] .popup-select-item:hover {
+  background: var(--bl-surface-hover);
+}
+
+html[data-theme="neko"] .popup-select-item-selected {
+  color: var(--bl-primary);
+  background: var(--bl-primary-light);
+  font-weight: 600;
+}
+
+html[data-theme="neko"] .popup-select-item-disabled {
+  color: var(--bl-text-muted);
+}
+
+html[data-theme="neko"] .popup-select-check {
+  color: var(--bl-accent);
+}
+
+/* 11. 无障碍减弱动态与打印兜底（隐藏装饰性贴纸与和纸胶带伪元素） */
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="neko"] *,
+  html[data-theme="neko"] *::before,
+  html[data-theme="neko"] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  html[data-theme="neko"],
+  html[data-theme="neko"] body {
+    background: #ffffff !important;
+  }
+
+  html[data-theme="neko"] .context-flow::before,
+  html[data-theme="neko"] .context-flow::after,
+  html[data-theme="neko"] .context-card::before,
+  html[data-theme="neko"] .context-card::after,
+  html[data-theme="neko"] .settings-card::before,
+  html[data-theme="neko"] .settings-card::after,
+  html[data-theme="neko"] .zen-left-panel::before,
+  html[data-theme="neko"] .zen-left-panel::after,
+  html[data-theme="neko"] .zen-right-panel::before,
+  html[data-theme="neko"] .zen-right-panel::after {
+    display: none !important;
+  }
+}

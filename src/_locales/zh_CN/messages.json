@@ -2606,6 +2606,15 @@
   "themeSunsetDesc": {
     "message": "暖蜜桃与暮紫弥散光感底色、悬浮磨砂卡片与高对比炭黑主控，适合产品、测试与对外展示。"
   },
+  "themeNekoName": {
+    "message": "猫猫"
+  },
+  "themeNekoBadge": {
+    "message": "手账"
+  },
+  "themeNekoDesc": {
+    "message": "手账方格暖纸 + 和纸胶带 + 真实猫猫贴纸；日志表格保持高对比纯白清晰可读。"
+  },
   "settingSyncReportTheme": {
     "message": "离线报告同步当前皮肤"
   },
@@ -2614,6 +2623,9 @@
   },
   "reportThemeSwitchToSunset": {
     "message": "落日柔雾"
+  },
+  "reportThemeSwitchToNeko": {
+    "message": "猫猫"
   },
   "reportThemeSwitchToClassic": {
     "message": "经典瓷白"

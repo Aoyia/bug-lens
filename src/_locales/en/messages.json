@@ -2606,6 +2606,15 @@
   "themeSunsetDesc": {
     "message": "Warm peach-lavender ambient glow, frosted cards, and crisp charcoal controls for PMs, QA, and client sharing."
   },
+  "themeNekoName": {
+    "message": "Neko"
+  },
+  "themeNekoBadge": {
+    "message": "Journal"
+  },
+  "themeNekoDesc": {
+    "message": "Warm grid-paper stationery with washi tape and real cat stickers; crisp white data sheets for logs."
+  },
   "settingSyncReportTheme": {
     "message": "Sync Theme to Offline Reports"
   },
@@ -2614,6 +2623,9 @@
   },
   "reportThemeSwitchToSunset": {
     "message": "Sunset Mist"
+  },
+  "reportThemeSwitchToNeko": {
+    "message": "Neko"
   },
   "reportThemeSwitchToClassic": {
     "message": "Classic"

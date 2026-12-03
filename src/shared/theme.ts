@@ -1,8 +1,10 @@
 /**
- * 扩展与离线报告共用的视觉皮肤管理（Classic 默认瓷白 / Sunset 落日柔雾）
+ * 扩展与离线报告共用的视觉皮肤管理（Classic 默认瓷白 / Sunset 落日柔雾 / Neko 猫猫手账）
  */
 
-export type ThemeId = "classic" | "sunset";
+export type ThemeId = "classic" | "sunset" | "neko";
+
+export const THEME_IDS: readonly ThemeId[] = ["classic", "sunset", "neko"];
 
 export const DEFAULT_THEME: ThemeId = "classic";
 
@@ -11,10 +13,13 @@ export const THEME_CACHE_KEY = "bug-lens-theme-cache";
 const APP_SETTINGS_STORAGE_KEY = "app-settings";
 
 /**
- * 归一化皮肤标识，仅显式为 "sunset" 时返回 "sunset"，其余兜底返回 "classic"
+ * 归一化皮肤标识，仅显式为 "sunset" 或 "neko" 时返回对应皮肤，其余兜底返回 "classic"
  */
 export function normalizeTheme(raw?: unknown): ThemeId {
-  return raw === "sunset" ? "sunset" : DEFAULT_THEME;
+  if (raw === "sunset" || raw === "neko") {
+    return raw;
+  }
+  return DEFAULT_THEME;
 }
 
 /**
@@ -26,8 +31,8 @@ export function applyTheme(theme: ThemeId, root?: HTMLElement | null): ThemeId {
     root ?? (typeof document !== "undefined" ? document.documentElement : null);
 
   if (target) {
-    if (normalized === "sunset") {
-      target.setAttribute("data-theme", "sunset");
+    if (normalized !== DEFAULT_THEME) {
+      target.setAttribute("data-theme", normalized);
     } else {
       target.removeAttribute("data-theme");
     }
@@ -109,8 +114,7 @@ export function subscribeThemeChanges(
 
     const nextRaw = (
       changes[APP_SETTINGS_STORAGE_KEY]?.newValue as
-        | { workflow?: { theme?: unknown } }
-        | undefined
+        { workflow?: { theme?: unknown } } | undefined
     )?.workflow?.theme;
     const nextTheme = normalizeTheme(nextRaw);
     applyTheme(nextTheme, root);

@@ -196,7 +196,6 @@ describe("OptionsApp 导航结构与核心容器静态防退化测试", () => {
       "topbar-right",
       "topbar-search-box",
       "topbar-search-input",
-      "auto-save-pill",
       "save-status-badge",
       "options-body-scroll",
       "options-center-container",

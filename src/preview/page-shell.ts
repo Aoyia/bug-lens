@@ -214,12 +214,28 @@ export class PreviewPageShell {
     const tooltip = this.root.querySelector<HTMLElement>(
       "#zen-popover-tooltip"
     );
-    this.root.addEventListener("mouseover", (event) => {
-      const target = (event.target as HTMLElement).closest<HTMLElement>(
-        "[data-tooltip]"
-      );
-      const text = target?.dataset.tooltip;
-      if (!tooltip || !target || !text?.trim()) return;
+    if (!tooltip) return;
+
+    let showTimer: ReturnType<typeof setTimeout> | null = null;
+    let activeTarget: HTMLElement | null = null;
+
+    const clearPending = () => {
+      if (showTimer !== null) {
+        clearTimeout(showTimer);
+        showTimer = null;
+      }
+    };
+
+    const hideTooltip = () => {
+      clearPending();
+      activeTarget = null;
+      tooltip.classList.remove("visible");
+      tooltip.hidden = true;
+    };
+
+    const showTooltipFor = (target: HTMLElement) => {
+      const text = target.dataset.tooltip;
+      if (!text?.trim() || !target.isConnected) return;
       tooltip.textContent = text;
       tooltip.hidden = false;
       tooltip.classList.add("visible");
@@ -233,12 +249,37 @@ export class PreviewPageShell {
         left = window.innerWidth - tooltipRect.width - 8;
       tooltip.style.top = `${Math.max(0, top)}px`;
       tooltip.style.left = `${Math.max(0, left)}px`;
+    };
+
+    this.root.addEventListener("mouseover", (event) => {
+      const target = (event.target as HTMLElement).closest<HTMLElement>(
+        "[data-tooltip]"
+      );
+      if (!target || !target.dataset.tooltip?.trim()) return;
+      if (target === activeTarget) return;
+
+      hideTooltip();
+      activeTarget = target;
+      showTimer = setTimeout(() => {
+        showTimer = null;
+        if (activeTarget === target) {
+          showTooltipFor(target);
+        }
+      }, 350);
     });
+
     this.root.addEventListener("mouseout", (event) => {
-      if (!(event.target as HTMLElement).closest("[data-tooltip]") || !tooltip)
-        return;
-      tooltip.classList.remove("visible");
-      tooltip.hidden = true;
+      const target = (event.target as HTMLElement).closest<HTMLElement>(
+        "[data-tooltip]"
+      );
+      if (!target || target !== activeTarget) return;
+      const related = event.relatedTarget as Node | null;
+      if (related && target.contains(related)) return;
+      hideTooltip();
+    });
+
+    this.root.addEventListener("mousedown", () => {
+      hideTooltip();
     });
   }
 }

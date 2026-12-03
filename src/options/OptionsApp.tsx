@@ -561,6 +561,9 @@ export function OptionsApp() {
       "主题",
       "落日柔雾",
       "经典瓷白",
+      "猫猫",
+      "猫",
+      "手账",
       "离线报告同步当前皮肤",
       "theme",
       "skin",
@@ -569,6 +572,9 @@ export function OptionsApp() {
       "sunset mist",
       "classic",
       "classic porcelain",
+      "neko",
+      "cat",
+      "journal",
       "sync theme to offline reports",
     ].join(" ");
     return searchable.includes(q);
@@ -594,7 +600,7 @@ export function OptionsApp() {
             alt="Bug Lens"
             className="topbar-logo"
           />
-          <h1 className="topbar-title">Bug Lens 设置</h1>
+          <h1 className="topbar-title">Bug Lens</h1>
         </div>
 
         <div className="topbar-center">
@@ -631,7 +637,7 @@ export function OptionsApp() {
         </div>
 
         <div className="topbar-right">
-          {saveStatus ? (
+          {saveStatus && (
             <span className="save-status-badge">
               <svg
                 width="13"
@@ -644,11 +650,6 @@ export function OptionsApp() {
                 <polyline points="20 6 9 17 4 12" />
               </svg>
               <span>{saveStatus}</span>
-            </span>
-          ) : (
-            <span className="auto-save-pill">
-              <span className="status-dot"></span>
-              <span>{t("autoSaveActive")}</span>
             </span>
           )}
           <button className="btn-text-subtle" onClick={handleReset}>
@@ -797,7 +798,7 @@ export function OptionsApp() {
               </button>
             </nav>
             <div className="sidebar-footer">
-              Bug Lens v
+              v
               {typeof chrome !== "undefined" &&
               chrome.runtime?.getManifest?.()?.version
                 ? chrome.runtime.getManifest().version
@@ -859,137 +860,137 @@ export function OptionsApp() {
                 </div>
 
                 <div className="settings-card">
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-label">
-                      {t("settingLanguage")}
-                    </span>
-                    <span className="setting-desc">
-                      {t("settingLanguageDesc")}
-                    </span>
-                  </div>
-                  <div className="setting-control">
-                    <SegmentedControl
-                      ariaLabel={t("settingLanguage")}
-                      value={settings.workflow.language}
-                      options={[
-                        { value: "auto", label: t("languageAuto") },
-                        { value: "zh-CN", label: t("languageZhCN") },
-                        { value: "en-US", label: t("languageEnUS") },
-                      ]}
-                      onChange={(val) =>
-                        triggerAutoSave({
-                          ...settings,
-                          workflow: {
-                            ...settings.workflow,
-                            language: val as LanguagePreference,
-                          },
-                        })
-                      }
-                    />
-                  </div>
-                </div>
-
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-label">
-                      {t("settingStopAction")}
-                    </span>
-                    <span className="setting-desc">
-                      {t("settingStopActionDesc")}
-                    </span>
-                  </div>
-                  <div className="setting-control">
-                    <SegmentedControl
-                      ariaLabel={t("settingStopAction")}
-                      value={settings.workflow.stopAction}
-                      options={[
-                        { value: "preview", label: t("stopActionPreview") },
-                        {
-                          value: "silentExport",
-                          label: t("stopActionSilentExport"),
-                        },
-                      ]}
-                      onChange={(val) => {
-                        const prevAction = settings.workflow.stopAction;
-                        const nextAction = val as "preview" | "silentExport";
-                        void triggerAutoSave({
-                          ...settings,
-                          workflow: {
-                            ...settings.workflow,
-                            stopAction: nextAction,
-                          },
-                        });
-                        void updateQuickExportGuideState((s) =>
-                          recordManualStopActionChange(
-                            s,
-                            prevAction,
-                            nextAction
-                          )
-                        ).catch(() => undefined);
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-label">
-                      {t("settingAutoCopyPrompt")}
-                    </span>
-                    <span className="setting-desc">
-                      {t("settingAutoCopyPromptDesc")}
-                    </span>
-                  </div>
-                  <div className="setting-control">
-                    <label className="switch">
-                      <input
-                        type="checkbox"
-                        checked={settings.workflow.autoCopyPrompt}
-                        onChange={(e) =>
+                  <div className="setting-row">
+                    <div className="setting-info">
+                      <span className="setting-label">
+                        {t("settingLanguage")}
+                      </span>
+                      <span className="setting-desc">
+                        {t("settingLanguageDesc")}
+                      </span>
+                    </div>
+                    <div className="setting-control">
+                      <SegmentedControl
+                        ariaLabel={t("settingLanguage")}
+                        value={settings.workflow.language}
+                        options={[
+                          { value: "auto", label: t("languageAuto") },
+                          { value: "zh-CN", label: t("languageZhCN") },
+                          { value: "en-US", label: t("languageEnUS") },
+                        ]}
+                        onChange={(val) =>
                           triggerAutoSave({
                             ...settings,
                             workflow: {
                               ...settings.workflow,
-                              autoCopyPrompt: e.currentTarget.checked,
+                              language: val as LanguagePreference,
                             },
                           })
                         }
                       />
-                      <span className="slider"></span>
-                    </label>
+                    </div>
                   </div>
-                </div>
 
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-label">
-                      {t("settingShowGuide")}
-                    </span>
-                    <span className="setting-desc">
-                      {t("settingShowGuideDesc")}
-                    </span>
-                  </div>
-                  <div className="setting-control">
-                    <label className="switch">
-                      <input
-                        type="checkbox"
-                        checked={settings.workflow.showWorkflowGuide}
-                        onChange={(e) =>
-                          triggerAutoSave({
+                  <div className="setting-row">
+                    <div className="setting-info">
+                      <span className="setting-label">
+                        {t("settingStopAction")}
+                      </span>
+                      <span className="setting-desc">
+                        {t("settingStopActionDesc")}
+                      </span>
+                    </div>
+                    <div className="setting-control">
+                      <SegmentedControl
+                        ariaLabel={t("settingStopAction")}
+                        value={settings.workflow.stopAction}
+                        options={[
+                          { value: "preview", label: t("stopActionPreview") },
+                          {
+                            value: "silentExport",
+                            label: t("stopActionSilentExport"),
+                          },
+                        ]}
+                        onChange={(val) => {
+                          const prevAction = settings.workflow.stopAction;
+                          const nextAction = val as "preview" | "silentExport";
+                          void triggerAutoSave({
                             ...settings,
                             workflow: {
                               ...settings.workflow,
-                              showWorkflowGuide: e.currentTarget.checked,
+                              stopAction: nextAction,
                             },
-                          })
-                        }
+                          });
+                          void updateQuickExportGuideState((s) =>
+                            recordManualStopActionChange(
+                              s,
+                              prevAction,
+                              nextAction
+                            )
+                          ).catch(() => undefined);
+                        }}
                       />
-                      <span className="slider"></span>
-                    </label>
+                    </div>
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-info">
+                      <span className="setting-label">
+                        {t("settingAutoCopyPrompt")}
+                      </span>
+                      <span className="setting-desc">
+                        {t("settingAutoCopyPromptDesc")}
+                      </span>
+                    </div>
+                    <div className="setting-control">
+                      <label className="switch">
+                        <input
+                          type="checkbox"
+                          checked={settings.workflow.autoCopyPrompt}
+                          onChange={(e) =>
+                            triggerAutoSave({
+                              ...settings,
+                              workflow: {
+                                ...settings.workflow,
+                                autoCopyPrompt: e.currentTarget.checked,
+                              },
+                            })
+                          }
+                        />
+                        <span className="slider"></span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-info">
+                      <span className="setting-label">
+                        {t("settingShowGuide")}
+                      </span>
+                      <span className="setting-desc">
+                        {t("settingShowGuideDesc")}
+                      </span>
+                    </div>
+                    <div className="setting-control">
+                      <label className="switch">
+                        <input
+                          type="checkbox"
+                          checked={settings.workflow.showWorkflowGuide}
+                          onChange={(e) =>
+                            triggerAutoSave({
+                              ...settings,
+                              workflow: {
+                                ...settings.workflow,
+                                showWorkflowGuide: e.currentTarget.checked,
+                              },
+                            })
+                          }
+                        />
+                        <span className="slider"></span>
+                      </label>
+                    </div>
                   </div>
                 </div>
-              </div>
               </>
             )}
 

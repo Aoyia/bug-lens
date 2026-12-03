@@ -21,6 +21,24 @@ const sunsetTokensCssPath = resolve(
   root,
   "src/shared/styles/themes/sunset-tokens.css"
 );
+const nekoTokensCssPath = resolve(
+  root,
+  "src/shared/styles/themes/neko-tokens.css"
+);
+const NEKO_ASSET_PLACEHOLDERS = [
+  [
+    "__NEKO_PEEK_DATA_URI__",
+    resolve(root, "src/shared/assets/themes/neko/neko-peek.webp"),
+  ],
+  [
+    "__NEKO_LOAF_DATA_URI__",
+    resolve(root, "src/shared/assets/themes/neko/neko-loaf.webp"),
+  ],
+  [
+    "__NEKO_SLEEP_DATA_URI__",
+    resolve(root, "src/shared/assets/themes/neko/neko-sleep.webp"),
+  ],
+];
 const isWatch = process.argv.includes("--watch");
 const isE2e =
   process.argv.includes("--e2e") || process.env.E2E_BUILD === "true";
@@ -70,11 +88,24 @@ async function copyCssAsset(src, dest) {
   await writeFile(dest, result.code);
 }
 
+/** 将 Neko 皮肤的透明 WebP 贴纸占位符内联为 Base64 Data URI。 */
+async function inlineNekoAssets(css) {
+  if (!css.includes("__NEKO_")) return css;
+  let output = css;
+  for (const [placeholder, assetPath] of NEKO_ASSET_PLACEHOLDERS) {
+    if (!output.includes(placeholder)) continue;
+    const bytes = await readFile(assetPath);
+    const dataUri = `data:image/webp;base64,${bytes.toString("base64")}`;
+    output = output.replaceAll(placeholder, dataUri);
+  }
+  return output;
+}
+
 async function buildMergedCss(srcPaths, dest) {
   const cssChunks = await Promise.all(
     srcPaths.map((p) => readFile(p, "utf-8"))
   );
-  const merged = cssChunks.join("\n");
+  const merged = await inlineNekoAssets(cssChunks.join("\n"));
   const result = await transform(merged, {
     loader: "css",
     minify: !isWatch,
@@ -110,9 +141,14 @@ async function buildMergedPreviewCss() {
       resolve(root, "src/entrypoints/preview/styles/theme-sunset.css"),
       "utf-8"
     ),
+    readFile(nekoTokensCssPath, "utf-8"),
+    readFile(
+      resolve(root, "src/entrypoints/preview/styles/theme-neko.css"),
+      "utf-8"
+    ),
   ]);
 
-  const merged = cssChunks.join("\n");
+  const merged = await inlineNekoAssets(cssChunks.join("\n"));
   const result = await transform(merged, {
     loader: "css",
     minify: !isWatch,
@@ -214,6 +250,8 @@ async function copyStaticAssets() {
       resolve(root, "src/entrypoints/popup/styles/popup.css"),
       sunsetTokensCssPath,
       resolve(root, "src/entrypoints/popup/styles/theme-sunset.css"),
+      nekoTokensCssPath,
+      resolve(root, "src/entrypoints/popup/styles/theme-neko.css"),
     ],
     resolve(outdir, "popup.css")
   );
@@ -223,6 +261,8 @@ async function copyStaticAssets() {
       resolve(root, "src/entrypoints/options/styles/options.css"),
       sunsetTokensCssPath,
       resolve(root, "src/entrypoints/options/styles/theme-sunset.css"),
+      nekoTokensCssPath,
+      resolve(root, "src/entrypoints/options/styles/theme-neko.css"),
     ],
     resolve(outdir, "options.css")
   );

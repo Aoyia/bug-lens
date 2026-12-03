@@ -10,6 +10,12 @@ import type { IssueScenePreview } from "../../preview/issue-scene-view";
 import { EvidenceReportView } from "../../preview/evidence-report-view";
 import { bindWorkspaceResizer } from "../../preview/workspace-resizer";
 import { applyI18n, isEn, t } from "../../shared/i18n";
+import {
+  DEFAULT_THEME,
+  THEME_IDS,
+  normalizeTheme,
+  type ThemeId,
+} from "../../shared/theme";
 import "../../shared/ui/truncated-text";
 
 type StaticReportData = {
@@ -42,6 +48,31 @@ function translateWithFallback(
   return isEn() ? enFallback : zhFallback;
 }
 
+function getNextReportTheme(current: ThemeId): ThemeId {
+  const index = THEME_IDS.indexOf(current);
+  return THEME_IDS[(index + 1) % THEME_IDS.length];
+}
+
+function getReportThemeLabel(theme: ThemeId): string {
+  switch (theme) {
+    case "sunset":
+      return translateWithFallback(
+        "reportThemeSwitchToSunset",
+        "落日柔雾",
+        "Sunset Mist"
+      );
+    case "neko":
+      return translateWithFallback("reportThemeSwitchToNeko", "猫猫", "Neko");
+    case "classic":
+    default:
+      return translateWithFallback(
+        "reportThemeSwitchToClassic",
+        "经典瓷白",
+        "Classic"
+      );
+  }
+}
+
 function bindReportThemeToggle(): void {
   const toggleBtn = document.querySelector<HTMLButtonElement>(
     "#report-theme-toggle"
@@ -49,31 +80,31 @@ function bindReportThemeToggle(): void {
   if (!toggleBtn) return;
 
   const syncState = () => {
-    const isSunset =
-      document.documentElement.getAttribute("data-theme") === "sunset";
-    toggleBtn.textContent = isSunset
-      ? translateWithFallback("reportThemeSwitchToClassic", "经典瓷白", "Classic")
-      : translateWithFallback(
-          "reportThemeSwitchToSunset",
-          "落日柔雾",
-          "Sunset Mist"
-        );
+    const current = normalizeTheme(
+      document.documentElement.getAttribute("data-theme")
+    );
+    const next = getNextReportTheme(current);
+    toggleBtn.textContent = getReportThemeLabel(next);
+    toggleBtn.dataset.theme = current;
+    toggleBtn.dataset.nextTheme = next;
     toggleBtn.title = translateWithFallback(
       "reportThemeToggleTitle",
       "切换报告外观皮肤",
       "Toggle report visual theme"
     );
-    toggleBtn.setAttribute("aria-pressed", String(isSunset));
+    toggleBtn.setAttribute("aria-pressed", String(current !== DEFAULT_THEME));
   };
 
   syncState();
   toggleBtn.addEventListener("click", () => {
-    const isSunset =
-      document.documentElement.getAttribute("data-theme") === "sunset";
-    if (isSunset) {
+    const current = normalizeTheme(
+      document.documentElement.getAttribute("data-theme")
+    );
+    const next = getNextReportTheme(current);
+    if (next === DEFAULT_THEME) {
       document.documentElement.removeAttribute("data-theme");
     } else {
-      document.documentElement.setAttribute("data-theme", "sunset");
+      document.documentElement.setAttribute("data-theme", next);
     }
     syncState();
   });

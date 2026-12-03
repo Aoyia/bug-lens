@@ -232,7 +232,9 @@ body {
 .options-center-container {
   width: 100%;
   max-width: 1060px;
+  height: max-content;
   display: flex;
+  align-items: flex-start;
   gap: 40px;
   padding: 32px 24px 80px 24px;
 }
@@ -242,7 +244,7 @@ body {
   width: 230px;
   flex-shrink: 0;
   position: sticky;
-  top: 0;
+  top: 24px;
   height: fit-content;
   display: flex;
   flex-direction: column;
