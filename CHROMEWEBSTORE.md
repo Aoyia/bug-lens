@@ -127,16 +127,23 @@ Record browser tab interactions, console error logs, network traffic, and DOM st
 
 ## 3. 图像与媒体资产规划 (Graphics & Media Specification)
 
-建议提供至少 4 张 1280×800 规格的截图，按以下主题与构图进行制作：
+### 宣传视频 (Promo Video · YouTube URLs)
 
-| Asset                                 | Dimensions   | Theme & Content Layout                                                                                                                                     | Status      |
-| :------------------------------------ | :----------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------- |
-| **Store Icon**                        | 128×128 PNG  | `src/icons/icon_idle_128.png`                                                                                                                              | Ready       |
-| **Screenshot 1 (Hero / Workflow)**    | 1280×800 PNG | 主标题：AI 时代的网页 Debug 现场捕获器。<br>画面：左侧展示 Bug Lens 捕获的时序与网络/控制台报错，右侧展示 Grok Build/Claude 基于该上下文自动输出修复代码。 | Required    |
-| **Screenshot 2 (Full-Stack Capture)** | 1280×800 PNG | 主标题：控制台 · 网络请求 · 操作时序 全景记录。<br>画面：UI 局部特写，高亮标注 Network 400/500 请求、Console Error 调用栈与用户操作时间线。                | Recommended |
-| **Screenshot 3 (AI Prompt Export)**   | 1280×800 PNG | 主标题：一键生成 AI 诊断提示词。<br>画面：展示结构化 Markdown Prompt 预览及自动复制到剪贴板的反馈通知。                                                    | Recommended |
-| **Screenshot 4 (Local & Privacy)**    | 1280×800 PNG | 主标题：100% 本地运算，敏感数据自动脱敏。<br>画面：展示 Token 与 Cookie 字段被自动脱敏处理的界面特写。                                                     | Recommended |
-| **Small Promo Tile**                  | 440×280 PNG  | 品牌深色背景 + Bug Lens 图标 + 核心标语 "Bug Lens: Browser to AI Context"                                                                                  | Optional    |
+- **English Promo (`en`) — Chrome Web Store / Edge Add-ons 主推**：`https://www.youtube.com/watch?v=7gA0mI0c6O0`（短链：`https://youtu.be/7gA0mI0c6O0`） — `Ready`
+- **Chinese Promo (`zh-CN`) — 简体中文演示**：`https://www.youtube.com/watch?v=5_ETXR_h1Xk`（短链：`https://youtu.be/5_ETXR_h1Xk`） — `Ready`
+
+### 商店图标与截图清单（5 张 `1280×800` `rgb24` 无 Alpha）
+
+| Asset                              | Dimensions & Format    | Asset Path & Theme                                                                                                                                                                                                                  | Status |
+| :--------------------------------- | :--------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----- |
+| **Store Icon**                     | 128×128 PNG            | `src/icons/icon_idle_128.png`                                                                                                                                                                                                       | Ready  |
+| **Screenshot 1 (Hero / Capture)**  | 1280×800 PNG (`rgb24`) | `demo-studio/deliverables/store-screenshots-v0.7.45/{en,zh}/01-hero-capture.png`（同步至 `store-assets/screenshot1.png`）<br>一键全维度捕获：点击轨迹、Console 报错与网络时序。                                                     | Ready  |
+| **Screenshot 2 (Ticket Preview)**  | 1280×800 PNG (`rgb24`) | `demo-studio/deliverables/store-screenshots-v0.7.45/{en,zh}/02-ticket-preview.png`（同步至 `store-assets/screenshot2.png`、`docs/assets/webstore-screenshot-evidence.png`）<br>工单预览与裁剪：剔除误操作步骤，输出干净离线证据包。 | Ready  |
+| **Screenshot 3 (Annotation)**      | 1280×800 PNG (`rgb24`) | `demo-studio/deliverables/store-screenshots-v0.7.45/{en,zh}/03-screenshot-annotation.png`（同步至 `store-assets/screenshot3.png`）<br>Option+X 截图标注：像素测量、箭头指向与双语批注。                                             | Ready  |
+| **Screenshot 4 (Popup & Privacy)** | 1280×800 PNG (`rgb24`) | `demo-studio/deliverables/store-screenshots-v0.7.45/{en,zh}/04-popup-privacy.png`<br>100% 本地运算，敏感 Token/Cookie 自动脱敏与快捷开关面板。                                                                                      | Ready  |
+| **Screenshot 5 (AI & CLI Triage)** | 1280×800 PNG (`rgb24`) | `demo-studio/deliverables/store-screenshots-v0.7.45/{en,zh}/05-ai-cli-triage.png`<br>原生 Rust CLI 过滤 99.6% 噪音，直连 Grok Build / Claude Code / Codex 定位根因。                                                                | Ready  |
+| **Small Promo Tile**               | 440×280 PNG (`rgb24`)  | `store-assets/promo_small_440x280.png`                                                                                                                                                                                              | Ready  |
+| **Marquee Promo Tile**             | 1400×560 PNG (`rgb24`) | `store-assets/promo_marquee_1400x560.png`                                                                                                                                                                                           | Ready  |
 
 ---
 

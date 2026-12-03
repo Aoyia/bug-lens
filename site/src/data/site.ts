@@ -48,9 +48,9 @@ export const IMAGE_DIMENSIONS = {
   logo: { width: 128, height: 128 },
   ogCover: { width: 1200, height: 630 },
   demoPoster: { width: 1280, height: 720 },
-  screenshotAnnotation: { width: 1024, height: 566 },
-  popupPanel: { width: 688, height: 880 },
-  previewWorkspace: { width: 1024, height: 529 },
+  screenshotAnnotation: { width: 1280, height: 720 },
+  popupPanel: { width: 776, height: 878 },
+  previewWorkspace: { width: 1280, height: 720 },
 } as const;
 
 export function withBase(path: string): string {
