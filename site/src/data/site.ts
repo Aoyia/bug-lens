@@ -47,10 +47,10 @@ export const SKILL_INSTALL_CMD = "npx skills add Aoyia/bug-lens-skill -g -y";
 export const IMAGE_DIMENSIONS = {
   logo: { width: 128, height: 128 },
   ogCover: { width: 1200, height: 630 },
-  demoPoster: { width: 1280, height: 720 },
-  screenshotAnnotation: { width: 1280, height: 720 },
+  demoPoster: { width: 1920, height: 1080 },
+  screenshotAnnotation: { width: 2560, height: 1440 },
   popupPanel: { width: 776, height: 878 },
-  previewWorkspace: { width: 1280, height: 720 },
+  previewWorkspace: { width: 2560, height: 1440 },
 } as const;
 
 export function withBase(path: string): string {
