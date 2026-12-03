@@ -2,6 +2,7 @@ import { strToU8 } from "fflate";
 
 import { getSessionTitle, type NetworkEntry } from "../../shared/protocol";
 import { getLocale, isEn, t } from "../../shared/i18n.ts";
+import { normalizeTheme, type ThemeId } from "../../shared/theme.ts";
 import { generatePlaywrightScript } from "../playwright-generator.ts";
 import {
   describeBrowserFromUserAgent,
@@ -563,9 +564,11 @@ function splitAiAndReportPayloads(
 
 export function buildEvidencePackage(
   snapshot: EvidencePackageSnapshot,
-  assets: StaticReportAssets
+  assets: StaticReportAssets,
+  options?: { theme?: ThemeId }
 ): EvidencePackageFile[] {
   const currentLocale = getLocale();
+  const reportTheme = normalizeTheme(options?.theme);
   const { payload, networkBodyFiles } =
     buildSessionPayloadWithBodySplitting(snapshot);
   const {
@@ -578,9 +581,13 @@ export function buildEvidencePackage(
     ? `<script src="assets/i18n-data.js"></script>\n`
     : "";
   const reportScriptTag = `${i18nScript}<script src="data/session-data.js"></script>\n<script src="data/network-details.js"></script>`;
+  const htmlOpeningTag =
+    reportTheme === "sunset"
+      ? `<html lang="${currentLocale}" data-theme="sunset">`
+      : `<html lang="${currentLocale}">`;
   let htmlContent = assets.html.replace(
-    '<html lang="zh-CN">',
-    `<html lang="${currentLocale}">`
+    /<html(?=\s|>)(?:\s+(?:lang|data-theme)=(?:"[^"]*"|'[^']*'))*\s*>/i,
+    htmlOpeningTag
   );
   if (
     htmlContent.includes(

@@ -24,6 +24,10 @@ import { DEFAULT_APP_SETTINGS, loadAppSettings } from "../shared/settings.ts";
 import { getSilentExportFailure } from "../domain/silent-export.ts";
 import { incrementPromptCopyCount } from "../diagnostics/diagnostics-store";
 import { useSessionState } from "../shared/ui/useSessionState.ts";
+import {
+  initThemePreference,
+  subscribeThemeChanges,
+} from "../shared/theme";
 import { bindConfirmDialogDismiss } from "../shared/confirm-dialog";
 import { resolvePopupEscape } from "./popup-escape";
 import { focusHistorySearchOnEntry } from "./history-search-focus";
@@ -98,6 +102,8 @@ export function PopupApp() {
   const optionsLoadedRef = useRef(false);
 
   useEffect(() => {
+    void initThemePreference();
+    const unsubTheme = subscribeThemeChanges();
     void (async () => {
       await initI18nPreference();
       applyI18n();
@@ -164,6 +170,9 @@ export function PopupApp() {
         optionsLoadedRef.current = true;
       }
     })();
+    return () => {
+      unsubTheme();
+    };
   }, []);
 
   // 配置修改即存盘（Auto-save on Change）：用户在 Popup 中切换任意选项即时持久化，

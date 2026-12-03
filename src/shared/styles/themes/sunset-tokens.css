@@ -1,0 +1,253 @@
+/* ============================================================================
+   Bug Lens — 落日柔雾（Sunset）公共视觉令牌与基础控件覆盖
+   严格限定在 html[data-theme="sunset"] 作用域下，确保 Classic 默认皮肤零变动。
+   ============================================================================ */
+
+html[data-theme="sunset"] {
+  /* 1. 品牌与主交互色 */
+  --bl-primary: #1a1721;
+  --bl-primary-hover: #312b3d;
+  --bl-primary-fg: #ffffff;
+  --bl-primary-light: rgba(26, 23, 33, 0.07);
+  --bl-primary-border: rgba(26, 23, 33, 0.18);
+
+  /* 2. 语义情绪色 */
+  --bl-accent: #e5535c;
+  --bl-danger: #de4350;
+  --bl-danger-hover: #ec5b67;
+  --bl-danger-soft: rgba(222, 67, 80, 0.12);
+  --bl-danger-border: rgba(222, 67, 80, 0.24);
+  --bl-warn: #c46e18;
+  --bl-warn-soft: rgba(196, 110, 24, 0.12);
+  --bl-success: #18845d;
+  --bl-success-soft: rgba(24, 132, 93, 0.12);
+
+  /* 3. 中性文字层级 */
+  --bl-text-main: #17151c;
+  --bl-text-sub: #534c5e;
+  --bl-text-muted: #847c91;
+
+  /* 4. 通透珠光基底（色彩交给单层呼吸光晕，避免双重叠加）与磨砂玻璃表面 */
+  --bl-canvas-bg: linear-gradient(145deg, #fdfbf9 0%, #fbf7f8 52%, #f7f5fc 100%);
+  --bl-popup-bg: linear-gradient(155deg, #fdfbf9 0%, #fbf7f8 54%, #f7f5fc 100%);
+
+  --bl-bg-base: #fcf5f2;
+  --bl-bg-surface: rgba(255, 255, 255, 0.72);
+  --bl-bg-glass: rgba(255, 255, 255, 0.64);
+  --bl-sunset-surface: rgba(255, 255, 255, 0.72);
+  --bl-sunset-surface-elevated: rgba(255, 255, 255, 0.9);
+  --bl-sunset-surface-subtle: rgba(255, 255, 255, 0.48);
+  --bl-sunset-surface-data: rgba(255, 255, 255, 0.92);
+  --bl-sunset-titlebar-bg: rgba(255, 255, 255, 0.46);
+
+  /* 5. 边框、高光与柔光投影 */
+  --bl-border: rgba(74, 52, 92, 0.09);
+  --bl-border-subtle: rgba(74, 52, 92, 0.055);
+  --bl-sunset-highlight: rgba(255, 255, 255, 0.86);
+  --bl-sunset-shadow-card:
+    0 8px 26px rgba(102, 72, 108, 0.085),
+    0 1px 2px rgba(102, 72, 108, 0.04);
+  --bl-sunset-shadow-float:
+    0 18px 42px rgba(102, 72, 108, 0.14),
+    0 2px 10px rgba(102, 72, 108, 0.05);
+  --bl-sunset-shadow-pill:
+    0 8px 26px rgba(102, 72, 108, 0.12),
+    0 1px 4px rgba(102, 72, 108, 0.05);
+
+  /* 6. 圆角令牌 */
+  --bl-radius-sm: 10px;
+  --bl-radius-md: 15px;
+  --bl-sunset-radius-lg: 20px;
+  --bl-sunset-radius-pill: 9999px;
+}
+
+/* 7. 细滚动条拇指色覆盖 */
+html[data-theme="sunset"],
+html[data-theme="sunset"] * {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(102, 72, 108, 0.22) transparent;
+}
+
+html[data-theme="sunset"] ::-webkit-scrollbar-thumb {
+  background: rgba(102, 72, 108, 0.22);
+}
+
+html[data-theme="sunset"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(102, 72, 108, 0.36);
+}
+
+/* 8. 轻量级自研气泡覆盖 (Custom Tooltips) */
+html[data-theme="sunset"] [data-tooltip]::after {
+  color: #ffffff;
+  background-color: rgba(26, 23, 33, 0.92);
+  border-radius: 8px;
+  box-shadow: 0 8px 22px rgba(26, 23, 33, 0.22);
+}
+
+html[data-theme="sunset"] [data-tooltip]::before {
+  border-color: rgba(26, 23, 33, 0.92) transparent transparent transparent;
+}
+
+html[data-theme="sunset"] [data-tooltip-pos="down"]::before {
+  border-color: transparent transparent rgba(26, 23, 33, 0.92) transparent;
+}
+
+/* 9. 通用自研下拉选择组件覆盖 (Custom Select Component) */
+html[data-theme="sunset"] .popup-select-trigger {
+  color: var(--bl-text-main);
+  background: var(--bl-sunset-surface-elevated);
+  border: 1px solid var(--bl-border);
+  border-radius: var(--bl-radius-sm);
+}
+
+html[data-theme="sunset"] .popup-select-trigger:hover:not(:disabled) {
+  background: #ffffff;
+  border-color: var(--bl-primary-border);
+}
+
+html[data-theme="sunset"] .popup-select-open .popup-select-trigger,
+html[data-theme="sunset"] .popup-select-trigger:focus-visible {
+  background: #ffffff;
+  border-color: var(--bl-primary);
+  box-shadow: 0 0 0 2.5px rgba(26, 23, 33, 0.12);
+}
+
+html[data-theme="sunset"] .popup-select-disabled .popup-select-trigger,
+html[data-theme="sunset"] .popup-select-trigger:disabled {
+  background: var(--bl-sunset-surface-subtle);
+  color: var(--bl-text-sub);
+  border-color: var(--bl-border-subtle);
+}
+
+html[data-theme="sunset"] .popup-select-arrow {
+  color: var(--bl-text-muted);
+}
+
+html[data-theme="sunset"] .popup-select-menu,
+html[data-theme="sunset"] .popup-select-up .popup-select-menu {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--bl-sunset-highlight);
+  border-radius: 12px;
+  box-shadow: var(--bl-sunset-shadow-float);
+  padding: 4px;
+}
+
+html[data-theme="sunset"] .popup-select-down .popup-select-menu {
+  box-shadow: var(--bl-sunset-shadow-float);
+}
+
+html[data-theme="sunset"] .popup-select-item {
+  color: var(--bl-text-main);
+  border-radius: 8px;
+}
+
+html[data-theme="sunset"] .popup-select-item:hover {
+  background: var(--bl-primary-light);
+}
+
+html[data-theme="sunset"] .popup-select-item-selected {
+  color: var(--bl-primary);
+  background: rgba(26, 23, 33, 0.05);
+  font-weight: 600;
+}
+
+html[data-theme="sunset"] .popup-select-item-disabled {
+  color: var(--bl-text-muted);
+}
+
+html[data-theme="sunset"] .popup-select-check {
+  color: var(--bl-accent);
+}
+
+/* 10. 双光团异步呼吸背景动效（仅 GPU transform + opacity，严格限定 sunset 皮肤） */
+html[data-theme="sunset"] body {
+  isolation: isolate;
+}
+
+html[data-theme="sunset"] body::before,
+html[data-theme="sunset"] body::after {
+  content: "";
+  position: fixed;
+  inset: -8%;
+  z-index: -1;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+html[data-theme="sunset"] body::before {
+  background:
+    radial-gradient(
+      34% 34% at 80% 84%,
+      rgba(255, 186, 164, 0.3) 0%,
+      transparent 72%
+    ),
+    radial-gradient(
+      30% 30% at 14% 78%,
+      rgba(252, 206, 218, 0.24) 0%,
+      transparent 70%
+    ),
+    radial-gradient(
+      28% 28% at 46% 92%,
+      rgba(255, 226, 208, 0.22) 0%,
+      transparent 70%
+    );
+  animation: bl-sunset-breathe-warm 18s ease-in-out infinite alternate;
+}
+
+html[data-theme="sunset"] body::after {
+  background:
+    radial-gradient(
+      34% 32% at 86% 14%,
+      rgba(196, 184, 242, 0.28) 0%,
+      transparent 72%
+    ),
+    radial-gradient(
+      30% 28% at 16% 16%,
+      rgba(255, 224, 206, 0.28) 0%,
+      transparent 70%
+    ),
+    radial-gradient(
+      26% 26% at 62% 24%,
+      rgba(232, 218, 248, 0.16) 0%,
+      transparent 70%
+    );
+  animation: bl-sunset-breathe-cool 24s ease-in-out -9s infinite alternate;
+}
+
+@keyframes bl-sunset-breathe-warm {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.98);
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(-2.2%, -1.8%, 0) scale(1.04);
+    opacity: 0.95;
+  }
+}
+
+@keyframes bl-sunset-breathe-cool {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1.03);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(2.2%, 1.8%, 0) scale(0.97);
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="sunset"] body::before,
+  html[data-theme="sunset"] body::after {
+    animation: none;
+  }
+}
+
+@media print {
+  html[data-theme="sunset"] body::before,
+  html[data-theme="sunset"] body::after {
+    display: none;
+  }
+}

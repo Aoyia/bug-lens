@@ -13,6 +13,11 @@ import { bindPlaywrightScriptModal } from "../../preview/playwright-modal";
 import { bindTicketPreviewModal } from "../../preview/ticket-preview-modal";
 import { applyI18n, getLocale, initI18nPreference, t } from "../../shared/i18n";
 import {
+  applyCachedTheme,
+  initThemePreference,
+  subscribeThemeChanges,
+} from "../../shared/theme";
+import {
   APP_SETTINGS_STORAGE_KEY,
   DEFAULT_APP_SETTINGS,
   loadAppSettings,
@@ -29,10 +34,15 @@ import {
 } from "../../domain/quick-export-guide";
 import "../../shared/ui/truncated-text";
 
+// 首屏同步应用缓存皮肤，消除闪烁
+applyCachedTheme();
+subscribeThemeChanges();
+
 const i18nReady = (async () => {
   await initI18nPreference();
   applyI18n();
   document.documentElement.lang = getLocale();
+  void initThemePreference();
 })();
 
 const $ = <T extends HTMLElement>(selector: string) =>

@@ -145,6 +145,37 @@ export const OPTIONS_FALLBACK_MESSAGES: Record<
   },
   saveSettings: { zh: "保存设置", en: "Save Settings" },
   resetDefaults: { zh: "恢复默认值", en: "Reset to Defaults" },
+  settingTheme: { zh: "界面皮肤", en: "Interface Theme" },
+  settingThemeDesc: {
+    zh: "选择插件界面的视觉质感，默认保持原版经典瓷白风格",
+    en: "Choose the visual style of the extension; Classic Porcelain remains the default",
+  },
+  themeClassicName: { zh: "经典瓷白", en: "Classic Porcelain" },
+  themeClassicBadge: { zh: "默认", en: "Default" },
+  themeClassicDesc: {
+    zh: "原版高效工程风。零装饰、清晰边界、高信息密度，完全保持现有使用习惯。",
+    en: "Original utility-first style with crisp edges and high density.",
+  },
+  themeSunsetName: { zh: "落日柔雾", en: "Sunset Mist" },
+  themeSunsetBadge: { zh: "精选", en: "Featured" },
+  themeSunsetDesc: {
+    zh: "暖蜜桃与暮紫弥散光感底色、悬浮磨砂卡片与高对比炭黑主控，适合产品、测试与对外展示。",
+    en: "Warm peach-lavender ambient glow, frosted cards, and crisp charcoal controls for PMs, QA, and client sharing.",
+  },
+  settingSyncReportTheme: {
+    zh: "离线报告同步当前皮肤",
+    en: "Sync Theme to Offline Reports",
+  },
+  settingSyncReportThemeDesc: {
+    zh: "导出离线 HTML 报告时默认沿用所选皮肤，查看者仍可在报告右上角自由切换",
+    en: "Apply your selected theme to exported offline HTML reports; viewers can still toggle themes in the header",
+  },
+  reportThemeSwitchToSunset: { zh: "落日柔雾", en: "Sunset Mist" },
+  reportThemeSwitchToClassic: { zh: "经典瓷白", en: "Classic" },
+  reportThemeToggleTitle: {
+    zh: "切换报告外观皮肤",
+    en: "Toggle report visual theme",
+  },
 };
 
 registerFallbackMessages(OPTIONS_FALLBACK_MESSAGES);

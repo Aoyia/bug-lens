@@ -17,6 +17,10 @@ import { WebSocketServer } from "ws";
 
 const root = resolve(process.cwd());
 const outdir = resolve(root, "dist");
+const sunsetTokensCssPath = resolve(
+  root,
+  "src/shared/styles/themes/sunset-tokens.css"
+);
 const isWatch = process.argv.includes("--watch");
 const isE2e =
   process.argv.includes("--e2e") || process.env.E2E_BUILD === "true";
@@ -93,15 +97,20 @@ async function buildMergedPreviewCss() {
     "ticket-modal",
   ];
 
-  const cssChunks = await Promise.all(
-    previewStyleNames.map(async (name) => {
+  const cssChunks = await Promise.all([
+    ...previewStyleNames.map(async (name) => {
       const p =
         name === "tokens"
           ? resolve(root, "src/shared/styles/tokens.css")
           : resolve(root, `src/entrypoints/preview/styles/${name}.css`);
       return readFile(p, "utf-8");
-    })
-  );
+    }),
+    readFile(sunsetTokensCssPath, "utf-8"),
+    readFile(
+      resolve(root, "src/entrypoints/preview/styles/theme-sunset.css"),
+      "utf-8"
+    ),
+  ]);
 
   const merged = cssChunks.join("\n");
   const result = await transform(merged, {
@@ -200,13 +209,20 @@ async function copyStaticAssets() {
   const tokensCssPath = resolve(root, "src/shared/styles/tokens.css");
 
   await buildMergedCss(
-    [tokensCssPath, resolve(root, "src/entrypoints/popup/styles/popup.css")],
+    [
+      tokensCssPath,
+      resolve(root, "src/entrypoints/popup/styles/popup.css"),
+      sunsetTokensCssPath,
+      resolve(root, "src/entrypoints/popup/styles/theme-sunset.css"),
+    ],
     resolve(outdir, "popup.css")
   );
   await buildMergedCss(
     [
       tokensCssPath,
       resolve(root, "src/entrypoints/options/styles/options.css"),
+      sunsetTokensCssPath,
+      resolve(root, "src/entrypoints/options/styles/theme-sunset.css"),
     ],
     resolve(outdir, "options.css")
   );

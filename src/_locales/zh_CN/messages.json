@@ -2581,5 +2581,44 @@
   },
   "stage2SilentExportToastHint": {
     "message": "点击「预览 ↗」可随时查看详情，或在设置中切回自动预览"
+  },
+  "settingTheme": {
+    "message": "界面皮肤"
+  },
+  "settingThemeDesc": {
+    "message": "选择插件界面的视觉质感，默认保持原版经典瓷白风格"
+  },
+  "themeClassicName": {
+    "message": "经典瓷白"
+  },
+  "themeClassicBadge": {
+    "message": "默认"
+  },
+  "themeClassicDesc": {
+    "message": "原版高效工程风。零装饰、清晰边界、高信息密度，完全保持现有使用习惯。"
+  },
+  "themeSunsetName": {
+    "message": "落日柔雾"
+  },
+  "themeSunsetBadge": {
+    "message": "精选"
+  },
+  "themeSunsetDesc": {
+    "message": "暖蜜桃与暮紫弥散光感底色、悬浮磨砂卡片与高对比炭黑主控，适合产品、测试与对外展示。"
+  },
+  "settingSyncReportTheme": {
+    "message": "离线报告同步当前皮肤"
+  },
+  "settingSyncReportThemeDesc": {
+    "message": "导出离线 HTML 报告时默认沿用所选皮肤，查看者仍可在报告右上角自由切换"
+  },
+  "reportThemeSwitchToSunset": {
+    "message": "落日柔雾"
+  },
+  "reportThemeSwitchToClassic": {
+    "message": "经典瓷白"
+  },
+  "reportThemeToggleTitle": {
+    "message": "切换报告外观皮肤"
   }
 }

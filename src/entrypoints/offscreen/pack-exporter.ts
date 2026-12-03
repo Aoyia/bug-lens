@@ -14,6 +14,8 @@ import {
   type ArchiveFile,
 } from "../../export/export-pipeline";
 import { buildSessionReportFilename } from "../../shared/export-filename";
+import { loadAppSettings } from "../../shared/settings";
+import { DEFAULT_THEME, normalizeTheme, type ThemeId } from "../../shared/theme";
 import type { PerfReportData } from "../../shared/dev-profiler";
 import type {
   ExportTraceContext,
@@ -63,7 +65,18 @@ export async function exportPack(
 
   // 3. 离线 HTML/JSON 组装耗时
   const tAssembleStart = performance.now();
-  const packageFiles = buildEvidencePackage(snapshot, reportAssets);
+  let reportTheme: ThemeId = DEFAULT_THEME;
+  try {
+    const settings = await loadAppSettings();
+    reportTheme = settings.workflow.syncReportTheme
+      ? normalizeTheme(settings.workflow.theme)
+      : DEFAULT_THEME;
+  } catch {
+    reportTheme = DEFAULT_THEME;
+  }
+  const packageFiles = buildEvidencePackage(snapshot, reportAssets, {
+    theme: reportTheme,
+  });
   const assembleDurationMs = performance.now() - tAssembleStart;
 
   // 4. AI Prompt 提示词与工单模板渲染耗时与字符规模

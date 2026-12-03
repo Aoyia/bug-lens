@@ -9,7 +9,7 @@ import {
 import type { IssueScenePreview } from "../../preview/issue-scene-view";
 import { EvidenceReportView } from "../../preview/evidence-report-view";
 import { bindWorkspaceResizer } from "../../preview/workspace-resizer";
-import { applyI18n, t } from "../../shared/i18n";
+import { applyI18n, isEn, t } from "../../shared/i18n";
 import "../../shared/ui/truncated-text";
 
 type StaticReportData = {
@@ -30,8 +30,58 @@ declare global {
   }
 }
 
+function translateWithFallback(
+  key: string,
+  zhFallback: string,
+  enFallback: string
+): string {
+  const translated = t(key);
+  if (translated && translated !== key) {
+    return translated;
+  }
+  return isEn() ? enFallback : zhFallback;
+}
+
+function bindReportThemeToggle(): void {
+  const toggleBtn = document.querySelector<HTMLButtonElement>(
+    "#report-theme-toggle"
+  );
+  if (!toggleBtn) return;
+
+  const syncState = () => {
+    const isSunset =
+      document.documentElement.getAttribute("data-theme") === "sunset";
+    toggleBtn.textContent = isSunset
+      ? translateWithFallback("reportThemeSwitchToClassic", "经典瓷白", "Classic")
+      : translateWithFallback(
+          "reportThemeSwitchToSunset",
+          "落日柔雾",
+          "Sunset Mist"
+        );
+    toggleBtn.title = translateWithFallback(
+      "reportThemeToggleTitle",
+      "切换报告外观皮肤",
+      "Toggle report visual theme"
+    );
+    toggleBtn.setAttribute("aria-pressed", String(isSunset));
+  };
+
+  syncState();
+  toggleBtn.addEventListener("click", () => {
+    const isSunset =
+      document.documentElement.getAttribute("data-theme") === "sunset";
+    if (isSunset) {
+      document.documentElement.removeAttribute("data-theme");
+    } else {
+      document.documentElement.setAttribute("data-theme", "sunset");
+    }
+    syncState();
+  });
+}
+
 // 自动翻译离线 HTML DOM 节点
 applyI18n();
+bindReportThemeToggle();
 // 顶层绑定工作区分隔栏拖拽，保证数据缺失或版本异常降级时仍可交互
 bindWorkspaceResizer(document);
 

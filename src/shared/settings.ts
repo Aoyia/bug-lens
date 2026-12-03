@@ -4,12 +4,15 @@ import {
 } from "../domain/storage-policy";
 import type { LanguagePreference } from "./i18n";
 import { getLanguagePreference } from "./i18n";
+import { type ThemeId, DEFAULT_THEME, normalizeTheme } from "./theme";
 
 export interface WorkflowSettings {
   language: LanguagePreference;
   stopAction: "preview" | "silentExport";
   autoCopyPrompt: boolean;
   showWorkflowGuide: boolean;
+  theme: ThemeId;
+  syncReportTheme: boolean;
 }
 
 export interface DefaultRecordingSettings {
@@ -52,6 +55,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = Object.freeze({
     stopAction: "preview",
     autoCopyPrompt: true,
     showWorkflowGuide: true,
+    theme: DEFAULT_THEME,
+    syncReportTheme: true,
   }),
   defaultRecording: Object.freeze({
     captureVideo: true,
@@ -124,6 +129,14 @@ export function mergeAppSettings(
         typeof srcWorkflow.showWorkflowGuide === "boolean"
           ? srcWorkflow.showWorkflowGuide
           : target.workflow.showWorkflowGuide,
+      theme:
+        srcWorkflow.theme !== undefined
+          ? normalizeTheme(srcWorkflow.theme)
+          : target.workflow.theme,
+      syncReportTheme:
+        typeof srcWorkflow.syncReportTheme === "boolean"
+          ? srcWorkflow.syncReportTheme
+          : target.workflow.syncReportTheme,
     },
     defaultRecording: {
       captureVideo:

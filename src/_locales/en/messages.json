@@ -2581,5 +2581,44 @@
   },
   "stage2SilentExportToastHint": {
     "message": "Click \"Preview ↗\" anytime for details, or switch back to auto-preview in Settings."
+  },
+  "settingTheme": {
+    "message": "Interface Theme"
+  },
+  "settingThemeDesc": {
+    "message": "Choose the visual style of the extension; Classic Porcelain remains the default"
+  },
+  "themeClassicName": {
+    "message": "Classic Porcelain"
+  },
+  "themeClassicBadge": {
+    "message": "Default"
+  },
+  "themeClassicDesc": {
+    "message": "Original utility-first style with crisp edges and high density."
+  },
+  "themeSunsetName": {
+    "message": "Sunset Mist"
+  },
+  "themeSunsetBadge": {
+    "message": "Featured"
+  },
+  "themeSunsetDesc": {
+    "message": "Warm peach-lavender ambient glow, frosted cards, and crisp charcoal controls for PMs, QA, and client sharing."
+  },
+  "settingSyncReportTheme": {
+    "message": "Sync Theme to Offline Reports"
+  },
+  "settingSyncReportThemeDesc": {
+    "message": "Apply your selected theme to exported offline HTML reports; viewers can still toggle themes in the header"
+  },
+  "reportThemeSwitchToSunset": {
+    "message": "Sunset Mist"
+  },
+  "reportThemeSwitchToClassic": {
+    "message": "Classic"
+  },
+  "reportThemeToggleTitle": {
+    "message": "Toggle report visual theme"
   }
 }

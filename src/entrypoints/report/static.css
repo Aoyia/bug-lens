@@ -2,6 +2,69 @@
 .report-statuses {
   flex-shrink: 0;
   margin-right: 0 !important;
+  gap: 8px;
+}
+
+.report-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  background: rgba(255, 255, 255, 0.85);
+  color: #4e5969;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.16s ease;
+}
+
+.report-theme-toggle::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #ffb49e 0%, #c0b0f2 60%, #e5535c 100%);
+  border: 1px solid rgba(0, 0, 0, 0.12);
+}
+
+.report-theme-toggle:hover {
+  background: #ffffff;
+  color: #1d2129;
+  border-color: rgba(22, 93, 255, 0.32);
+}
+
+html[data-theme="sunset"] .report-status {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 9999px;
+}
+
+html[data-theme="sunset"] .report-theme-toggle {
+  height: 24px;
+  padding: 0 11px;
+  background: rgba(255, 255, 255, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  color: var(--bl-ink-main, #17151c);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 14px rgba(102, 72, 108, 0.1);
+}
+
+html[data-theme="sunset"] .report-theme-toggle::before {
+  background: linear-gradient(135deg, #165dff 50%, #f5f6f9 50%);
+  border-color: rgba(26, 23, 33, 0.18);
+}
+
+html[data-theme="sunset"] .report-theme-toggle:hover {
+  background: #ffffff;
+  border-color: rgba(26, 23, 33, 0.18);
+  transform: translateY(-0.5px);
 }
 
 .report-status {
@@ -109,6 +172,7 @@
   .zen-left-panel,
   .zen-workspace-resizer,
   .zen-titlebar-right,
+  .report-theme-toggle,
   .zen-tab-bar,
   .toast,
   .arco-preview-backdrop {

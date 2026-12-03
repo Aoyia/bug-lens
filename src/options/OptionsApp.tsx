@@ -28,8 +28,15 @@ import {
   type EvidencePackageSnapshot,
 } from "../preview/evidence-package";
 import { DiagnosticsTab } from "./DiagnosticsTab";
+import { ThemeSelector } from "./ThemeSelector";
 import { Select } from "../shared/ui/Select";
 import { bindConfirmDialogDismiss } from "../shared/confirm-dialog";
+import {
+  applyTheme,
+  initThemePreference,
+  subscribeThemeChanges,
+  type ThemeId,
+} from "../shared/theme";
 import "./options-fallback-i18n";
 import {
   applyRecordingOptionPatch,
@@ -310,8 +317,10 @@ export function OptionsApp() {
       await initI18nPreference();
       applyI18n();
       document.documentElement.lang = getLocale();
+      await initThemePreference();
 
       const loadedSettings = await loadAppSettings();
+      applyTheme(loadedSettings.workflow.theme);
       setSettings(loadedSettings);
       setCustomKeysText(loadedSettings.privacy.customSensitiveKeys.join(", "));
       setExcludeUrlsText(loadedSettings.privacy.excludeUrlPatterns.join("\n"));
@@ -320,8 +329,25 @@ export function OptionsApp() {
     })();
   }, []);
 
+  useEffect(() => {
+    return subscribeThemeChanges((nextTheme) => {
+      setSettings((prev) =>
+        prev.workflow.theme === nextTheme
+          ? prev
+          : {
+              ...prev,
+              workflow: {
+                ...prev.workflow,
+                theme: nextTheme,
+              },
+            }
+      );
+    });
+  }, []);
+
   const triggerAutoSave = useCallback(async (next: AppSettings) => {
     setSettings(next);
+    applyTheme(next.workflow.theme);
     await saveAppSettings(next);
 
     if (next.workflow.language !== getLocale()) {
@@ -497,6 +523,56 @@ export function OptionsApp() {
     settings.ai.targetAssistant,
     customInstructionsText,
   ]);
+
+  const handleSelectTheme = useCallback(
+    (theme: ThemeId) => {
+      void triggerAutoSave({
+        ...settings,
+        workflow: {
+          ...settings.workflow,
+          theme,
+        },
+      });
+    },
+    [settings, triggerAutoSave]
+  );
+
+  const handleToggleSyncReportTheme = useCallback(
+    (enabled: boolean) => {
+      void triggerAutoSave({
+        ...settings,
+        workflow: {
+          ...settings.workflow,
+          syncReportTheme: enabled,
+        },
+      });
+    },
+    [settings, triggerAutoSave]
+  );
+
+  const matchesThemeSearch = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return false;
+    const hasCjk = /[\u4e00-\u9fff]/.test(q);
+    if (!hasCjk && q.length < 2) return false;
+    const searchable = [
+      "皮肤",
+      "外观",
+      "主题",
+      "落日柔雾",
+      "经典瓷白",
+      "离线报告同步当前皮肤",
+      "theme",
+      "skin",
+      "appearance",
+      "sunset",
+      "sunset mist",
+      "classic",
+      "classic porcelain",
+      "sync theme to offline reports",
+    ].join(" ");
+    return searchable.includes(q);
+  }, [searchQuery]);
 
   if (!loaded) {
     return (
@@ -755,9 +831,34 @@ export function OptionsApp() {
               </p>
             </div>
 
+            {/* 搜索命中皮肤设置时（非 workflow Tab）直达展示 */}
+            {activeTab !== "workflow" && matchesThemeSearch && (
+              <div
+                className="settings-card"
+                data-testid="search-matched-theme-card"
+              >
+                <ThemeSelector
+                  theme={settings.workflow.theme}
+                  syncReportTheme={settings.workflow.syncReportTheme}
+                  onSelectTheme={handleSelectTheme}
+                  onToggleSyncReportTheme={handleToggleSyncReportTheme}
+                />
+              </div>
+            )}
+
             {/* 1. 工作流与通用 */}
             {activeTab === "workflow" && (
-              <div className="settings-card">
+              <>
+                <div className="settings-card">
+                  <ThemeSelector
+                    theme={settings.workflow.theme}
+                    syncReportTheme={settings.workflow.syncReportTheme}
+                    onSelectTheme={handleSelectTheme}
+                    onToggleSyncReportTheme={handleToggleSyncReportTheme}
+                  />
+                </div>
+
+                <div className="settings-card">
                 <div className="setting-row">
                   <div className="setting-info">
                     <span className="setting-label">
@@ -889,6 +990,7 @@ export function OptionsApp() {
                   </div>
                 </div>
               </div>
+              </>
             )}
 
             {/* 2. AI 与导出 */}

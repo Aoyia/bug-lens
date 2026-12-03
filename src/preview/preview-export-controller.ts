@@ -4,6 +4,8 @@ import { writeEvidenceArchive } from "../export/export-pipeline.ts";
 import { buildSessionReportFilename } from "../shared/export-filename.ts";
 import { t } from "../shared/i18n.ts";
 import type { ExportArtifact } from "../shared/protocol.ts";
+import { loadAppSettings } from "../shared/settings.ts";
+import { DEFAULT_THEME, normalizeTheme, type ThemeId } from "../shared/theme.ts";
 import type { db } from "../storage/db.ts";
 import {
   buildEvidencePackage,
@@ -137,11 +139,22 @@ export class PreviewExportController {
       const snapshot = getSnapshot();
       if (!snapshot || !sessionId) throw new Error(t("loading"));
       const reportAssets = await this.loadAssets();
+      let reportTheme: ThemeId = DEFAULT_THEME;
+      try {
+        const settings = await loadAppSettings();
+        reportTheme = settings.workflow.syncReportTheme
+          ? normalizeTheme(settings.workflow.theme)
+          : DEFAULT_THEME;
+      } catch {
+        reportTheme = DEFAULT_THEME;
+      }
       const filename = buildSessionReportFilename(snapshot.session.id);
       temporaryArchive = await createArchive(filename);
       const totalChunks = this.options.getMediaChunkCount();
       await writeArchive({
-        files: buildEvidencePackage(snapshot, reportAssets),
+        files: buildEvidencePackage(snapshot, reportAssets, {
+          theme: reportTheme,
+        }),
         sessionId,
         mediaSource: storage,
         sink: temporaryArchive.sink,
