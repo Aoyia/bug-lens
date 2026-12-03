@@ -153,20 +153,20 @@ export const OPTIONS_FALLBACK_MESSAGES: Record<
   themeClassicName: { zh: "经典瓷白", en: "Classic Porcelain" },
   themeClassicBadge: { zh: "默认", en: "Default" },
   themeClassicDesc: {
-    zh: "原版高效工程风。零装饰、清晰边界、高信息密度，完全保持现有使用习惯。",
-    en: "Original utility-first style with crisp edges and high density.",
+    zh: "原版极简工程风，清晰高密度",
+    en: "Clean, crisp utility-first style",
   },
   themeSunsetName: { zh: "落日柔雾", en: "Sunset Mist" },
   themeSunsetBadge: { zh: "精选", en: "Featured" },
   themeSunsetDesc: {
-    zh: "暖蜜桃与暮紫弥散光感底色、悬浮磨砂卡片与高对比炭黑主控，适合产品、测试与对外展示。",
-    en: "Warm peach-lavender ambient glow, frosted cards, and crisp charcoal controls for PMs, QA, and client sharing.",
+    zh: "暖桃暮紫弥散光感，磨砂卡片",
+    en: "Warm ambient glow with frosted cards",
   },
   themeNekoName: { zh: "猫猫", en: "Neko" },
   themeNekoBadge: { zh: "手账", en: "Journal" },
   themeNekoDesc: {
-    zh: "手账方格暖纸 + 和纸胶带 + 真实猫猫贴纸；日志表格保持高对比纯白清晰可读。",
-    en: "Warm grid-paper stationery with washi tape and real cat stickers; crisp white data sheets for logs.",
+    zh: "暖纸方格手账，真实猫猫贴纸",
+    en: "Warm grid stationery with real cat stickers",
   },
   settingSyncReportTheme: {
     zh: "离线报告同步当前皮肤",

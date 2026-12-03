@@ -658,155 +658,155 @@ export function OptionsApp() {
         </div>
       </header>
 
-      {/* 2. 主体滚动区与居中对称工作台 (Chrome 核心黄金区域) */}
-      <div className="options-body-scroll">
-        <div className="options-center-container">
-          {/* 左侧胶囊导航菜单 */}
-          <aside className="options-sidebar">
-            <nav className="sidebar-nav">
-              <button
-                className={`nav-item ${activeTab === "workflow" ? "active" : ""}`}
-                onClick={() => setActiveTab("workflow")}
+      {/* 2. 主体双栏工作台（左侧导航独立固定，右侧主内容独立滚动） */}
+      <div className="options-center-container">
+        {/* 左侧胶囊导航菜单 */}
+        <aside className="options-sidebar">
+          <nav className="sidebar-nav">
+            <button
+              className={`nav-item ${activeTab === "workflow" ? "active" : ""}`}
+              onClick={() => setActiveTab("workflow")}
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
               >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <circle cx="12" cy="12" r="10" />
-                  <polyline points="12 6 12 12 16 14" />
-                </svg>
-                <span>{t("navWorkflow")}</span>
-              </button>
+                <circle cx="12" cy="12" r="10" />
+                <polyline points="12 6 12 12 16 14" />
+              </svg>
+              <span>{t("navWorkflow")}</span>
+            </button>
 
-              <button
-                className={`nav-item ${activeTab === "ai" ? "active" : ""}`}
-                onClick={() => setActiveTab("ai")}
+            <button
+              className={`nav-item ${activeTab === "ai" ? "active" : ""}`}
+              onClick={() => setActiveTab("ai")}
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
               >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <rect x="3" y="11" width="18" height="10" rx="2" />
-                  <circle cx="12" cy="5" r="2" />
-                  <path d="M12 7v4" />
-                  <line x1="8" y1="16" x2="8" y2="16" />
-                  <line x1="16" y1="16" x2="16" y2="16" />
-                </svg>
-                <span>{t("navAi")}</span>
-              </button>
+                <rect x="3" y="11" width="18" height="10" rx="2" />
+                <circle cx="12" cy="5" r="2" />
+                <path d="M12 7v4" />
+                <line x1="8" y1="16" x2="8" y2="16" />
+                <line x1="16" y1="16" x2="16" y2="16" />
+              </svg>
+              <span>{t("navAi")}</span>
+            </button>
 
-              <button
-                className={`nav-item ${activeTab === "recording" ? "active" : ""}`}
-                onClick={() => setActiveTab("recording")}
+            <button
+              className={`nav-item ${activeTab === "recording" ? "active" : ""}`}
+              onClick={() => setActiveTab("recording")}
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
               >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <circle cx="12" cy="12" r="6" />
-                  <path d="M22 12h-4" />
-                  <path d="M6 12H2" />
-                </svg>
-                <span>{t("navRecording")}</span>
-              </button>
+                <circle cx="12" cy="12" r="6" />
+                <path d="M22 12h-4" />
+                <path d="M6 12H2" />
+              </svg>
+              <span>{t("navRecording")}</span>
+            </button>
 
-              <button
-                className={`nav-item ${activeTab === "privacy" ? "active" : ""}`}
-                onClick={() => setActiveTab("privacy")}
+            <button
+              className={`nav-item ${activeTab === "privacy" ? "active" : ""}`}
+              onClick={() => setActiveTab("privacy")}
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
               >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                </svg>
-                <span>{t("navPrivacy")}</span>
-              </button>
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              </svg>
+              <span>{t("navPrivacy")}</span>
+            </button>
 
-              <button
-                className={`nav-item ${activeTab === "storage" ? "active" : ""}`}
-                onClick={() => setActiveTab("storage")}
+            <button
+              className={`nav-item ${activeTab === "storage" ? "active" : ""}`}
+              onClick={() => setActiveTab("storage")}
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
               >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <ellipse cx="12" cy="5" rx="9" ry="3" />
-                  <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
-                  <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
-                </svg>
-                <span>{t("navStorage")}</span>
-              </button>
+                <ellipse cx="12" cy="5" rx="9" ry="3" />
+                <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
+                <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+              </svg>
+              <span>{t("navStorage")}</span>
+            </button>
 
-              <button
-                className={`nav-item ${activeTab === "shortcuts" ? "active" : ""}`}
-                onClick={() => setActiveTab("shortcuts")}
+            <button
+              className={`nav-item ${activeTab === "shortcuts" ? "active" : ""}`}
+              onClick={() => setActiveTab("shortcuts")}
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
               >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <rect x="2" y="4" width="20" height="16" rx="2" />
-                  <line x1="6" y1="8" x2="6" y2="8" />
-                  <line x1="10" y1="8" x2="10" y2="8" />
-                  <line x1="14" y1="8" x2="14" y2="8" />
-                  <line x1="18" y1="8" x2="18" y2="8" />
-                  <line x1="8" y1="16" x2="16" y2="16" />
-                </svg>
-                <span>{t("navShortcuts")}</span>
-              </button>
+                <rect x="2" y="4" width="20" height="16" rx="2" />
+                <line x1="6" y1="8" x2="6" y2="8" />
+                <line x1="10" y1="8" x2="10" y2="8" />
+                <line x1="14" y1="8" x2="14" y2="8" />
+                <line x1="18" y1="8" x2="18" y2="8" />
+                <line x1="8" y1="16" x2="16" y2="16" />
+              </svg>
+              <span>{t("navShortcuts")}</span>
+            </button>
 
-              <button
-                className={`nav-item ${activeTab === "diagnostics" ? "active" : ""}`}
-                onClick={() => setActiveTab("diagnostics")}
+            <button
+              className={`nav-item ${activeTab === "diagnostics" ? "active" : ""}`}
+              onClick={() => setActiveTab("diagnostics")}
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
               >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
-                </svg>
-                <span>{t("navDiagnostics")}</span>
-              </button>
-            </nav>
-            <div className="sidebar-footer">
-              v
-              {typeof chrome !== "undefined" &&
-              chrome.runtime?.getManifest?.()?.version
-                ? chrome.runtime.getManifest().version
-                : "0.7.45"}
-            </div>
-          </aside>
+                <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+              </svg>
+              <span>{t("navDiagnostics")}</span>
+            </button>
+          </nav>
+          <div className="sidebar-footer">
+            v
+            {typeof chrome !== "undefined" &&
+            chrome.runtime?.getManifest?.()?.version
+              ? chrome.runtime.getManifest().version
+              : "0.7.45"}
+          </div>
+        </aside>
 
-          {/* 右侧主配置卡片区 */}
+        {/* 右侧独立滚动区与主配置卡片区 */}
+        <div className="options-body-scroll">
           <main className="options-main-container">
             <div className="section-header-row">
               <h2 className="section-title">

@@ -220,35 +220,37 @@ body {
   background: rgba(0, 0, 0, 0.04);
 }
 
-/* 2. 主体滚动区与居中对称工作台 (Chrome 核心黄金区域) */
-.options-body-scroll {
-  flex: 1;
-  width: 100vw;
-  overflow-y: auto;
-  display: flex;
-  justify-content: center;
-}
-
+/* 2. 主体双栏工作台（左侧导航独立固定，右侧主内容独立滚动，彻底消除快速滚动与回弹抖动） */
 .options-center-container {
+  flex: 1;
+  min-height: 0;
   width: 100%;
-  max-width: 1060px;
-  height: max-content;
   display: flex;
   align-items: flex-start;
-  gap: 40px;
-  padding: 32px 24px 80px 24px;
+  overflow: hidden;
+  padding-left: max(24px, calc((100% - 1060px) / 2 + 24px));
 }
 
-/* 3. 左侧 Chrome 胶囊式导航菜单 */
+/* 3. 左侧 Chrome 胶囊式导航菜单（物理独立于滚动容器，零滚动位移） */
 .options-sidebar {
   width: 230px;
   flex-shrink: 0;
-  position: sticky;
-  top: 24px;
-  height: fit-content;
+  margin: 32px 20px 24px 0;
+  max-height: calc(100% - 56px);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+/* 右侧主内容独立滚动区（滚动条贴合视口右缘） */
+.options-body-scroll {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: 32px 24px 80px 20px;
 }
 
 .sidebar-nav {
@@ -295,10 +297,10 @@ body {
   color: var(--ink-muted);
 }
 
-/* 4. 右侧主配置卡片区 (740px 舒适阅读视距) */
+/* 4. 右侧主配置卡片区 (742px 舒适阅读视距) */
 .options-main-container {
-  flex: 1;
-  max-width: 800px;
+  width: 100%;
+  max-width: 742px;
   display: flex;
   flex-direction: column;
   gap: 20px;

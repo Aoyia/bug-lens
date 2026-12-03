@@ -2595,7 +2595,7 @@
     "message": "Default"
   },
   "themeClassicDesc": {
-    "message": "Original utility-first style with crisp edges and high density."
+    "message": "Clean, crisp utility-first style"
   },
   "themeSunsetName": {
     "message": "Sunset Mist"
@@ -2604,7 +2604,7 @@
     "message": "Featured"
   },
   "themeSunsetDesc": {
-    "message": "Warm peach-lavender ambient glow, frosted cards, and crisp charcoal controls for PMs, QA, and client sharing."
+    "message": "Warm ambient glow with frosted cards"
   },
   "themeNekoName": {
     "message": "Neko"
@@ -2613,7 +2613,7 @@
     "message": "Journal"
   },
   "themeNekoDesc": {
-    "message": "Warm grid-paper stationery with washi tape and real cat stickers; crisp white data sheets for logs."
+    "message": "Warm grid stationery with real cat stickers"
   },
   "settingSyncReportTheme": {
     "message": "Sync Theme to Offline Reports"

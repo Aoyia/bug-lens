@@ -103,8 +103,6 @@ html[data-theme="neko"] .options-sidebar {
   background: rgba(255, 254, 251, 0.84);
   border: 1.5px solid var(--bl-border, rgba(74, 56, 48, 0.16));
   box-shadow: var(--bl-shadow-card);
-  max-height: calc(100vh - 96px);
-  overflow-y: auto;
 }
 
 html[data-theme="neko"] .nav-item {
