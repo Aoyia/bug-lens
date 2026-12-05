@@ -1,6 +1,6 @@
 # Chrome Web Store Listing & Submission Guide — Bug Lens
 
-> **Version Alignment**: Manifest `v0.7.46`  
+> **Version Alignment**: Manifest `v0.7.47`  
 > **Target Store**: [Chrome Developer Dashboard](https://chrome.google.com/webstore/devconsole)
 
 ---
@@ -173,7 +173,7 @@ pnpm run typecheck
 pnpm run package
 ```
 
-产物位置：根目录下生成 `dist-zip/bug-lens-v0.7.46.zip`
+产物位置：根目录下生成 `dist-zip/bug-lens-v0.7.47.zip`
 
 ### 步骤 2: 提交至 Chrome Developer Dashboard
 
@@ -191,7 +191,8 @@ pnpm run package
 
 | Version   | Date       | Changes Summary                                                                                                                                                                                                                                                                                               | Store Status         |
 | :-------- | :--------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :------------------- |
-| `v0.7.46` | 2026-12-03 | Multi-theme skin system introducing Sunset Mist and Neko real-cat stationery skins across Popup, Options, Preview, and offline HTML reports with sync toggle; decoupled zero-jitter fixed Options sidebar, streamlined topbar, asymmetric tooltip hover delay, and Retina 2x / 1080p30 site showcase refresh. | Ready for Submission |
+| `v0.7.47` | 2026-12-05 | Default compact clipboard prompt with inline multiline A/B/C mode selector (diagnose-only / direct-fix / reproduce-fix-verify) paired with mode-gated bug-lens-triage Skill routing; fix Neko stationery theme preview and offline HTML report panel scrolling while preserving protruding sticker accents.   | Ready for Submission |
+| `v0.7.46` | 2026-12-03 | Multi-theme skin system introducing Sunset Mist and Neko real-cat stationery skins across Popup, Options, Preview, and offline HTML reports with sync toggle; decoupled zero-jitter fixed Options sidebar, streamlined topbar, asymmetric tooltip hover delay, and Retina 2x / 1080p30 site showcase refresh. | Submitted            |
 | `v0.7.45` | 2026-12-02 | Adaptive mobile video recording crop with offscreen WebGL2/2D worker and live orientation/resize contain adaptation, Grok Build assistant rename & localized demo videos, Astro 5 SSG site rebuild, and recording/CDP/E2E reliability hardening.                                                              | Submitted            |
 | `v0.7.44` | 2026-11-26 | Native Rust triage CLI with streaming zip-bomb protection and cross-platform SHA-256 installers, interactive ticket curation with URL protocol allowlisting, progressive quick-export onboarding, and refined interaction grouping.                                                                           | Submitted            |
 | `v0.7.43` | 2026-11-21 | Redesigned mobile emulation UX with edge-docked pill & compact side menu, zero-overlap IssueEditor & SelectionOverlay scroll mode, exact viewport screenshot cropping, and zero-regression PC desktop isolation.                                                                                              | Submitted            |

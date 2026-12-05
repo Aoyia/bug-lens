@@ -14,6 +14,35 @@ export interface ReleaseEntry {
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: "0.7.47",
+    date: "2026-12-05",
+    cliCommand: "npx skills add Aoyia/bug-lens-skill -g -y",
+    highlights: {
+      zh: [
+        {
+          title: "A/B/C 分档精简剪贴板提示词与 Skill 模式路由：",
+          desc: "将默认剪贴板提示词切换为多行 A/B/C 透明控制头（A 仅定位、B 直接修、C 复现修复并验证，默认 A），完整覆盖会话录制包与截图批注包；同步升级 bug-lens-triage Skill，支持按档位分流执行并在 C 档以交互记录、问题现场与 reproduce.spec.ts 作为 AI 复现配方。",
+        },
+        {
+          title: "修复猫猫手账皮肤预览工作台滚动失效：",
+          desc: "为猫猫皮肤预览页与离线报告工作区补充网格行高约束与面板 min-height: 0，保留探头猫与和纸胶带贴纸外溢效果的同时，恢复交互步骤、Console 日志与框架状态面板的正常滚动及窄屏纵向堆叠布局。",
+        },
+      ],
+      en: [
+        {
+          title:
+            "A/B/C Mode-Gated Compact Clipboard Prompt & Triage Skill Routing: ",
+          desc: "Promotes the compact clipboard prompt to the default template with an inline multiline A/B/C mode selector (A diagnose-only, B direct fix, C reproduce-fix-verify; default A) across both session and screenshot packs; updates bug-lens-triage Skill to honor mode gates and treat interactions, issue scenes, and reproduce.spec.ts as AI reproduction recipes.",
+        },
+        {
+          title:
+            "Fix Neko Stationery Theme Preview & Offline Report Scrolling: ",
+          desc: "Adds CSS Grid row sizing and panel min-height: 0 constraints scoped to the Neko theme so the Interactions, Console, and Framework State panels scroll normally on desktop and stack cleanly on narrow viewports without clipping the protruding cat and washi-tape stickers.",
+        },
+      ],
+    },
+  },
+  {
     version: "0.7.46",
     date: "2026-12-03",
     cliCommand: "npx skills add Aoyia/bug-lens-skill -g -y",
