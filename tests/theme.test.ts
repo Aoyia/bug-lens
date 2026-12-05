@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, test } from "node:test";
 
 import {
@@ -228,5 +230,45 @@ describe("theme helpers", () => {
     assert.ok(
       nekoHtml.includes(`<html lang="${expectedLocale}" data-theme="neko">`)
     );
+  });
+
+  test("neko preview theme keeps overflow-visible stickers while bounding grid row and panel heights for scrolling", () => {
+    const nekoCss = readFileSync(
+      resolve(
+        import.meta.dirname,
+        "../src/entrypoints/preview/styles/theme-neko.css"
+      ),
+      "utf-8"
+    );
+
+    const workspaceMatch = nekoCss.match(
+      /html\[data-theme="neko"\]\s+\.zen-workspace\s*\{([^}]*)\}/
+    );
+    assert.ok(workspaceMatch, ".zen-workspace neko rule must exist");
+    assert.match(workspaceMatch[1], /grid-template-rows:\s*minmax\(0,\s*1fr\)/);
+    assert.match(workspaceMatch[1], /min-height:\s*0/);
+
+    const mobileMediaMatch = nekoCss.match(
+      /@media\s*\(max-width:\s*1100px\)\s*\{[\s\S]*?html\[data-theme="neko"\]\s+\.zen-workspace[\s\S]*?\{([^}]*)\}/
+    );
+    assert.ok(mobileMediaMatch, "narrow-viewport neko media query must exist");
+    assert.match(mobileMediaMatch[1], /grid-template-rows:\s*auto/);
+
+    for (const selector of [
+      ".zen-left-panel",
+      ".zen-right-panel",
+      ".zen-tab-box",
+    ]) {
+      const escaped = selector.replace(".", "\\.");
+      const blockMatch = nekoCss.match(
+        new RegExp(`html\\[data-theme="neko"\\]\\s+${escaped}\\s*\\{([^}]*)\\}`)
+      );
+      assert.ok(blockMatch, `${selector} neko rule must exist`);
+      assert.match(
+        blockMatch[1],
+        /min-height:\s*0/,
+        `${selector} must declare min-height: 0 so inner lists can scroll`
+      );
+    }
   });
 });
