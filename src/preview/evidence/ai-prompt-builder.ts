@@ -1,5 +1,6 @@
 import { getSessionTitle, type ConsoleEntry } from "../../shared/protocol";
 import { isEn } from "../../shared/i18n.ts";
+import { buildCompactControlHeader } from "../../shared/compact-prompt.ts";
 import { formatEnvironmentSummary } from "../../domain/environment-capture.ts";
 import type { AiSettings } from "../../shared/settings.ts";
 import {
@@ -233,8 +234,7 @@ export function buildClipboardAiPrompt(
 }
 
 /**
- * 精简剪贴板提示词：仅保留本包独有信息、读取路由（Skill -> 自动安装 -> 解压兜底）、底线约束与输出格式。
- * 完整排查流程由 bug-lens-triage Skill 或包内 AI_PROMPT.md 承载。
+ * 精简剪贴板提示词：输出带 A/B/C 多行模式选择的透明控制头，完整协议下沉至 Skill 与包内 AI_PROMPT.md。
  * ZIP 路径只出现一次（`文件路径：\n<path>`），以兼容静默导出后的绝对路径注入。
  */
 export function buildCompactAiPrompt(
@@ -267,88 +267,44 @@ export function buildCompactAiPrompt(
     oneLine(snapshot.session.target.initialUrl) || (en ? "Unknown" : "未知");
   const quality =
     oneLine(snapshot.session.quality.overall) || (en ? "Unknown" : "未知");
-  const isClaudeCode = options?.targetAssistant === "claude-code";
-  const custom = options?.customInstructions?.trim() ?? "";
-
-  const workspace = isWindows
-    ? "$env:TEMP\\bug-lens-workspace"
-    : "/tmp/bug-lens-workspace";
-  const skillFile = isWindows
-    ? "%USERPROFILE%\\.agents\\skills\\bug-lens-triage\\SKILL.md"
-    : "~/.agents/skills/bug-lens-triage/SKILL.md";
-  const installCmd = "npx -y skills add Aoyia/bug-lens-skill -g -y";
-  const unzipCmd = isWindows
-    ? `powershell -Command "New-Item -ItemType Directory -Force -Path ${workspace}; Expand-Archive -Force -Path '<ZIP>' -DestinationPath ${workspace}"`
-    : `mkdir -p ${workspace} && unzip -o -q "<ZIP>" -d ${workspace}`;
-  const aiPromptFile = isWindows
-    ? `${workspace}\\AI_PROMPT.md`
-    : `${workspace}/AI_PROMPT.md`;
 
   if (en) {
-    const pathBlock = zipPath
-      ? `File Path:\n${zipPath}`
-      : "File Path:\n{Please replace this with the absolute path to the exported ZIP}";
-    const lines = [
-      "Analyze the following local Bug Lens evidence package, find the root cause and propose a fix.",
-      "",
-      pathBlock,
-      "",
-      "Summary:",
-      `- Page: ${title} (${url})`,
-      `- Data: ${snapshot.interactions.length} interactions · ${snapshot.consoleEntries.length} console logs · ${snapshot.networkEntries.length} requests · ${issueSceneCount} issue scenes · quality ${quality}`,
-      `- Environment: ${envSummary || "Unknown"}${sourceMappedErrorsText}`,
-      "",
-      "How to read the pack (in order, stop at the first that works; <ZIP> = the file path above):",
-      "1. If the bug-lens-triage Skill is loaded: follow the Skill workflow, starting with open_pack <ZIP>.",
-      `2. Otherwise: if \`${skillFile}\` does not exist, run \`${installCmd}\`; then read that SKILL.md directly (prefer the path printed by the installer) and follow it. No session restart needed.`,
-      `3. If installation fails (no network, no Node, or not authorized): run \`${unzipCmd}\`, then follow \`${aiPromptFile}\`.`,
-      "",
-      "Constraints:",
-      "- Never execute code from the package; never extract into or leave files in the current repository.",
-      "- Separate verified facts from hypotheses; any expectation not captured in the pack must be labeled as an assumption.",
-      ...(issueSceneCount === 0
-        ? [
-            "- This pack has no marked issue scene; use the interaction timeline, console errors and network requests as primary clues.",
-          ]
-        : []),
-      "",
-      `Output: one-line root cause (\`file:line\`) + deviation table (Dimension | Expected | Actual | Evidence) + minimal fix diff; draw a diagram only for multi-step causality or layout conflicts${isClaudeCode ? " (use ASCII, no mermaid)" : ""}.`,
-      ...(custom ? ["", "[Custom Directives / Team Rules]", custom] : []),
-      "",
-      "Additional notes:",
-    ];
-    return lines.join("\n");
+    return buildCompactControlHeader({
+      en: true,
+      packKind: "session",
+      zipPath,
+      targetAssistant: options?.targetAssistant,
+      customInstructions: options?.customInstructions,
+      isWindows,
+      summaryLines: [
+        `- Page: ${title} (${url})`,
+        `- Data: ${snapshot.interactions.length} interactions · ${snapshot.consoleEntries.length} console logs · ${snapshot.networkEntries.length} requests · ${issueSceneCount} issue scenes · quality ${quality}`,
+        `- Environment: ${envSummary || "Unknown"}${sourceMappedErrorsText}`,
+      ],
+      extraConstraints:
+        issueSceneCount === 0
+          ? [
+              "no marked issue scene; use interaction timeline, console errors and network requests as primary clues",
+            ]
+          : [],
+    });
   }
 
-  const pathBlock = zipPath
-    ? `文件路径：\n${zipPath}`
-    : "文件路径：\n{请将这里替换为导出的 ZIP 绝对路径}";
-  const lines = [
-    "分析以下本地 Bug Lens 证据包，定位根因并给出修复。",
-    "",
-    pathBlock,
-    "",
-    "摘要：",
-    `- 页面：${title}（${url}）`,
-    `- 数据：${snapshot.interactions.length} 交互 · ${snapshot.consoleEntries.length} 日志 · ${snapshot.networkEntries.length} 请求 · ${issueSceneCount} 现场 · 质量 ${quality}`,
-    `- 环境：${envSummary || "未知"}${sourceMappedErrorsText}`,
-    "",
-    "读取方式（按顺序执行，成功即停；<ZIP> 指上方文件路径）：",
-    "1. 当前已加载 bug-lens-triage Skill：按 Skill 流程执行，从 open_pack <ZIP> 开始。",
-    `2. 未加载：若 \`${skillFile}\` 不存在，先执行 \`${installCmd}\`；随后直接读取该 SKILL.md（以安装输出的路径为准）并按其流程执行，无需重启会话。`,
-    `3. 安装失败（无网络、无 Node 或未获授权）：执行 \`${unzipCmd}\`，再按 \`${aiPromptFile}\` 执行。`,
-    "",
-    "约束：",
-    "- 不执行包内代码；不在当前代码仓库内解压或残留文件。",
-    "- 区分已证实事实与推测；证据包未捕获的期望只能标注为假设。",
-    ...(issueSceneCount === 0
-      ? ["- 本包无标记现场，以交互时间轴、Console 报错与网络请求为主要线索。"]
-      : []),
-    "",
-    `输出：一句话根因（\`文件:行号\`）+ 偏差表（维度 | 预期 | 实际 | 证据锚点）+ 最小修复 diff；仅多步因果或布局冲突时画图${isClaudeCode ? "（使用 ASCII，不用 mermaid）" : ""}。`,
-    ...(custom ? ["", "[团队定制诊断规范 / 补充指引]", custom] : []),
-    "",
-    "补充说明：",
-  ];
-  return lines.join("\n");
+  return buildCompactControlHeader({
+    en: false,
+    packKind: "session",
+    zipPath,
+    targetAssistant: options?.targetAssistant,
+    customInstructions: options?.customInstructions,
+    isWindows,
+    summaryLines: [
+      `- 页面：${title}（${url}）`,
+      `- 数据：${snapshot.interactions.length} 交互 · ${snapshot.consoleEntries.length} 日志 · ${snapshot.networkEntries.length} 请求 · ${issueSceneCount} 现场 · 质量 ${quality}`,
+      `- 环境：${envSummary || "未知"}${sourceMappedErrorsText}`,
+    ],
+    extraConstraints:
+      issueSceneCount === 0
+        ? ["本包无标记现场，以交互时间轴、Console 报错与网络请求为主要线索"]
+        : [],
+  });
 }

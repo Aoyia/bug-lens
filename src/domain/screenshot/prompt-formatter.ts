@@ -1,4 +1,5 @@
 import { isEn } from "../../shared/i18n.ts";
+import { buildCompactControlHeader } from "../../shared/compact-prompt.ts";
 import type { AiSettings } from "../../shared/protocol";
 import type {
   AIScreenshotPayload,
@@ -562,8 +563,7 @@ export function buildClipboardScreenshotPrompt(
 }
 
 /**
- * 截图批注包精简剪贴板提示词：保留路径、关键诊断摘要、Skill 自动安装路由与底线约束。
- * 完整排查流程由 bug-lens-triage Skill 或包内 ai-prompt.md 承载。
+ * 截图批注包精简剪贴板提示词：输出带 A/B/C 多行模式选择的透明控制头，完整流程下沉至 Skill 与包内 ai-prompt.md。
  */
 export function buildCompactScreenshotPrompt(
   payload: AIScreenshotPayload,
@@ -595,26 +595,6 @@ export function buildCompactScreenshotPrompt(
     hasTextAnnotation,
   } = extractScreenshotDiagnostics(payload);
 
-  const isClaudeCode = options?.targetAssistant === "claude-code";
-  const custom = options?.customInstructions?.trim() ?? "";
-
-  const workspace = isWindows
-    ? "$env:TEMP\\bug-lens-workspace"
-    : "/tmp/bug-lens-workspace";
-  const skillFile = isWindows
-    ? "%USERPROFILE%\\.agents\\skills\\bug-lens-triage\\SKILL.md"
-    : "~/.agents/skills/bug-lens-triage/SKILL.md";
-  const installCmd = "npx -y skills add Aoyia/bug-lens-skill -g -y";
-  const unzipCmd = isWindows
-    ? `powershell -Command "New-Item -ItemType Directory -Force -Path ${workspace}; Expand-Archive -Force -Path '<ZIP>' -DestinationPath ${workspace}"`
-    : `mkdir -p ${workspace} && unzip -o -q "<ZIP>" -d ${workspace}`;
-  const aiPromptFile = isWindows
-    ? `${workspace}\\ai-prompt.md`
-    : `${workspace}/ai-prompt.md`;
-  const screenshotFile = isWindows
-    ? `${workspace}\\screenshot.jpg`
-    : `${workspace}/screenshot.jpg`;
-
   const sourceSummary =
     sourceLocations.length > 0
       ? sourceLocations
@@ -629,9 +609,6 @@ export function buildCompactScreenshotPrompt(
   if (en) {
     const title = payload.environment.title || "Unknown Page";
     const url = payload.environment.url || "Unknown URL";
-    const pathBlock = zipPath
-      ? `File Path:\n${zipPath}`
-      : ZIP_PATH_PLACEHOLDER_EN;
     const layoutHints: string[] = [];
     if (squeezedNodes.length > 0)
       layoutHints.push(`Flex squeeze ×${squeezedNodes.length}`);
@@ -640,46 +617,34 @@ export function buildCompactScreenshotPrompt(
     if (gridOverflowNodes.length > 0)
       layoutHints.push(`Grid overflow ×${gridOverflowNodes.length}`);
 
-    const lines = [
-      "Analyze the following local Bug Lens screenshot evidence package (always inspect screenshot.jpg and its visual annotations).",
-      "",
-      pathBlock,
-      "",
-      "Summary:",
-      `- Page: ${title} (${url})`,
-      `- Data: crop ${w}×${h} (dpr ${dpr}) · ${errCount} console errors · ${reqCount} failed requests · cascade ${hasCascade ? "on" : "off"}`,
-      ...(sourceSummary ? [`- Source: ${sourceSummary}`] : []),
-      ...(layoutHints.length > 0
-        ? [`- Auto-Diagnosis: ${layoutHints.join(" · ")}`]
-        : []),
-      "",
-      "How to read the pack (in order, stop at the first that works; <ZIP> = the file path above):",
-      "1. If the bug-lens-triage Skill is loaded: follow the Skill workflow (Branch A), starting with open_pack <ZIP> (auto-exports screenshot.jpg for viewing).",
-      `2. Otherwise: if \`${skillFile}\` does not exist, run \`${installCmd}\`; then read that SKILL.md directly (prefer the path printed by the installer) and follow it. No session restart needed.`,
-      `3. If installation fails (no network, no Node, or not authorized): run \`${unzipCmd}\`, view \`${screenshotFile}\`, then follow \`${aiPromptFile}\`.`,
-      "",
-      "Constraints:",
-      "- Never execute code from the package; never extract into or leave files in the current repository.",
-      "- Keep changes strictly localized with zero regression.",
-      ...(!hasTextAnnotation
-        ? [
-            "- No explicit text annotation captured; any inferred requirement must be labeled as an assumption.",
-          ]
-        : []),
-      "",
-      `Output: one-line conclusion (track + root cause + \`file:line\`) + deviation table (Dimension | Expected | Actual | Evidence) + minimal fix diff; draw a diagram only for box-model conflicts or multi-level cascade overrides${isClaudeCode ? " (use ASCII, no mermaid)" : ""}.`,
-      ...(custom ? ["", "[Custom Directives / Team Rules]", custom] : []),
-      "",
-      "Additional notes:",
-    ];
-    return lines.join("\n");
+    return buildCompactControlHeader({
+      en: true,
+      packKind: "screenshot",
+      zipPath,
+      targetAssistant: options?.targetAssistant,
+      customInstructions: options?.customInstructions,
+      isWindows,
+      summaryLines: [
+        `- Page: ${title} (${url})`,
+        `- Data: crop ${w}×${h} (dpr ${dpr}) · ${errCount} console errors · ${reqCount} failed requests · cascade ${hasCascade ? "on" : "off"}`,
+        ...(sourceSummary ? [`- Source: ${sourceSummary}`] : []),
+        ...(layoutHints.length > 0
+          ? [`- Auto-Diagnosis: ${layoutHints.join(" · ")}`]
+          : []),
+      ],
+      extraConstraints: [
+        "keep changes localized with zero regression",
+        ...(!hasTextAnnotation
+          ? [
+              "no explicit text annotation captured; any inferred requirement must be labeled as an assumption",
+            ]
+          : []),
+      ],
+    });
   }
 
   const title = payload.environment.title || "未知页面";
   const url = payload.environment.url || "未知 URL";
-  const pathBlock = zipPath
-    ? `文件路径：\n${zipPath}`
-    : ZIP_PATH_PLACEHOLDER_ZH;
   const layoutHints: string[] = [];
   if (squeezedNodes.length > 0)
     layoutHints.push(`Flex 挤压 ×${squeezedNodes.length}`);
@@ -688,37 +653,26 @@ export function buildCompactScreenshotPrompt(
   if (gridOverflowNodes.length > 0)
     layoutHints.push(`Grid 溢出 ×${gridOverflowNodes.length}`);
 
-  const lines = [
-    "分析以下本地 Bug Lens 截图证据包（必须结合查看 screenshot.jpg 画面与视觉批注）。",
-    "",
-    pathBlock,
-    "",
-    "摘要：",
-    `- 页面：${title}（${url}）`,
-    `- 数据：选区 ${w}×${h} (dpr ${dpr}) · ${errCount} 报错 · ${reqCount} 失败请求 · 级联快照${hasCascade ? "已开启" : "未开启"}`,
-    ...(sourceSummary ? [`- 源码定位：${sourceSummary}`] : []),
-    ...(layoutHints.length > 0
-      ? [`- 自动诊断：${layoutHints.join(" · ")}`]
-      : []),
-    "",
-    "读取方式（按顺序执行，成功即停；<ZIP> 指上方文件路径）：",
-    "1. 当前已加载 bug-lens-triage Skill：按 Skill 流程（Branch A）执行，从 open_pack <ZIP> 开始（会自动导出 screenshot.jpg 供查看）。",
-    `2. 未加载：若 \`${skillFile}\` 不存在，先执行 \`${installCmd}\`；随后直接读取该 SKILL.md（以安装输出的路径为准）并按其流程执行，无需重启会话。`,
-    `3. 安装失败（无网络、无 Node 或未获授权）：执行 \`${unzipCmd}\`，查看 \`${screenshotFile}\` 后按 \`${aiPromptFile}\` 执行。`,
-    "",
-    "约束：",
-    "- 不执行包内代码；不在当前代码仓库内解压或残留文件。",
-    "- 修改严格局部化，保证既有业务逻辑零回归。",
-    ...(!hasTextAnnotation
-      ? ["- 未捕获显式文本批注，推断出的诉求只能标注为假设。"]
-      : []),
-    "",
-    `输出：一句话结论（意图分轨 + 根因 + \`文件:行号\`）+ 偏差表（维度 | 预期/诉求 | 实际 | 证据锚点）+ 最小修复 diff；仅盒模型冲突或多级样式覆盖时画图${isClaudeCode ? "（使用 ASCII，不用 mermaid）" : ""}。`,
-    ...(custom ? ["", "[团队定制诊断规范 / 补充指引]", custom] : []),
-    "",
-    "补充说明：",
-  ];
-  return lines.join("\n");
+  return buildCompactControlHeader({
+    en: false,
+    packKind: "screenshot",
+    zipPath,
+    targetAssistant: options?.targetAssistant,
+    customInstructions: options?.customInstructions,
+    isWindows,
+    summaryLines: [
+      `- 页面：${title}（${url}）`,
+      `- 数据：选区 ${w}×${h} (dpr ${dpr}) · ${errCount} 报错 · ${reqCount} 失败请求 · 级联快照${hasCascade ? "已开启" : "未开启"}`,
+      ...(sourceSummary ? [`- 源码定位：${sourceSummary}`] : []),
+      ...(layoutHints.length > 0
+        ? [`- 自动诊断：${layoutHints.join(" · ")}`]
+        : []),
+    ],
+    extraConstraints: [
+      "修改严格局部化，保证零回归",
+      ...(!hasTextAnnotation ? ["未捕获显式文本批注，推断诉求须标为假设"] : []),
+    ],
+  });
 }
 
 /**

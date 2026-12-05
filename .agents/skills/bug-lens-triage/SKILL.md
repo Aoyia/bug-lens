@@ -13,6 +13,19 @@ description: >-
 
 设 `<CLI>` 为本 `SKILL.md` 同级目录下的 `bin/bug-lens-cli` 绝对路径（POSIX 为 `"<skillDir>/bin/bug-lens-cli"`，Windows 为 `"<skillDir>\bin\bug-lens-cli.exe"`）。**首次使用自动就绪**：调用前先检查 `<CLI>` 是否已存在；若缺失则自动执行一次性安装脚本（POSIX 执行 `bash "<skillDir>/scripts/install.sh"`，Windows 执行 `powershell -ExecutionPolicy Bypass -File "<skillDir>\scripts\install.ps1"`）从 GitHub Releases 按当前平台下载预编译二进制并校验 SHA-256（若处于本源码仓库本地开发环境下亦可运行 `pnpm run build` 编译），确认 `<CLI>` 就绪后再继续执行下方 `open_pack` 流程。
 
+## Execution Modes (A / B / C)
+
+剪贴板精简控制头支持在 `选择/补充`（`Choice/Notes`）中指定执行模式；**未显式指定或保持 `A` 时一律按 Mode A 执行**：
+
+- **Mode A（仅定位，默认）**：完成解包、时序/样式/状态取证与源码根因定位，按文末契约输出偏差对照表与修复建议；**禁止修改业务源码，禁止启动浏览器或运行测试**。
+- **Mode B（直接修）**：跳过浏览器复现，定位根因后直接最小化修改业务源码，并运行当前工程的类型检查或相关单元测试验证。
+- **Mode C（复现、修复并验证）**：
+  1. **整理复现配方**：在动代码前，会话包结合 `get_interactions`、`get_scene` 与 `<Workspace>/reproduce.spec.ts` 提取前置条件（URL、视口、操作序列、关键输入与故障判据）；截图包结合 `screenshot.jpg` 与 `get_scene` 提取目标页面与缺陷特征；
+  2. **AI 自主复现**：把 `reproduce.spec.ts` 与交互记录当作**参考配方**而非必须直接跑通的成品脚本；结合当前业务环境与鉴权条件，自主选择**操作已有浏览器工具（如 Chrome DevTools / ego-browser）按步骤复现**，或**在业务仓库现有测试环境编写针对性复现用例**；
+  3. **修复并验证**：修改业务源码后，按同一复现路径或工程测试重新验证，确认偏差消除后再汇报完成。
+
+---
+
 ## Core Rules
 
 1. **Extract-First Workspace**：首步直接对原始 `.zip` 执行 `<CLI> open_pack "<zipPath>"`。该命令会将证据包全量幂等解压至 `<tmp>/bug-lens-workspace/<packName>-<hash>/`（含全部 `screenshots/step-*.*`、`network/body-*.txt` 与 `media/recording.webm`），自动剥离 `window.__BUG_LENS_*__ = ` 包装生成标准格式的 `data/session-data.json` 与 `data/network-details.json`，并输出 `Workspace` 与 `INDEX.md` 绝对路径。禁止手动执行 `unzip` 到其他目录或工作区根目录。
@@ -72,12 +85,14 @@ description: >-
 
 **Completion Criterion**：已定位胜出 CSS 规则 ID（`R*`）、所属样式表（`S*`）、选择器文本及被覆盖/继承的样式属性。
 
-### Step A3: Business Code Mapping & Fix
+### Step A3: Business Code Mapping & Fix (Mode B / Mode C)
 
-1. 在当前业务工作区中检索组件文件（`componentFile`）或 Step A2 中的类名/选择器，区分样式来源属于业务组件局部样式（`scoped` / CSS Modules）还是公共基础组件库。
-2. 实施最小化修复，确保满足批注诉求且不破坏同组件其他布局状态。
+1. **Mode A 到此结束**：若当前为 Mode A，仅给出 `componentFile` / 目标样式文件定位与建议 diff，不修改文件。
+2. 在当前业务工作区中检索组件文件（`componentFile`）或 Step A2 中的类名/选择器，区分样式来源属于业务组件局部样式（`scoped` / CSS Modules）还是公共基础组件库。
+3. 实施最小化修复，确保满足批注诉求且不破坏同组件其他布局状态。
+4. Mode B 运行项目构建或类型/样式检查；Mode C 额外通过浏览器或工程内视觉/布局测试复核效果。
 
-**Completion Criterion**：业务代码已修改并通过项目构建或类型/样式检查。
+**Completion Criterion**：Mode A 已给出精确位置与方案；Mode B/C 已修改业务代码并完成对应层级验证。
 
 ---
 
@@ -128,12 +143,19 @@ description: >-
 
 **Completion Criterion**：已获得支撑根因结论的确定性证据链（具体失败请求报文、异常状态字段或报错调用栈）。
 
-### Step B3: Business Code Fix & Verification
+### Step B3: Reproduction Recipe, Fix & Verification (Mode-Gated)
 
-1. 根据 `sourceMappedLocation`、`initiator` 调用栈、组件名或接口路径在业务仓库中定位源码并实施修复。
-2. 若包内包含 `reproduce.spec.ts` 且当前环境可访问目标页面，可直接在 `<Workspace>` 下运行 `npx playwright test --headed reproduce.spec.ts` 验证回归结果。
+1. **Mode A（仅定位）到此收口**：基于 `sourceMappedLocation`、`initiator` 调用栈、组件名或接口路径在业务仓库中确认根因文件与行号后，直接按输出契约汇报结论与修复建议，**不改动源码、不启动浏览器**。
+2. **Mode C（复现、修复并验证）先取交互配方**：
+   ```bash
+   "<skillDir>/bin/bug-lens-cli" get_interactions --limit 60
+   ```
+   结合 `get_scene` 与 `<Workspace>/reproduce.spec.ts`（仅作操作步骤与定位器参考，不强制直接执行该文件）梳理复现配方，优先使用当前可用的浏览器工具或业务工程内测试环境先复现故障，再动手修码。
+3. **Mode B / Mode C 实施修复与对应验证**：
+   - 在业务仓库中定位源码并实施最小化修复；
+   - Mode B 运行类型检查或相关单测；Mode C 按步骤 2 的同一复现路径（浏览器操作或工程测试）验证故障消除。
 
-**Completion Criterion**：根因已在业务代码中修复，且通过类型检查、单测或复现脚本验证。
+**Completion Criterion**：Mode A 已输出确定根因与定位；Mode B 已修复并通过静态/单测检查；Mode C 已复现、修复并验证回归通过。
 
 ---
 

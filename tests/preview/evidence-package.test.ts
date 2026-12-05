@@ -630,7 +630,7 @@ test("buildClipboardAiPrompt keeps standard output identical unless compact is s
   );
 });
 
-test("buildCompactAiPrompt routes Skill -> auto install -> unzip fallback and stays short", async () => {
+test("buildCompactAiPrompt embeds multiline A/B/C mode control, Skill fallback and stays short", async () => {
   const zip = "/Users/tester/Downloads/report.zip";
   const prompt = buildCompactAiPrompt(snapshot, zip, {
     customInstructions: "优先排查鉴权",
@@ -648,15 +648,19 @@ test("buildCompactAiPrompt routes Skill -> auto install -> unzip fallback and st
     true
   );
 
-  assert.match(prompt, /当前已加载 bug-lens-triage Skill/);
+  assert.match(prompt, /模式：\n- \[A\] 仅定位/);
+  assert.match(prompt, /\n- \[B\] 直接修/);
+  assert.match(prompt, /\n- \[C\] 复现、修复并验证/);
+  assert.match(prompt, /选择\/补充：A$/);
+  assert.match(prompt, /bug-lens-triage Skill/);
   assert.match(prompt, /npx -y skills add Aoyia\/bug-lens-skill -g -y/);
   assert.match(prompt, /~\/\.agents\/skills\/bug-lens-triage\/SKILL\.md/);
   assert.match(
     prompt,
     /mkdir -p \/tmp\/bug-lens-workspace && unzip -o -q "<ZIP>" -d \/tmp\/bug-lens-workspace/
   );
-  assert.match(prompt, /\/tmp\/bug-lens-workspace\/AI_PROMPT\.md/);
-  assert.match(prompt, /\[团队定制诊断规范 \/ 补充指引\]\n优先排查鉴权/);
+  assert.match(prompt, /AI_PROMPT\.md/);
+  assert.match(prompt, /定制要求：优先排查鉴权/);
   assert.doesNotMatch(prompt, /issueScenes\[\]/);
   assert.ok(prompt.length < 1000, `compact prompt too long: ${prompt.length}`);
 
@@ -667,7 +671,7 @@ test("buildCompactAiPrompt routes Skill -> auto install -> unzip fallback and st
   // Claude Code 降级 ASCII 图
   assert.match(
     buildCompactAiPrompt(snapshot, zip, { targetAssistant: "claude-code" }),
-    /使用 ASCII，不用 mermaid/
+    /仅使用 ASCII 图，不用 mermaid/
   );
 
   // Windows 路径
@@ -707,7 +711,8 @@ test("buildCompactAiPrompt routes Skill -> auto install -> unzip fallback and st
   await setUserLanguagePreference("en-US");
   const enPrompt = buildCompactAiPrompt(snapshot, zip);
   assert.match(enPrompt, /File Path:\n\/Users\/tester\/Downloads\/report\.zip/);
-  assert.match(enPrompt, /If the bug-lens-triage Skill is loaded/);
+  assert.match(enPrompt, /Mode:\n- \[A\] Diagnose only/);
+  assert.match(enPrompt, /Choice\/Notes: A$/);
   await setUserLanguagePreference("auto");
 
   // promptLanguage 显式覆盖界面语言

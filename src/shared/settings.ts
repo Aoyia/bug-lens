@@ -72,7 +72,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = Object.freeze({
     targetAssistant: "generic",
     promptLanguage: "auto",
     customInstructions: "",
-    promptTemplate: "standard",
+    promptTemplate: "compact",
   }),
   privacy: Object.freeze({
     customSensitiveKeys: [],

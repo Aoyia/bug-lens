@@ -815,11 +815,15 @@ describe("Screenshot Payload Formatter", () => {
       compact,
       /文件路径：\n\/Users\/tester\/Downloads\/bug-lens-screenshot-1\.zip/
     );
-    assert.match(compact, /当前已加载 bug-lens-triage Skill/);
+    assert.match(compact, /模式：\n- \[A\] 仅定位/);
+    assert.match(compact, /\n- \[B\] 直接修/);
+    assert.match(compact, /\n- \[C\] 复现、修复并验证/);
+    assert.match(compact, /选择\/补充：A$/);
+    assert.match(compact, /bug-lens-triage Skill/);
     assert.match(compact, /npx -y skills add Aoyia\/bug-lens-skill -g -y/);
-    assert.match(compact, /\/tmp\/bug-lens-workspace\/ai-prompt\.md/);
-    assert.match(compact, /使用 ASCII，不用 mermaid/);
-    assert.match(compact, /\[团队定制诊断规范 \/ 补充指引\]\n检查 Flex 布局/);
+    assert.match(compact, /ai-prompt\.md/);
+    assert.match(compact, /仅使用 ASCII 图，不用 mermaid/);
+    assert.match(compact, /定制要求：检查 Flex 布局/);
     assert.ok(
       compact.length < 1000,
       `compact screenshot prompt too long: ${compact.length}`
@@ -832,6 +836,8 @@ describe("Screenshot Payload Formatter", () => {
       enCompact,
       /File Path:\n\/Users\/tester\/Downloads\/bug-lens-screenshot-1\.zip/
     );
-    assert.match(enCompact, /If the bug-lens-triage Skill is loaded/);
+    assert.match(enCompact, /Mode:\n- \[A\] Diagnose only/);
+    assert.match(enCompact, /Choice\/Notes: A$/);
+    assert.match(enCompact, /bug-lens-triage Skill/);
   });
 });
