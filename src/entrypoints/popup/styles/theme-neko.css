@@ -6,6 +6,7 @@
 /* 1. 画布与根容器 */
 html[data-theme="neko"],
 html[data-theme="neko"] body {
+  color-scheme: light;
   background: var(--bl-popup-bg);
   background-size: var(--bl-bg-size);
   color: var(--bl-text-main);
@@ -30,6 +31,13 @@ html[data-theme="neko"] .shell:has(#record-view[style*="block"]) .error {
 html[data-theme="neko"] .brand {
   position: relative;
   z-index: 4;
+  gap: 8px;
+}
+
+html[data-theme="neko"] .brand-left {
+  position: relative;
+  z-index: 5;
+  min-width: 0;
 }
 
 html[data-theme="neko"] .brand h1 {
@@ -43,9 +51,37 @@ html[data-theme="neko"] .brand img {
 }
 
 html[data-theme="neko"] .header-actions {
+  position: relative;
+  z-index: 5;
   display: flex;
   align-items: center;
   gap: 5px;
+  flex-shrink: 0;
+}
+
+html[data-theme="neko"]
+  .header-actions
+  .icon-action-btn:last-child[data-tooltip-pos="down"]::after {
+  left: auto;
+  right: 0;
+  transform: translateY(-2px);
+}
+
+html[data-theme="neko"]
+  .header-actions
+  .icon-action-btn:last-child[data-tooltip-pos="down"]:hover::after,
+html[data-theme="neko"]
+  .header-actions
+  .icon-action-btn:last-child[data-tooltip-pos="down"]:focus-visible::after {
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="neko"]
+    .header-actions
+    .icon-action-btn:last-child[data-tooltip-pos="down"]::after {
+    transform: translateY(0);
+  }
 }
 
 html[data-theme="neko"] .history-actions {
@@ -153,6 +189,19 @@ html[data-theme="neko"] .recording-conflict-banner {
   border-radius: var(--bl-radius-sm, 8px);
   color: var(--bl-text-main);
   margin-bottom: 4px;
+  align-items: flex-start;
+  padding: 6px 8px;
+}
+
+html[data-theme="neko"] .recording-conflict-banner .banner-icon {
+  margin-top: 1px;
+}
+
+html[data-theme="neko"] .recording-conflict-banner .banner-content {
+  flex-wrap: wrap;
+  white-space: normal;
+  line-height: 1.35;
+  min-width: 0;
 }
 
 html[data-theme="neko"] .recording-conflict-banner .banner-icon,
@@ -351,12 +400,13 @@ html[data-theme="neko"] button.action-btn.start::before,
 html[data-theme="neko"] button.action-btn.start::after {
   content: "";
   position: absolute;
-  top: -3.5px;
-  width: 9px;
-  height: 6px;
+  top: -4.5px;
+  width: 10px;
+  height: 7.5px;
   background: var(--bl-primary);
   border-radius: 3px 6px 0 0;
   pointer-events: none;
+  z-index: 0;
   transition:
     transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1),
     top 0.2s ease,
@@ -365,13 +415,13 @@ html[data-theme="neko"] button.action-btn.start::after {
 
 html[data-theme="neko"] button.action-btn.start::before {
   left: 14px;
-  clip-path: polygon(12% 100%, 42% 0%, 100% 100%);
+  clip-path: polygon(8% 100%, 42% 0%, 100% 100%);
   transform: rotate(-8deg);
 }
 
 html[data-theme="neko"] button.action-btn.start::after {
   right: 14px;
-  clip-path: polygon(0% 100%, 58% 0%, 88% 100%);
+  clip-path: polygon(0% 100%, 58% 0%, 92% 100%);
   transform: rotate(8deg);
 }
 
@@ -384,15 +434,15 @@ html[data-theme="neko"] button.action-btn.start:hover:not(:disabled) {
 }
 
 html[data-theme="neko"] button.action-btn.start:hover:not(:disabled)::before {
-  top: -5.5px;
+  top: -6px;
   background: var(--bl-primary-hover);
-  transform: rotate(-10deg) scale(1.15);
+  transform: rotate(-10deg) scale(1.08);
 }
 
 html[data-theme="neko"] button.action-btn.start:hover:not(:disabled)::after {
-  top: -5.5px;
+  top: -6px;
   background: var(--bl-primary-hover);
-  transform: rotate(10deg) scale(1.15);
+  transform: rotate(10deg) scale(1.08);
 }
 
 html[data-theme="neko"] button.action-btn.start:active:not(:disabled) {
@@ -477,6 +527,13 @@ html[data-theme="neko"] button.action-btn.switch-tab {
   box-shadow:
     0 2px 0 var(--bl-primary-shadow),
     0 4px 10px rgba(74, 56, 48, 0.14);
+  white-space: normal;
+  text-align: center;
+  line-height: 1.2;
+  height: auto;
+  min-height: 36px;
+  padding: 5px 8px;
+  overflow-wrap: anywhere;
 }
 
 html[data-theme="neko"] button.action-btn.switch-tab:hover:not(:disabled) {
@@ -498,6 +555,31 @@ html[data-theme="neko"] button.action-btn.stop.subtle-danger {
   border: 1.5px solid var(--bl-danger-border);
   border-radius: var(--bl-neko-radius-btn, 10px);
   box-shadow: 0 2px 0 rgba(217, 83, 79, 0.14);
+  white-space: normal;
+  text-align: center;
+  line-height: 1.2;
+  height: auto;
+  min-height: 36px;
+  padding: 5px 8px;
+  overflow-wrap: anywhere;
+}
+
+html[data-theme="neko"]:lang(en) button.action-btn.switch-tab,
+html[data-theme="neko"]:lang(en) button.action-btn.subtle-danger,
+html[data-theme="neko"]:lang(en) button.action-btn.stop.subtle-danger {
+  font-size: 11px;
+  padding: 5px 6px;
+}
+
+html[data-theme="neko"] button.action-btn:disabled,
+html[data-theme="neko"] button.action-btn.secondary:disabled,
+html[data-theme="neko"] button.action-btn.stop:disabled,
+html[data-theme="neko"] button.action-btn.switch-tab:disabled,
+html[data-theme="neko"] button.action-btn.subtle-danger:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
 }
 
 html[data-theme="neko"] button.action-btn.subtle-danger:hover:not(:disabled),
@@ -572,8 +654,8 @@ html[data-theme="neko"] .step-arrow {
 }
 
 html[data-theme="neko"]:lang(en) .workflow-guide {
-  padding-left: 7px;
-  padding-right: 7px;
+  padding-left: 6px;
+  padding-right: 6px;
 }
 
 html[data-theme="neko"]:lang(en) .workflow-steps {
@@ -581,7 +663,7 @@ html[data-theme="neko"]:lang(en) .workflow-steps {
 }
 
 html[data-theme="neko"]:lang(en) .workflow-step {
-  gap: 2.5px;
+  gap: 2px;
 }
 
 html[data-theme="neko"]:lang(en) .step-num {
@@ -592,8 +674,8 @@ html[data-theme="neko"]:lang(en) .step-num {
 }
 
 html[data-theme="neko"]:lang(en) .step-label {
-  font-size: 10px;
-  letter-spacing: -0.15px;
+  font-size: 9.5px;
+  letter-spacing: -0.2px;
 }
 
 html[data-theme="neko"]:lang(en) .step-kbd {
@@ -778,6 +860,7 @@ html[data-theme="neko"] .loading-state {
 }
 
 html[data-theme="neko"] .sessions {
+  padding: 2px 2px 4px;
   scrollbar-color: transparent transparent;
 }
 
@@ -932,6 +1015,10 @@ html[data-theme="neko"] .btn-confirm-cancel:hover {
   color: var(--bl-text-main);
 }
 
+html[data-theme="neko"] .btn-confirm-cancel:active {
+  transform: translateY(1px);
+}
+
 html[data-theme="neko"] .btn-confirm-danger {
   border-radius: var(--bl-neko-radius-btn, 10px);
   padding: 5px 12px;
@@ -942,6 +1029,11 @@ html[data-theme="neko"] .btn-confirm-danger {
 
 html[data-theme="neko"] .btn-confirm-danger:hover {
   background: var(--bl-danger-hover);
+}
+
+html[data-theme="neko"] .btn-confirm-danger:active {
+  transform: translateY(1.5px);
+  box-shadow: none;
 }
 
 /* 11. 聚焦环适配 */

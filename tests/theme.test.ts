@@ -271,4 +271,128 @@ describe("theme helpers", () => {
       );
     }
   });
+
+  test("sunset stylesheets have zero undefined --bl-* custom property references", () => {
+    const readCss = (relPath: string) =>
+      readFileSync(resolve(import.meta.dirname, "..", relPath), "utf-8");
+
+    const definedTokens = new Set<string>();
+    for (const relPath of [
+      "src/shared/styles/tokens.css",
+      "src/shared/styles/themes/sunset-tokens.css",
+      "src/shared/styles/themes/neko-tokens.css",
+    ]) {
+      const css = readCss(relPath);
+      for (const match of css.matchAll(/(--bl-[a-zA-Z0-9-]+)\s*:/g)) {
+        definedTokens.add(match[1]);
+      }
+    }
+
+    const sunsetFiles = [
+      "src/shared/styles/themes/sunset-tokens.css",
+      "src/entrypoints/popup/styles/theme-sunset.css",
+      "src/entrypoints/options/styles/theme-sunset.css",
+      "src/entrypoints/preview/styles/theme-sunset.css",
+    ];
+    for (const relPath of sunsetFiles) {
+      const css = readCss(relPath);
+      const missing = new Set<string>();
+      for (const match of css.matchAll(
+        /var\(\s*(--bl-[a-zA-Z0-9-]+)\s*(?:,|\))/g
+      )) {
+        if (!definedTokens.has(match[1])) {
+          missing.add(match[1]);
+        }
+      }
+      assert.deepEqual(
+        [...missing],
+        [],
+        `${relPath} references undefined tokens: ${[...missing].join(", ")}`
+      );
+    }
+  });
+
+  test("report static.css preserves data-next-theme dot specificity and <=900px stacked layout overrides", () => {
+    const reportStaticCss = readFileSync(
+      resolve(import.meta.dirname, "../src/entrypoints/report/static.css"),
+      "utf-8"
+    );
+
+    assert.equal(
+      /html\[data-theme="(?:sunset|neko)"\]\s+\.report-theme-toggle::before\s*\{/.test(
+        reportStaticCss
+      ),
+      false,
+      "theme-scoped ::before overrides must not hijack [data-next-theme]::before dot colors"
+    );
+
+    for (const nextTheme of ["classic", "sunset", "neko"]) {
+      assert.match(
+        reportStaticCss,
+        new RegExp(
+          `:root\\s+\\.report-theme-toggle\\[data-next-theme="${nextTheme}"\\]::before`
+        ),
+        `report/static.css must define high-specificity dot rule for data-next-theme="${nextTheme}"`
+      );
+    }
+
+    const stackedMediaMatch = reportStaticCss.match(
+      /@media\s*\(max-width:\s*900px\)\s*\{([\s\S]*?)\n\}/
+    );
+    assert.ok(stackedMediaMatch, "@media (max-width: 900px) block must exist");
+    const stackedBlock = stackedMediaMatch[1];
+    assert.match(stackedBlock, /html\[data-theme\]\s+\.zen-titlebar/);
+    assert.match(stackedBlock, /html\[data-theme\]\s+\.zen-workspace/);
+    assert.match(stackedBlock, /html\[data-theme\]\s+\.zen-left-panel/);
+    assert.match(stackedBlock, /html\[data-theme\]\s+\.zen-right-panel/);
+  });
+
+  test("neko responsive sticker guards and preview issue-pane scroll rules are present", () => {
+    const optionsNekoCss = readFileSync(
+      resolve(
+        import.meta.dirname,
+        "../src/entrypoints/options/styles/theme-neko.css"
+      ),
+      "utf-8"
+    );
+    const previewNekoCss = readFileSync(
+      resolve(
+        import.meta.dirname,
+        "../src/entrypoints/preview/styles/theme-neko.css"
+      ),
+      "utf-8"
+    );
+
+    assert.equal(
+      /right:\s*268px/.test(optionsNekoCss),
+      false,
+      "Options card #2 peeking cat must not use rigid right: 268px"
+    );
+    assert.match(
+      optionsNekoCss,
+      /\.settings-card:has\(\.theme-selector-block\)\s*\+\s*\.settings-card::before[\s\S]*?right:\s*clamp\(/
+    );
+    assert.match(
+      optionsNekoCss,
+      /@media\s*\(max-width:\s*900px\)[\s\S]*?\.settings-card:has\(\.theme-selector-block\)\s*\+\s*\.settings-card::before/
+    );
+    assert.match(
+      optionsNekoCss,
+      /@media\s*\(max-width:\s*780px\)[\s\S]*?\.settings-card:has\(\.theme-selector-block\)\s*\+\s*\.settings-card::before/
+    );
+    assert.match(
+      optionsNekoCss,
+      /@media\s*\(max-height:\s*640px\)[\s\S]*?\.sidebar-footer::before/
+    );
+
+    const issuesPanelMatch = previewNekoCss.match(
+      /html\[data-theme="neko"\]\s+#tab-pane-issues\s+\.integrated-card-panel\s*\{([^}]*)\}/
+    );
+    assert.ok(
+      issuesPanelMatch,
+      "Neko preview #tab-pane-issues .integrated-card-panel rule must exist"
+    );
+    assert.match(issuesPanelMatch[1], /height:\s*auto/);
+    assert.match(issuesPanelMatch[1], /overflow:\s*visible/);
+  });
 });

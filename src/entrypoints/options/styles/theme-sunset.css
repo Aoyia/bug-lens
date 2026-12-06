@@ -365,13 +365,13 @@ html[data-theme="sunset"] {
   --primary-hover: var(--bl-primary-hover, #312b3d);
   --primary-light: var(--bl-primary-light, rgba(26, 23, 33, 0.07));
   --primary-border: var(--bl-primary-border, rgba(26, 23, 33, 0.18));
-  --danger: var(--bl-danger, #de4350);
-  --danger-hover: var(--bl-danger-hover, #ec5b67);
-  --success: var(--bl-success, #18845d);
-  --success-light: var(--bl-success-soft, rgba(24, 132, 93, 0.12));
+  --danger: var(--bl-danger, #c22533);
+  --danger-hover: var(--bl-danger-hover, #d13442);
+  --success: var(--bl-success, #137552);
+  --success-light: var(--bl-success-soft, rgba(19, 117, 82, 0.11));
   --ink-main: var(--bl-text-main, #17151c);
   --ink-sub: var(--bl-text-sub, #534c5e);
-  --ink-muted: var(--bl-text-muted, #847c91);
+  --ink-muted: var(--bl-text-muted, #6e667a);
   --border-subtle: var(--bl-border-subtle, rgba(74, 52, 92, 0.055));
   --border-color: var(--bl-border, rgba(74, 52, 92, 0.12));
   --bg-page: var(--bl-bg-base, #fcf5f2);
@@ -447,21 +447,33 @@ html[data-theme="sunset"] .topbar-search-box:focus-within {
 
 html[data-theme="sunset"] .auto-save-pill {
   background: rgba(255, 255, 255, 0.76);
-  border: 1px solid rgba(255, 255, 255, 0.86);
+  border: 1px solid var(--bl-sunset-highlight);
+  border-radius: var(--bl-sunset-radius-pill);
   color: var(--ink-sub);
+}
+
+html[data-theme="sunset"] .save-status-badge {
+  border-radius: var(--bl-sunset-radius-pill);
+  background: var(--bl-success-soft);
+  border: 1px solid rgba(19, 117, 82, 0.18);
+  color: var(--bl-success);
 }
 
 html[data-theme="sunset"] .btn-text-subtle {
   background: rgba(255, 255, 255, 0.62);
-  border-color: rgba(74, 52, 92, 0.14);
-  border-radius: 9999px;
+  border-color: var(--bl-border);
+  border-radius: var(--bl-sunset-radius-pill);
   padding: 5px 12px;
   color: var(--ink-main);
 }
 
 html[data-theme="sunset"] .btn-text-subtle:hover {
-  background: rgba(255, 255, 255, 0.92);
-  border-color: rgba(26, 23, 33, 0.22);
+  background: var(--bl-sunset-surface-elevated);
+  border-color: var(--bl-primary-border);
+}
+
+html[data-theme="sunset"] .btn-text-subtle:active {
+  transform: translateY(0.5px);
 }
 
 /* 左侧侧边导航栏：悬浮白胶囊激活态 */
@@ -513,60 +525,82 @@ html[data-theme="sunset"] .setting-row {
   border-bottom-color: var(--bl-border-subtle, rgba(74, 52, 92, 0.055));
 }
 
+@media (max-width: 960px) {
+  html[data-theme="sunset"] .setting-row {
+    flex-wrap: wrap;
+    gap: 10px 16px;
+  }
+
+  html[data-theme="sunset"] .setting-control {
+    flex-shrink: 1;
+    max-width: 100%;
+    margin-left: auto;
+  }
+
+  html[data-theme="sunset"] .segmented-btn {
+    padding: 0 8px;
+    font-size: 12px;
+  }
+}
+
 /* 皮肤双卡在 sunset 皮肤下的质感同步 */
 html[data-theme="sunset"] .theme-card {
   background: rgba(255, 255, 255, 0.78);
-  border: 1.5px solid var(--bl-sunset-highlight, rgba(255, 255, 255, 0.88));
+  border: 1.5px solid var(--bl-sunset-highlight);
   border-radius: 14px;
   box-shadow: 0 4px 14px rgba(102, 72, 108, 0.05);
 }
 
 html[data-theme="sunset"] .theme-card:hover {
-  background: rgba(255, 255, 255, 0.92);
-  border-color: rgba(26, 23, 33, 0.25);
-  box-shadow: var(
-    --bl-sunset-shadow-pill,
-    0 8px 26px rgba(102, 72, 108, 0.12),
-    0 1px 4px rgba(102, 72, 108, 0.05)
-  );
+  background: var(--bl-sunset-surface-elevated);
+  border-color: var(--bl-primary-border);
+  box-shadow: var(--bl-sunset-shadow-pill);
+}
+
+html[data-theme="sunset"] .theme-card:active {
+  transform: translateY(0);
 }
 
 html[data-theme="sunset"] .theme-card.selected {
   background: rgba(255, 255, 255, 0.94);
-  border-color: #1a1721;
+  border-color: var(--bl-primary);
   box-shadow:
-    0 0 0 1px #1a1721,
+    0 0 0 1px var(--bl-primary),
     0 10px 26px rgba(102, 72, 108, 0.14);
 }
 
 html[data-theme="sunset"] .theme-card-badge {
-  background: rgba(26, 23, 33, 0.07);
-  color: #1a1721;
+  background: var(--bl-primary-light);
+  color: var(--bl-primary);
 }
 
 html[data-theme="sunset"] .theme-card.selected .theme-card-badge {
-  background: #1a1721;
-  color: #ffffff;
+  background: var(--bl-primary);
+  color: var(--bl-primary-fg);
 }
 
-/* 分段选择器：浅色玻璃轨道 + 炭黑 #1a1721 选中滑块 */
+/* 分段选择器：浅色玻璃轨道 + 炭黑主控选中滑块（严格隔离 prefers-color-scheme: dark） */
 html[data-theme="sunset"] .segmented-control {
-  background: rgba(255, 255, 255, 0.62);
-  border: 1px solid rgba(74, 52, 92, 0.1);
-  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.68);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--bl-border);
+  border-radius: var(--bl-sunset-radius-pill);
   box-shadow: inset 0 1px 2px rgba(102, 72, 108, 0.05);
 }
 
 html[data-theme="sunset"] .segmented-slider {
-  background: #1a1721;
-  border-color: #1a1721;
-  border-radius: 9999px;
+  background: var(--bl-primary);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-color: var(--bl-primary);
+  border-radius: var(--bl-sunset-radius-pill);
   box-shadow: 0 3px 10px rgba(26, 23, 33, 0.22);
 }
 
 html[data-theme="sunset"] .segmented-btn {
   color: var(--ink-sub);
-  border-radius: 9999px;
+  border-radius: var(--bl-sunset-radius-pill);
 }
 
 html[data-theme="sunset"] .segmented-btn:hover {
@@ -574,7 +608,7 @@ html[data-theme="sunset"] .segmented-btn:hover {
 }
 
 html[data-theme="sunset"] .segmented-btn.active {
-  color: #ffffff;
+  color: var(--bl-primary-fg);
   text-shadow: none;
 }
 
@@ -587,13 +621,49 @@ html[data-theme="sunset"] .segmented-btn:not(:first-child)::before {
   );
 }
 
-/* 开关滑块：炭黑 #1a1721 选中态 */
+@media (prefers-color-scheme: dark) {
+  html[data-theme="sunset"] .segmented-control {
+    background: rgba(255, 255, 255, 0.68);
+    border-color: var(--bl-border);
+    box-shadow: inset 0 1px 2px rgba(102, 72, 108, 0.05);
+  }
+
+  html[data-theme="sunset"] .segmented-slider {
+    background: var(--bl-primary);
+    border-color: var(--bl-primary);
+    box-shadow: 0 3px 10px rgba(26, 23, 33, 0.22);
+  }
+
+  html[data-theme="sunset"] .segmented-btn {
+    color: var(--ink-sub);
+  }
+
+  html[data-theme="sunset"] .segmented-btn:hover {
+    color: var(--ink-main);
+  }
+
+  html[data-theme="sunset"] .segmented-btn.active {
+    color: var(--bl-primary-fg);
+    text-shadow: none;
+  }
+
+  html[data-theme="sunset"] .segmented-btn:not(:first-child)::before {
+    background: linear-gradient(
+      180deg,
+      rgba(74, 52, 92, 0) 0%,
+      rgba(74, 52, 92, 0.16) 50%,
+      rgba(74, 52, 92, 0) 100%
+    );
+  }
+}
+
+/* 开关滑块：炭黑主控选中态 */
 html[data-theme="sunset"] .slider {
   background-color: rgba(74, 52, 92, 0.22);
 }
 
 html[data-theme="sunset"] input:checked + .slider {
-  background-color: #1a1721;
+  background-color: var(--bl-primary);
 }
 
 html[data-theme="sunset"] input:focus-visible + .slider {
@@ -605,22 +675,22 @@ html[data-theme="sunset"] .custom-select-trigger,
 html[data-theme="sunset"] .popup-select-trigger {
   background: rgba(255, 255, 255, 0.94);
   border: 1px solid rgba(74, 52, 92, 0.16);
-  border-radius: 10px;
+  border-radius: var(--bl-radius-sm);
   color: var(--ink-main);
 }
 
 html[data-theme="sunset"] .custom-select-trigger:hover,
 html[data-theme="sunset"] .popup-select-trigger:hover:not(:disabled) {
-  background: #ffffff;
-  border-color: rgba(26, 23, 33, 0.34);
+  background: var(--bl-primary-fg);
+  border-color: var(--bl-primary-border);
 }
 
 html[data-theme="sunset"] .custom-select-wrap.open .custom-select-trigger,
 html[data-theme="sunset"] .custom-select-trigger:focus-visible,
 html[data-theme="sunset"] .popup-select-open .popup-select-trigger,
 html[data-theme="sunset"] .popup-select-trigger:focus-visible {
-  background: #ffffff;
-  border-color: #1a1721;
+  background: var(--bl-primary-fg);
+  border-color: var(--bl-primary);
   box-shadow: 0 0 0 2px rgba(26, 23, 33, 0.12);
 }
 
@@ -629,30 +699,26 @@ html[data-theme="sunset"] .popup-select-menu {
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(74, 52, 92, 0.12);
+  border: 1px solid var(--bl-sunset-highlight);
   border-radius: 12px;
-  box-shadow: var(
-    --bl-sunset-shadow-float,
-    0 18px 42px rgba(102, 72, 108, 0.16),
-    0 2px 10px rgba(102, 72, 108, 0.06)
-  );
+  box-shadow: var(--bl-sunset-shadow-float);
 }
 
 html[data-theme="sunset"] .custom-select-option:hover,
 html[data-theme="sunset"] .popup-select-item:hover {
-  background: rgba(26, 23, 33, 0.05);
+  background: var(--bl-primary-light);
 }
 
 html[data-theme="sunset"] .custom-select-option.selected,
 html[data-theme="sunset"] .popup-select-item-selected {
-  background: rgba(26, 23, 33, 0.08);
-  color: #1a1721;
+  background: var(--bl-primary-light);
+  color: var(--bl-primary);
   font-weight: 600;
 }
 
 html[data-theme="sunset"] .custom-select-check,
 html[data-theme="sunset"] .popup-select-check {
-  color: #1a1721;
+  color: var(--bl-primary);
 }
 
 /* 输入框、textarea：高纯度近白底 + 高对比度边框 */
@@ -661,81 +727,105 @@ html[data-theme="sunset"] .text-input,
 html[data-theme="sunset"] .textarea-input {
   background: rgba(255, 255, 255, 0.96);
   border: 1px solid rgba(74, 52, 92, 0.18);
-  border-radius: 10px;
-  color: #17151c;
+  border-radius: var(--bl-radius-sm);
+  color: var(--bl-text-main);
 }
 
 html[data-theme="sunset"] .select-input:focus,
 html[data-theme="sunset"] .text-input:focus,
 html[data-theme="sunset"] .textarea-input:focus {
-  background: #ffffff;
-  border-color: #1a1721;
+  background: var(--bl-primary-fg);
+  border-color: var(--bl-primary);
   box-shadow: 0 0 0 2px rgba(26, 23, 33, 0.12);
 }
 
 /* 按钮与辅助控件 */
 html[data-theme="sunset"] .btn {
-  border-radius: 9999px;
+  border-radius: var(--bl-sunset-radius-pill);
+}
+
+html[data-theme="sunset"] .btn:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.985);
+}
+
+html[data-theme="sunset"] .btn:focus-visible,
+html[data-theme="sunset"] .nav-item:focus-visible,
+html[data-theme="sunset"] .search-clear-btn:focus-visible {
+  outline: 2px solid var(--bl-primary);
+  outline-offset: 2px;
 }
 
 html[data-theme="sunset"] .btn-primary {
-  background: #1a1721;
-  border-color: #1a1721;
-  color: #ffffff;
+  background: var(--bl-primary);
+  border-color: var(--bl-primary);
+  color: var(--bl-primary-fg);
+  box-shadow: var(--bl-sunset-shadow-pill);
 }
 
 html[data-theme="sunset"] .btn-primary:hover {
-  background: #312b3d;
-  border-color: #312b3d;
+  background: var(--bl-primary-hover);
+  border-color: var(--bl-primary-hover);
 }
 
 html[data-theme="sunset"] .btn-default {
   background: rgba(255, 255, 255, 0.88);
-  border-color: rgba(74, 52, 92, 0.16);
-  color: #17151c;
+  border-color: var(--bl-border);
+  color: var(--bl-text-main);
 }
 
 html[data-theme="sunset"] .btn-default:hover {
-  background: #ffffff;
-  border-color: rgba(26, 23, 33, 0.28);
+  background: var(--bl-primary-fg);
+  border-color: var(--bl-primary-border);
 }
 
 html[data-theme="sunset"] .btn-danger {
-  background: rgba(255, 255, 255, 0.86);
-  border-color: rgba(222, 67, 80, 0.45);
-  color: #de4350;
+  background: rgba(255, 255, 255, 0.88);
+  border-color: var(--bl-danger-border);
+  color: var(--bl-danger);
 }
 
 html[data-theme="sunset"] .btn-danger:hover {
-  background: rgba(222, 67, 80, 0.08);
-  border-color: #de4350;
+  background: var(--bl-danger-soft);
+  border-color: var(--bl-danger);
+}
+
+html[data-theme="sunset"] .btn-danger-filled {
+  background: var(--bl-danger);
+  border-color: var(--bl-danger);
+  color: var(--bl-primary-fg);
+  box-shadow: 0 4px 14px rgba(201, 42, 56, 0.24);
+}
+
+html[data-theme="sunset"] .btn-danger-filled:hover {
+  background: var(--bl-danger-hover);
+  border-color: var(--bl-danger-hover);
 }
 
 html[data-theme="sunset"] .btn-inline-toggle {
-  color: #1a1721;
+  color: var(--bl-primary);
 }
 
 html[data-theme="sunset"] .btn-inline-toggle:hover {
-  color: #e5535c;
+  color: var(--bl-accent-text);
 }
 
 html[data-theme="sunset"] .inline-preview-badge {
-  background: rgba(26, 23, 33, 0.08);
-  color: #1a1721;
-  border-radius: 999px;
+  background: var(--bl-primary-light);
+  color: var(--bl-primary);
+  border-radius: var(--bl-sunset-radius-pill);
 }
 
 html[data-theme="sunset"] .shortcut-badge {
-  background: rgba(255, 255, 255, 0.9);
-  border: 1px solid rgba(74, 52, 92, 0.14);
+  background: var(--bl-sunset-surface-elevated);
+  border: 1px solid var(--bl-border);
   border-radius: 8px;
-  color: #17151c;
+  color: var(--bl-text-main);
 }
 
 /* DiagnosticsTab 面板高纯度近白底与高对比度边框，保障性能数据与日志可读性 */
 html[data-theme="sunset"] .diagnostics-panel .settings-card {
-  background: var(--bl-sunset-surface-data, rgba(255, 255, 255, 0.92));
-  border: 1px solid rgba(74, 52, 92, 0.12);
+  background: var(--bl-sunset-surface-data);
+  border: 1px solid var(--bl-border);
 }
 
 /* 确认模态弹窗 */
@@ -747,11 +837,17 @@ html[data-theme="sunset"] .options-modal-backdrop {
 
 html[data-theme="sunset"] .options-modal-card {
   background: rgba(255, 255, 255, 0.96);
-  border: 1px solid rgba(255, 255, 255, 0.95);
+  border: 1px solid var(--bl-sunset-highlight);
   border-radius: 18px;
-  box-shadow: var(
-    --bl-sunset-shadow-float,
-    0 18px 42px rgba(102, 72, 108, 0.18),
-    0 2px 10px rgba(102, 72, 108, 0.06)
-  );
+  box-shadow: var(--bl-sunset-shadow-float);
+}
+
+html[data-theme="sunset"] .options-modal-icon.danger {
+  background: var(--bl-danger-soft);
+  color: var(--bl-danger);
+}
+
+html[data-theme="sunset"] .options-modal-icon.info {
+  background: var(--bl-primary-light);
+  color: var(--bl-primary);
 }

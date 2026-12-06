@@ -4,6 +4,7 @@
  * ========================================================================== */
 
 html[data-theme="neko"] {
+  color-scheme: light;
   --zen-bg-base: transparent;
   --zen-bg-surface: var(--bl-surface, #fffefb);
   --zen-bg-glass: rgba(255, 254, 251, 0.92);
@@ -51,12 +52,19 @@ html[data-theme="neko"] .zen-app-frame {
 
 /* 2. 暖纸顶栏与手账圆角矩形工具组 */
 html[data-theme="neko"] .zen-titlebar {
-  height: clamp(42px, 1vw + 24px, 48px);
+  height: clamp(46px, 1vw + 28px, 50px);
+  min-height: 46px;
   padding: 0 16px;
   background: var(--bl-titlebar-bg, rgba(255, 253, 249, 0.9));
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--bl-border, rgba(74, 56, 48, 0.16));
+}
+
+@media (max-width: 960px) {
+  html[data-theme="neko"] .zen-titlebar-right {
+    margin-right: clamp(16px, 8vw, 120px);
+  }
 }
 
 html[data-theme="neko"] .brand-logo {
@@ -142,11 +150,19 @@ html[data-theme="neko"] .quick-export-enable-btn {
   overflow: visible;
   background: var(--bl-primary, #4a3830);
   color: var(--bl-primary-fg, #fffefb);
-  border: 1px solid var(--bl-primary-shadow, #2b1f1a);
+  border: 1px solid var(--bl-primary, #4a3830);
   border-radius: 10px;
   box-shadow:
     0 3px 0 var(--bl-primary-shadow, #2b1f1a),
     0 4px 10px rgba(74, 56, 48, 0.16);
+}
+
+html[data-theme="neko"] button#create-ticket-btn > *,
+html[data-theme="neko"] .ticket-action-group button#copy-ticket-template > *,
+html[data-theme="neko"] button.primary > *,
+html[data-theme="neko"] .quick-export-enable-btn > * {
+  position: relative;
+  z-index: 1;
 }
 
 html[data-theme="neko"] button#create-ticket-btn::before,
@@ -161,9 +177,9 @@ html[data-theme="neko"] .quick-export-enable-btn::before,
 html[data-theme="neko"] .quick-export-enable-btn::after {
   content: "";
   position: absolute;
-  top: -3.5px;
-  width: 9px;
-  height: 6px;
+  top: -5px;
+  width: 11px;
+  height: 8px;
   background: var(--bl-primary, #4a3830);
   border-radius: 3px 6px 0 0;
   pointer-events: none;
@@ -181,7 +197,7 @@ html[data-theme="neko"]
 html[data-theme="neko"] button.primary::before,
 html[data-theme="neko"] .quick-export-enable-btn::before {
   left: 12px;
-  clip-path: polygon(12% 100%, 42% 0%, 100% 100%);
+  clip-path: polygon(8% 100%, 42% 0%, 100% 100%);
   transform: rotate(-8deg);
 }
 
@@ -190,7 +206,7 @@ html[data-theme="neko"] .ticket-action-group button#copy-ticket-template::after,
 html[data-theme="neko"] button.primary::after,
 html[data-theme="neko"] .quick-export-enable-btn::after {
   right: 12px;
-  clip-path: polygon(0% 100%, 58% 0%, 88% 100%);
+  clip-path: polygon(0% 100%, 58% 0%, 92% 100%);
   transform: rotate(8deg);
 }
 
@@ -201,8 +217,9 @@ html[data-theme="neko"]
 html[data-theme="neko"] button.primary:hover:not(:disabled),
 html[data-theme="neko"] .quick-export-enable-btn:hover:not(:disabled) {
   background: var(--bl-primary-hover, #5e483e);
+  border-color: var(--bl-primary-hover, #5e483e);
   color: #fffefb;
-  transform: translateY(-1px);
+  transform: translateY(-0.5px);
   box-shadow:
     0 4px 0 var(--bl-primary-shadow, #2b1f1a),
     0 6px 14px rgba(74, 56, 48, 0.2);
@@ -214,9 +231,9 @@ html[data-theme="neko"]
   button#copy-ticket-template:hover:not(:disabled)::before,
 html[data-theme="neko"] button.primary:hover:not(:disabled)::before,
 html[data-theme="neko"] .quick-export-enable-btn:hover:not(:disabled)::before {
-  top: -5.5px;
+  top: -6.5px;
   background: var(--bl-primary-hover, #5e483e);
-  transform: rotate(-10deg) scale(1.15);
+  transform: rotate(-10deg) scale(1.06);
 }
 
 html[data-theme="neko"] button#create-ticket-btn:hover:not(:disabled)::after,
@@ -225,9 +242,9 @@ html[data-theme="neko"]
   button#copy-ticket-template:hover:not(:disabled)::after,
 html[data-theme="neko"] button.primary:hover:not(:disabled)::after,
 html[data-theme="neko"] .quick-export-enable-btn:hover:not(:disabled)::after {
-  top: -5.5px;
+  top: -6.5px;
   background: var(--bl-primary-hover, #5e483e);
-  transform: rotate(10deg) scale(1.15);
+  transform: rotate(10deg) scale(1.06);
 }
 
 html[data-theme="neko"] button#create-ticket-btn:active:not(:disabled),
@@ -238,6 +255,34 @@ html[data-theme="neko"] button.primary:active:not(:disabled),
 html[data-theme="neko"] .quick-export-enable-btn:active:not(:disabled) {
   transform: translateY(2px);
   box-shadow: 0 1px 0 var(--bl-primary-shadow, #2b1f1a);
+}
+
+html[data-theme="neko"] button#create-ticket-btn:disabled,
+html[data-theme="neko"]
+  .ticket-action-group
+  button#copy-ticket-template:disabled,
+html[data-theme="neko"] button.primary:disabled,
+html[data-theme="neko"] .quick-export-enable-btn:disabled {
+  background: var(--bl-primary, #4a3830);
+  opacity: 0.52;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
+html[data-theme="neko"] button#create-ticket-btn:disabled::before,
+html[data-theme="neko"] button#create-ticket-btn:disabled::after,
+html[data-theme="neko"]
+  .ticket-action-group
+  button#copy-ticket-template:disabled::before,
+html[data-theme="neko"]
+  .ticket-action-group
+  button#copy-ticket-template:disabled::after,
+html[data-theme="neko"] button.primary:disabled::before,
+html[data-theme="neko"] button.primary:disabled::after,
+html[data-theme="neko"] .quick-export-enable-btn:disabled::before,
+html[data-theme="neko"] .quick-export-enable-btn:disabled::after {
+  opacity: 0.65;
 }
 
 html[data-theme="neko"] .ticket-action-group button.preview-ticket-btn {
@@ -267,6 +312,14 @@ html[data-theme="neko"] button#export:hover {
   border-color: var(--bl-primary-border, rgba(74, 56, 48, 0.26));
 }
 
+html[data-theme="neko"]
+  .export-action-group
+  button#export:active:not(:disabled),
+html[data-theme="neko"] button#export:active:not(:disabled) {
+  transform: translateY(1.5px);
+  box-shadow: none;
+}
+
 html[data-theme="neko"] .export-action-group button#toggle-ai-drawer {
   background: transparent;
   color: var(--bl-ink-sub, #6c615b);
@@ -290,6 +343,11 @@ html[data-theme="neko"] button.secondary {
 html[data-theme="neko"] button.secondary:hover {
   background: var(--bl-surface-hover, #efe6da);
   border-color: var(--bl-primary-border, rgba(74, 56, 48, 0.24));
+}
+
+html[data-theme="neko"] button.secondary:active:not(:disabled) {
+  transform: translateY(1.5px);
+  box-shadow: none;
 }
 
 html[data-theme="neko"] button.ghost {
@@ -389,8 +447,22 @@ html[data-theme="neko"] .zen-workspace {
   html[data-theme="neko"] .zen-workspace,
   html[data-theme="neko"] .zen-workspace.zen-workspace--resized {
     padding: 66px 12px 12px;
-    gap: 14px;
+    gap: 22px;
     grid-template-rows: auto;
+  }
+}
+
+@media (max-width: 900px) {
+  html[data-theme="neko"] .zen-workspace,
+  html[data-theme="neko"] .zen-workspace.zen-workspace--resized {
+    padding: 60px 10px 12px;
+    gap: 22px;
+  }
+
+  html[data-theme="neko"] .zen-left-panel::before {
+    top: -54px;
+    width: 52px;
+    height: 66px;
   }
 }
 
@@ -510,12 +582,20 @@ html[data-theme="neko"] .zen-video-container {
 html[data-theme="neko"] .zen-panel-title {
   background: rgba(247, 240, 230, 0.55);
   border-bottom: 1px solid var(--bl-border-subtle, rgba(74, 56, 48, 0.08));
-  padding: 0 14px;
+  padding: 0 10px;
+  gap: 6px;
   color: var(--bl-ink-main, #38312e);
+}
+
+html[data-theme="neko"] .metrics {
+  min-width: 0;
+  gap: 3px;
 }
 
 html[data-theme="neko"] .skip-annotation-toggle {
   color: var(--bl-ink-sub, #6c615b);
+  gap: 6px;
+  font-size: 11.5px;
 }
 
 html[data-theme="neko"] .skip-annotation-toggle .toggle-track {
@@ -545,7 +625,15 @@ html[data-theme="neko"]
 
 html[data-theme="neko"] .metric {
   border-radius: 9999px;
-  padding: 2px 9px;
+  padding: 2px 6px;
+  font-size: 11px;
+  gap: 3px;
+}
+
+@media (max-width: 1360px) {
+  html[data-theme="neko"] .metric {
+    padding: 2px 5px;
+  }
 }
 
 html[data-theme="neko"] .video-viewport {
@@ -581,12 +669,24 @@ html[data-theme="neko"] .video-viewport .empty {
 html[data-theme="neko"] .video-viewport .empty::before {
   content: "";
   display: block;
-  width: 220px;
-  height: 144px;
+  width: clamp(140px, 18vw, 220px);
+  height: clamp(92px, 12vw, 144px);
   margin: 0 auto 10px;
   background: var(--bl-neko-sleep) center/contain no-repeat;
   filter: drop-shadow(0 4px 10px rgba(56, 49, 46, 0.14));
   pointer-events: none;
+}
+
+@media (max-height: 700px), (max-width: 1100px) {
+  html[data-theme="neko"] .video-viewport .empty {
+    padding: 14px 16px;
+  }
+
+  html[data-theme="neko"] .video-viewport .empty::before {
+    width: 152px;
+    height: 100px;
+    margin-bottom: 6px;
+  }
 }
 
 html[data-theme="neko"] .zen-player-controls {
@@ -762,6 +862,9 @@ html[data-theme="neko"] .integrated-card-panel {
 }
 
 html[data-theme="neko"] #tab-pane-issues .integrated-card-panel {
+  height: auto;
+  min-height: auto;
+  overflow: visible;
   background: transparent;
   border: none;
   border-radius: 0;
@@ -1201,6 +1304,12 @@ html[data-theme="neko"] .playwright-modal-footer {
   border-color: var(--bl-border-subtle, rgba(74, 56, 48, 0.1));
 }
 
+html[data-theme="neko"] .ticket-modal-footer,
+html[data-theme="neko"] .playwright-modal-footer {
+  overflow: visible;
+  padding-top: 13px;
+}
+
 html[data-theme="neko"] .ticket-modal-body {
   background: #ffffff;
 }
@@ -1242,6 +1351,7 @@ html[data-theme="neko"] .playwright-modal-footer button {
 html[data-theme="neko"] .ticket-modal-actions button.primary,
 html[data-theme="neko"] .playwright-modal-footer button.primary {
   background: var(--bl-primary, #4a3830);
+  border: 1px solid var(--bl-primary, #4a3830);
   color: #fffefb;
 }
 
@@ -1252,18 +1362,31 @@ html[data-theme="neko"]
   .playwright-modal-footer
   button.primary:hover:not(:disabled) {
   background: var(--bl-primary-hover, #5e483e);
+  border-color: var(--bl-primary-hover, #5e483e);
 }
 
 html[data-theme="neko"] .ticket-modal-actions button.secondary,
 html[data-theme="neko"] .playwright-modal-footer button.secondary {
   background: var(--bl-surface-subtle, #f7f0e6);
   color: var(--bl-ink-main, #38312e);
-  border-color: var(--bl-border, rgba(74, 56, 48, 0.16));
+  border: 1.5px solid var(--bl-border, rgba(74, 56, 48, 0.16));
+  box-shadow: 0 2px 0 rgba(74, 56, 48, 0.08);
 }
 
 html[data-theme="neko"] .ticket-modal-actions button.secondary:hover,
 html[data-theme="neko"] .playwright-modal-footer button.secondary:hover {
   background: var(--bl-surface-hover, #efe6da);
+  border-color: var(--bl-primary-border, rgba(74, 56, 48, 0.24));
+}
+
+html[data-theme="neko"]
+  .ticket-modal-actions
+  button.secondary:active:not(:disabled),
+html[data-theme="neko"]
+  .playwright-modal-footer
+  button.secondary:active:not(:disabled) {
+  transform: translateY(1.5px);
+  box-shadow: none;
 }
 
 html[data-theme="neko"] .ticket-inline-input {

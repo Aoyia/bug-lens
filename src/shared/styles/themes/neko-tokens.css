@@ -9,6 +9,8 @@
 }
 
 html[data-theme="neko"] {
+  color-scheme: light;
+
   /* 1. 真猫贴纸与肉垫 SVG 资产（构建期由 build.mjs 内联为 Base64 Data URI） */
   --bl-neko-peek: url("__NEKO_PEEK_DATA_URI__");
   --bl-neko-loaf: url("__NEKO_LOAF_DATA_URI__");
@@ -119,6 +121,10 @@ html[data-theme="neko"] .popup-select-trigger {
   background: var(--bl-surface-elevated);
   border: 1px solid var(--bl-border);
   border-radius: var(--bl-radius-sm);
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 html[data-theme="neko"] .popup-select-trigger:hover:not(:disabled) {
@@ -138,6 +144,8 @@ html[data-theme="neko"] .popup-select-trigger:disabled {
   background: var(--bl-surface-subtle);
   color: var(--bl-text-sub);
   border-color: var(--bl-border-subtle);
+  cursor: not-allowed;
+  opacity: 0.72;
 }
 
 html[data-theme="neko"] .popup-select-arrow {
@@ -206,7 +214,9 @@ html[data-theme="neko"] .popup-select-check {
   html[data-theme="neko"] .zen-left-panel::before,
   html[data-theme="neko"] .zen-left-panel::after,
   html[data-theme="neko"] .zen-right-panel::before,
-  html[data-theme="neko"] .zen-right-panel::after {
+  html[data-theme="neko"] .zen-right-panel::after,
+  html[data-theme="neko"] button.action-btn.start::before,
+  html[data-theme="neko"] button.action-btn.start::after {
     display: none !important;
   }
 }

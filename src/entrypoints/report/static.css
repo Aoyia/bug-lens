@@ -56,22 +56,20 @@ html[data-theme="sunset"] .report-theme-toggle {
   box-shadow: 0 4px 14px rgba(102, 72, 108, 0.1);
 }
 
-html[data-theme="sunset"] .report-theme-toggle::before {
-  background: linear-gradient(135deg, #fffefb 45%, #e58b8c 55%);
-  border-color: rgba(74, 56, 48, 0.32);
-}
-
-.report-theme-toggle[data-next-theme="classic"]::before {
+.report-theme-toggle[data-next-theme="classic"]::before,
+:root .report-theme-toggle[data-next-theme="classic"]::before {
   background: linear-gradient(135deg, #165dff 50%, #f5f6f9 50%);
   border-color: rgba(26, 23, 33, 0.18);
 }
 
-.report-theme-toggle[data-next-theme="sunset"]::before {
+.report-theme-toggle[data-next-theme="sunset"]::before,
+:root .report-theme-toggle[data-next-theme="sunset"]::before {
   background: linear-gradient(135deg, #ffb49e 0%, #c0b0f2 60%, #e5535c 100%);
   border-color: rgba(0, 0, 0, 0.12);
 }
 
-.report-theme-toggle[data-next-theme="neko"]::before {
+.report-theme-toggle[data-next-theme="neko"]::before,
+:root .report-theme-toggle[data-next-theme="neko"]::before {
   background: linear-gradient(135deg, #fffefb 45%, #e58b8c 55%);
   border-color: rgba(74, 56, 48, 0.32);
 }
@@ -97,11 +95,6 @@ html[data-theme="neko"] .report-theme-toggle {
   border: 1.5px solid rgba(74, 56, 48, 0.26);
   color: var(--bl-ink-main, #38312e);
   box-shadow: 0 2px 0 rgba(74, 56, 48, 0.1);
-}
-
-html[data-theme="neko"] .report-theme-toggle::before {
-  background: var(--bl-accent, #e58b8c);
-  border-color: rgba(74, 56, 48, 0.42);
 }
 
 html[data-theme="neko"] .report-theme-toggle:hover {
@@ -166,7 +159,8 @@ html[data-theme="neko"] .report-theme-toggle:active {
     overflow: visible;
   }
 
-  .zen-titlebar {
+  .zen-titlebar,
+  html[data-theme] .zen-titlebar {
     height: auto;
     min-height: var(--titlebar-height);
     flex-wrap: wrap;
@@ -186,7 +180,8 @@ html[data-theme="neko"] .report-theme-toggle:active {
     text-overflow: ellipsis;
   }
 
-  .zen-workspace {
+  .zen-workspace,
+  html[data-theme] .zen-workspace {
     display: flex;
     flex-direction: column;
     overflow: visible;
@@ -197,7 +192,9 @@ html[data-theme="neko"] .report-theme-toggle:active {
   }
 
   .zen-left-panel,
-  .zen-right-panel {
+  .zen-right-panel,
+  html[data-theme] .zen-left-panel,
+  html[data-theme] .zen-right-panel {
     min-height: 520px;
     height: auto;
   }

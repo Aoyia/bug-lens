@@ -4,6 +4,7 @@
    ============================================================================ */
 
 html[data-theme="neko"] {
+  color-scheme: light;
   --primary: var(--bl-primary, #4a3830);
   --primary-hover: var(--bl-primary-hover, #5e483e);
   --primary-light: var(--bl-primary-light, rgba(74, 56, 48, 0.08));
@@ -160,6 +161,94 @@ html[data-theme="neko"] .sidebar-footer::before {
   }
 }
 
+@media (max-height: 640px) {
+  html[data-theme="neko"] .options-sidebar {
+    gap: 10px;
+    margin-top: 20px;
+    margin-bottom: 16px;
+  }
+
+  html[data-theme="neko"] .sidebar-footer {
+    padding: 74px 10px 4px;
+  }
+
+  html[data-theme="neko"] .sidebar-footer::before {
+    top: 4px;
+    width: 50px;
+    height: 66px;
+  }
+}
+
+/* 窄屏断点适配：防止侧栏与长分段控件挤压卡片导致水平滚动条 */
+@media (max-width: 960px) {
+  html[data-theme="neko"] .options-center-container {
+    padding-left: 16px;
+  }
+
+  html[data-theme="neko"] .options-sidebar {
+    width: 196px;
+    margin: 24px 14px 16px 0;
+  }
+
+  html[data-theme="neko"] .options-body-scroll {
+    padding: 24px 16px 64px 10px;
+  }
+
+  html[data-theme="neko"] .setting-row {
+    flex-wrap: wrap;
+    gap: 10px 14px;
+  }
+
+  html[data-theme="neko"] .setting-info {
+    min-width: min(220px, 100%);
+  }
+
+  html[data-theme="neko"] .segmented-control {
+    max-width: 100%;
+  }
+
+  html[data-theme="neko"] .segmented-btn {
+    padding: 0 8px;
+    font-size: 12.5px;
+  }
+}
+
+@media (max-width: 780px) {
+  html[data-theme="neko"] .options-topbar {
+    padding: 0 14px;
+    gap: 10px;
+  }
+
+  html[data-theme="neko"] .topbar-left,
+  html[data-theme="neko"] .topbar-right {
+    min-width: 0;
+  }
+
+  html[data-theme="neko"] .options-sidebar {
+    width: 174px;
+    margin: 20px 10px 14px 0;
+    padding: 10px 8px;
+  }
+
+  html[data-theme="neko"] .nav-item {
+    padding: 8px 12px;
+    gap: 9px;
+  }
+
+  html[data-theme="neko"] .options-body-scroll {
+    padding: 20px 12px 56px 8px;
+  }
+
+  html[data-theme="neko"] .settings-card {
+    padding: 16px 18px;
+  }
+
+  html[data-theme="neko"] .segmented-btn {
+    padding: 0 7px;
+    font-size: 12px;
+  }
+}
+
 /* 实体厚纸感设置卡片 */
 html[data-theme="neko"] .settings-card {
   background: var(--bl-surface, #fffefb);
@@ -186,7 +275,7 @@ html[data-theme="neko"]
   content: "";
   position: absolute;
   top: -66px;
-  right: 268px;
+  right: clamp(32px, 24%, 240px);
   width: 74px;
   height: 93px;
   background-image: var(--bl-neko-peek);
@@ -197,6 +286,40 @@ html[data-theme="neko"]
   pointer-events: none;
   z-index: 3;
   transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@media (max-width: 900px) {
+  html[data-theme="neko"]
+    .settings-card:has(.theme-selector-block)
+    + .settings-card {
+    margin-top: 58px;
+  }
+
+  html[data-theme="neko"]
+    .settings-card:has(.theme-selector-block)
+    + .settings-card::before {
+    top: -57px;
+    right: clamp(18px, 12%, 108px);
+    width: 64px;
+    height: 80px;
+  }
+}
+
+@media (max-width: 780px) {
+  html[data-theme="neko"]
+    .settings-card:has(.theme-selector-block)
+    + .settings-card {
+    margin-top: 52px;
+  }
+
+  html[data-theme="neko"]
+    .settings-card:has(.theme-selector-block)
+    + .settings-card::before {
+    top: -51px;
+    right: 20px;
+    width: 58px;
+    height: 73px;
+  }
 }
 
 html[data-theme="neko"]
@@ -402,9 +525,35 @@ html[data-theme="neko"] .textarea-input:focus {
   box-shadow: 0 0 0 2.5px rgba(74, 56, 48, 0.14);
 }
 
+html[data-theme="neko"] .select-input:disabled,
+html[data-theme="neko"] .text-input:disabled,
+html[data-theme="neko"] .textarea-input:disabled {
+  background: var(--bl-surface-subtle, #f7f0e6);
+  border-color: var(--bl-border-subtle, rgba(74, 56, 48, 0.08));
+  color: var(--ink-muted);
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
 /* 手账圆角矩形按键（主按钮带 3px 可可厚底边） */
 html[data-theme="neko"] .btn {
   border-radius: var(--bl-neko-radius-btn, 10px);
+}
+
+html[data-theme="neko"] .btn:focus-visible,
+html[data-theme="neko"] .nav-item:focus-visible,
+html[data-theme="neko"] .btn-text-subtle:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--bl-surface, #fffefb),
+    0 0 0 4px var(--bl-primary, #4a3830);
+}
+
+html[data-theme="neko"] .btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+  transform: none !important;
+  box-shadow: none !important;
 }
 
 html[data-theme="neko"] .btn-primary {
@@ -459,6 +608,11 @@ html[data-theme="neko"] .btn-danger:hover {
   border-color: var(--bl-danger, #d9534f);
 }
 
+html[data-theme="neko"] .btn-danger:active {
+  transform: translateY(1.5px);
+  box-shadow: none;
+}
+
 html[data-theme="neko"] .btn-danger-filled {
   background: var(--bl-danger, #d9534f);
   border-color: var(--bl-danger, #d9534f);
@@ -469,6 +623,11 @@ html[data-theme="neko"] .btn-danger-filled {
 html[data-theme="neko"] .btn-danger-filled:hover {
   background: var(--bl-danger-hover, #e1635f);
   border-color: var(--bl-danger-hover, #e1635f);
+}
+
+html[data-theme="neko"] .btn-danger-filled:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #9f3330;
 }
 
 html[data-theme="neko"] .btn-inline-toggle {

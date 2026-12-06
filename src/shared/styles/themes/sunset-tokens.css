@@ -9,26 +9,36 @@ html[data-theme="sunset"] {
   --bl-primary-hover: #312b3d;
   --bl-primary-fg: #ffffff;
   --bl-primary-light: rgba(26, 23, 33, 0.07);
+  --bl-primary-soft: var(--bl-primary-light);
   --bl-primary-border: rgba(26, 23, 33, 0.18);
 
-  /* 2. 语义情绪色 */
+  /* 2. 语义情绪色（确保文字与浅底胶囊均满足 WCAG AA >= 4.5:1） */
   --bl-accent: #e5535c;
-  --bl-danger: #de4350;
-  --bl-danger-hover: #ec5b67;
-  --bl-danger-soft: rgba(222, 67, 80, 0.12);
-  --bl-danger-border: rgba(222, 67, 80, 0.24);
-  --bl-warn: #c46e18;
-  --bl-warn-soft: rgba(196, 110, 24, 0.12);
-  --bl-success: #18845d;
-  --bl-success-soft: rgba(24, 132, 93, 0.12);
+  --bl-accent-text: #c22533;
+  --bl-danger: #c22533;
+  --bl-danger-hover: #d13442;
+  --bl-danger-soft: rgba(194, 37, 51, 0.11);
+  --bl-danger-border: rgba(194, 37, 51, 0.26);
+  --bl-warn: #a1540a;
+  --bl-warn-soft: rgba(161, 84, 10, 0.11);
+  --bl-success: #137552;
+  --bl-success-soft: rgba(19, 117, 82, 0.11);
 
-  /* 3. 中性文字层级 */
+  /* 3. 中性文字层级（同步暴露 --bl-ink-* 供 Preview / Options 消费） */
   --bl-text-main: #17151c;
   --bl-text-sub: #534c5e;
-  --bl-text-muted: #847c91;
+  --bl-text-muted: #6e667a;
+  --bl-ink-main: var(--bl-text-main);
+  --bl-ink-sub: var(--bl-text-sub);
+  --bl-ink-muted: var(--bl-text-muted);
 
   /* 4. 通透珠光基底（色彩交给单层呼吸光晕，避免双重叠加）与磨砂玻璃表面 */
-  --bl-canvas-bg: linear-gradient(145deg, #fdfbf9 0%, #fbf7f8 52%, #f7f5fc 100%);
+  --bl-canvas-bg: linear-gradient(
+    145deg,
+    #fdfbf9 0%,
+    #fbf7f8 52%,
+    #f7f5fc 100%
+  );
   --bl-popup-bg: linear-gradient(155deg, #fdfbf9 0%, #fbf7f8 54%, #f7f5fc 100%);
 
   --bl-bg-base: #fcf5f2;
@@ -39,22 +49,38 @@ html[data-theme="sunset"] {
   --bl-sunset-surface-subtle: rgba(255, 255, 255, 0.48);
   --bl-sunset-surface-data: rgba(255, 255, 255, 0.92);
   --bl-sunset-titlebar-bg: rgba(255, 255, 255, 0.46);
+  --bl-surface: var(--bl-sunset-surface);
+  --bl-surface-elevated: var(--bl-sunset-surface-elevated);
+  --bl-surface-subtle: var(--bl-sunset-surface-subtle);
+  --bl-surface-glass: var(--bl-bg-glass);
+  --bl-surface-hover: var(--bl-sunset-surface-elevated);
+  --bl-surface-data: var(--bl-sunset-surface-data);
+  --bl-titlebar-bg: var(--bl-sunset-titlebar-bg);
+  --bl-blur: 24px;
 
   /* 5. 边框、高光与柔光投影 */
   --bl-border: rgba(74, 52, 92, 0.09);
   --bl-border-subtle: rgba(74, 52, 92, 0.055);
   --bl-sunset-highlight: rgba(255, 255, 255, 0.86);
+  --bl-border-highlight: var(--bl-sunset-highlight);
   --bl-sunset-shadow-card:
-    0 8px 26px rgba(102, 72, 108, 0.085),
-    0 1px 2px rgba(102, 72, 108, 0.04);
+    0 8px 26px rgba(102, 72, 108, 0.085), 0 1px 2px rgba(102, 72, 108, 0.04);
   --bl-sunset-shadow-float:
-    0 18px 42px rgba(102, 72, 108, 0.14),
-    0 2px 10px rgba(102, 72, 108, 0.05);
+    0 18px 42px rgba(102, 72, 108, 0.14), 0 2px 10px rgba(102, 72, 108, 0.05);
   --bl-sunset-shadow-pill:
-    0 8px 26px rgba(102, 72, 108, 0.12),
-    0 1px 4px rgba(102, 72, 108, 0.05);
+    0 8px 26px rgba(102, 72, 108, 0.12), 0 1px 4px rgba(102, 72, 108, 0.05);
+  --bl-shadow-card: var(--bl-sunset-shadow-card);
+  --bl-shadow-float: var(--bl-sunset-shadow-float);
+  --bl-shadow-pill: var(--bl-sunset-shadow-pill);
 
-  /* 6. 圆角令牌 */
+  /* 6. 播放器控制条语义令牌 */
+  --bl-player-bar-bg: rgba(255, 255, 255, 0.92);
+  --bl-player-play-bg: var(--bl-primary);
+  --bl-player-play-fg: var(--bl-primary-fg);
+  --bl-player-track: rgba(26, 23, 33, 0.11);
+  --bl-player-fill: var(--bl-accent);
+
+  /* 7. 圆角令牌 */
   --bl-radius-sm: 10px;
   --bl-radius-md: 15px;
   --bl-sunset-radius-lg: 20px;
@@ -242,6 +268,14 @@ html[data-theme="sunset"] body::after {
   html[data-theme="sunset"] body::before,
   html[data-theme="sunset"] body::after {
     animation: none;
+  }
+
+  html[data-theme="sunset"] *,
+  html[data-theme="sunset"] *::before,
+  html[data-theme="sunset"] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
 
