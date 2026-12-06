@@ -14,6 +14,34 @@ export interface ReleaseEntry {
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: "0.7.48",
+    date: "2026-12-06",
+    cliCommand: "npx skills add Aoyia/bug-lens-skill -g -y",
+    highlights: {
+      zh: [
+        {
+          title: "落日柔雾皮肤令牌收敛、高对比度与状态打磨：",
+          desc: "全面对齐 sunset-tokens.css 语义变量契约，修复 Popup 英文冲突按钮拥挤、设置按钮气泡越界及 Options 窄屏分段控件溢出问题；将高密度文本与状态徽标对比度提升至 WCAG AA 标准，并完整扩展 prefers-reduced-motion 减弱动态与系统深色模式隔离。",
+        },
+        {
+          title: "猫猫手账细节精修与离线报告皮肤切换修复：",
+          desc: "修复 Options 窄屏探头猫硬编码定位冲突、Preview 问题现场面板多卡片滚动受限、英文弹窗按钮截断与主按钮猫耳贴边裁剪；同时解决离线 HTML 报告切换按钮前置色点权重覆盖问题与 <=900px 窄屏堆叠排版。",
+        },
+      ],
+      en: [
+        {
+          title:
+            "Sunset Mist Token Convergence, Contrast & Interaction Polish: ",
+          desc: "Aligns semantic CSS tokens across Popup, Options, and Preview; resolves English conflict-button crowding, rightmost popup tooltip clipping, and narrow Options segmented-control overflow; upgrades dense data text contrast to WCAG AA (>= 4.5:1) with full prefers-reduced-motion and dark-scheme isolation.",
+        },
+        {
+          title: "Neko Stationery Craft Polish & Offline Report Toggle Fix: ",
+          desc: "Replaces rigid Options sticker offsets with responsive bounds, enables vertical scrolling in the Neko Preview issue-scenes pane, refines seamless button cat-ear alignment across viewports, and fixes offline HTML report toggle dot specificity and <= 900px stacked layout.",
+        },
+      ],
+    },
+  },
+  {
     version: "0.7.47",
     date: "2026-12-05",
     cliCommand: "npx skills add Aoyia/bug-lens-skill -g -y",
