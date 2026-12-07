@@ -711,6 +711,7 @@ export type DomAncestorSnapshot = {
 };
 export type TargetDomSnapshot = {
   capturedAtEpochMs: number;
+  selectionKind?: "element" | "region";
   element: ElementDescriptor;
   sanitizedHtml?: string;
   htmlTruncated?: boolean;

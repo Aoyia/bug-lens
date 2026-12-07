@@ -88,6 +88,10 @@ test.describe("Bug Lens Chrome Extension E2E ISSUE-001: Issue Scene Recording Jo
     // 3. 断言选择模式状态
     const selectionOverlay = targetPage.locator("#__wbr_issue_selection__");
     await expect(selectionOverlay).toBeVisible({ timeout: 3_000 });
+    await targetPage.waitForTimeout(200);
+    await expect(
+      selectionOverlay.locator('[data-selection-drag-hint="true"]')
+    ).toBeHidden();
 
     const isButtonDisabled = await markIssueButton.evaluate(
       (btn) => (btn as HTMLButtonElement).disabled
@@ -519,5 +523,458 @@ test.describe("Bug Lens Chrome Extension E2E ISSUE-001: Issue Scene Recording Jo
     );
 
     logE2e("ISSUE-001 E2E test completed and all assertions passed perfectly!");
+  });
+
+  test("ISSUE-002: supports drag-box region selection, mixed DOM + region selection, and persists region boundingBox", async ({
+    context,
+    openActionPopup,
+    mediaProbe,
+    serverUrl,
+  }) => {
+    const issuePageUrl = serverUrl.replace("mock-page.html", "issue-page.html");
+
+    let targetPage = context.pages()[0];
+    if (!targetPage) targetPage = await context.newPage();
+    await targetPage.goto(issuePageUrl);
+
+    // 在页面 .card 内追加一块可视 <canvas> 及点击计数，避免改动公共 fixture 影响既有 E2E
+    await targetPage.evaluate(() => {
+      const card = document.querySelector(".card");
+      if (!card) throw new Error("Missing .card in issue-page.html");
+      const canvas = document.createElement("canvas");
+      canvas.id = "e2e-drag-canvas";
+      canvas.width = 420;
+      canvas.height = 220;
+      Object.assign(canvas.style, {
+        display: "block",
+        width: "420px",
+        height: "220px",
+        background: "#e9eef5",
+        border: "1px solid #97a0af",
+        borderRadius: "6px",
+      });
+      (window as unknown as { __e2eCanvasClicks: number }).__e2eCanvasClicks =
+        0;
+      canvas.addEventListener("click", () => {
+        (
+          window as unknown as { __e2eCanvasClicks: number }
+        ).__e2eCanvasClicks += 1;
+      });
+      card.appendChild(canvas);
+    });
+
+    await targetPage.bringToFront();
+    await targetPage.waitForFunction(() => document.hasFocus(), undefined, {
+      timeout: 2_000,
+    });
+
+    const popup = await openActionPopup(targetPage);
+    await popup.waitForSelector('[data-testid="record-panel"]');
+    const targetTabId = await popup.evaluate<number | undefined>(
+      "(async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id)()"
+    );
+    expect(targetTabId).toBeTruthy();
+
+    await popup.click('[data-testid="start-recording-btn"]');
+    await popup.dispose();
+
+    const session = await mediaProbe.waitForSession(targetTabId!);
+    const activeMedia = await mediaProbe.waitForActive(
+      session.id,
+      targetTabId!
+    );
+    expect(activeMedia.capture?.status).toBe("active");
+    expect(activeMedia.offscreenActive).toBe(true);
+
+    const markIssueButton = targetPage.locator("#__wbr_issue_btn__");
+    await expect(markIssueButton).toBeVisible({ timeout: 5_000 });
+
+    const expectedText = "画布渲染局部异常且按钮无响应";
+    const actualText = "拖拽框选画布异常区域并混合关联提交按钮";
+
+    await markIssueButton.click();
+
+    const expectedCard = targetPage.locator("#__wbr_expected_card__");
+    await expect(expectedCard).toBeVisible({ timeout: 3_000 });
+    await expectedCard.locator("[data-expected-input]").fill(expectedText);
+    await expectedCard.locator("[data-expected-confirm]").click();
+    await expect(expectedCard).toBeHidden();
+
+    const selectionOverlay = targetPage.locator("#__wbr_issue_selection__");
+    await expect(selectionOverlay).toBeVisible({ timeout: 3_000 });
+    await targetPage.waitForTimeout(200);
+    await expect(
+      selectionOverlay.locator('[data-selection-drag-hint="true"]')
+    ).toBeHidden();
+
+    const initialEvidence = await mediaProbe.persistedFullEvidence(session.id);
+    const initialInteractionCount = initialEvidence.interactions.length;
+    expect(
+      Number(
+        await targetPage
+          .locator('[data-testid="issue-target-click-count"]')
+          .textContent()
+      )
+    ).toBe(0);
+
+    // 步骤 A：单击 DOM 目标元素
+    const targetElement = targetPage.locator('[data-testid="issue-target"]');
+    await expect(targetElement).toBeVisible();
+    const targetBox = await targetElement.boundingBox();
+    expect(targetBox).toBeTruthy();
+    await targetPage.mouse.click(
+      targetBox!.x + targetBox!.width / 2,
+      targetBox!.y + targetBox!.height / 2
+    );
+
+    const getSelectionCount = () =>
+      targetPage.evaluate(() => {
+        const selection = document.querySelector("#__wbr_issue_selection__");
+        const btns = Array.from(
+          selection?.shadowRoot?.querySelectorAll("button") ?? []
+        );
+        const finishBtn = btns.find((b) => b.textContent?.includes("进入截图"));
+        return finishBtn?.textContent ?? "";
+      });
+
+    await expect
+      .poll(getSelectionCount, { timeout: 3_000 })
+      .toContain("进入截图 (1)");
+    expect(
+      Number(
+        await targetPage
+          .locator('[data-testid="issue-target-click-count"]')
+          .textContent()
+      )
+    ).toBe(0);
+
+    // 步骤 B：小于 10x10px 误拖忽略
+    const canvasLocator = targetPage.locator("#e2e-drag-canvas");
+    await canvasLocator.scrollIntoViewIfNeeded();
+    const canvasBox = await canvasLocator.boundingBox();
+    expect(canvasBox).toBeTruthy();
+
+    await targetPage.mouse.move(canvasBox!.x + 20, canvasBox!.y + 20);
+    await targetPage.mouse.down();
+    await targetPage.mouse.move(canvasBox!.x + 27, canvasBox!.y + 27, {
+      steps: 3,
+    });
+    await targetPage.mouse.up();
+
+    expect(await getSelectionCount()).toContain("进入截图 (1)");
+    expect(
+      await targetPage.evaluate(
+        () =>
+          (window as unknown as { __e2eCanvasClicks: number }).__e2eCanvasClicks
+      )
+    ).toBe(0);
+
+    // 步骤 C：反向拖拽框选 + 实时预览与尺寸徽标断言
+    const dragStartX = canvasBox!.x + 260;
+    const dragStartY = canvasBox!.y + 150;
+    const dragEndX = canvasBox!.x + 80;
+    const dragEndY = canvasBox!.y + 60;
+
+    await targetPage.mouse.move(dragStartX, dragStartY);
+    await targetPage.mouse.down();
+    await targetPage.mouse.move(dragEndX, dragEndY, { steps: 8 });
+
+    const previewWhileDragging = await targetPage.evaluate(() => {
+      const host = document.querySelector("#__wbr_issue_selection__");
+      const dragPreviewBox = host?.shadowRoot?.children[4] as
+        HTMLElement | undefined;
+      if (!dragPreviewBox) return null;
+      return {
+        display: dragPreviewBox.style.display,
+        badgeText: dragPreviewBox.textContent?.trim() ?? "",
+      };
+    });
+    expect(previewWhileDragging).toBeTruthy();
+    expect(previewWhileDragging!.display).toBe("block");
+    const sizeMatch =
+      previewWhileDragging!.badgeText.match(/(\d+)\s*[×x]\s*(\d+)/);
+    expect(
+      sizeMatch,
+      `badgeText="${previewWhileDragging!.badgeText}"`
+    ).toBeTruthy();
+    expect(Math.abs(Number(sizeMatch![1]) - 180)).toBeLessThanOrEqual(2);
+    expect(Math.abs(Number(sizeMatch![2]) - 90)).toBeLessThanOrEqual(2);
+
+    await targetPage.mouse.up();
+
+    const previewAfterUp = await targetPage.evaluate(() => {
+      const host = document.querySelector("#__wbr_issue_selection__");
+      const dragPreviewBox = host?.shadowRoot?.children[4] as
+        HTMLElement | undefined;
+      return dragPreviewBox?.style.display ?? null;
+    });
+    expect(previewAfterUp).toBe("none");
+
+    await expect
+      .poll(getSelectionCount, { timeout: 3_000 })
+      .toContain("进入截图 (2)");
+    expect(
+      await targetPage.evaluate(
+        () =>
+          (window as unknown as { __e2eCanvasClicks: number }).__e2eCanvasClicks
+      )
+    ).toBe(0);
+    const evidenceDuringSelect = await mediaProbe.persistedFullEvidence(
+      session.id
+    );
+    expect(evidenceDuringSelect.interactions.length).toBe(
+      initialInteractionCount
+    );
+
+    // 步骤 D：新增第 3 个区域并用 ✕ 独立删除
+    await targetPage.mouse.move(canvasBox!.x + 280, canvasBox!.y + 40);
+    await targetPage.mouse.down();
+    await targetPage.mouse.move(canvasBox!.x + 360, canvasBox!.y + 100, {
+      steps: 6,
+    });
+    await targetPage.mouse.up();
+
+    await expect
+      .poll(getSelectionCount, { timeout: 3_000 })
+      .toContain("进入截图 (3)");
+
+    const removeThirdBtn = selectionOverlay
+      .locator(".wbr-selection-remove-btn")
+      .nth(2);
+    await expect(removeThirdBtn).toBeVisible();
+    await removeThirdBtn.click();
+
+    await expect
+      .poll(getSelectionCount, { timeout: 3_000 })
+      .toContain("进入截图 (2)");
+    expect(
+      await selectionOverlay.locator(".wbr-selection-remove-btn").count()
+    ).toBe(2);
+
+    // 步骤 E：进入 IssueEditor 保存并校验 IndexedDB 持久化契约
+    const finishBtn = selectionOverlay.locator("button", {
+      hasText: "进入截图 (2)",
+    });
+    await expect(finishBtn).toBeVisible();
+    await finishBtn.click();
+
+    const issueEditor = targetPage.locator("#__wbr_issue_editor__");
+    await expect(issueEditor).toBeVisible({ timeout: 5_000 });
+    const editorImage = issueEditor.locator("[data-issue-image]");
+    await expect(editorImage).toBeVisible();
+    await expect
+      .poll(
+        () =>
+          editorImage.evaluate((img) => {
+            const el = img as HTMLImageElement;
+            return el.complete && el.naturalWidth > 0 && el.naturalHeight > 0;
+          }),
+        { timeout: 5_000 }
+      )
+      .toBe(true);
+
+    await issueEditor.locator("[data-issue-actual]").fill(actualText);
+    await issueEditor.locator("[data-issue-save]").click();
+
+    await expect(issueEditor).toBeHidden({ timeout: 5_000 });
+    await expect(selectionOverlay).toBeHidden({ timeout: 5_000 });
+
+    await mediaProbe.waitForEvidenceCounts(session.id, { issueSceneCount: 1 });
+    const evidenceAfterSave = await mediaProbe.persistedFullEvidence(
+      session.id
+    );
+    expect(evidenceAfterSave.issueScenes.length).toBe(1);
+    const recordedScene = evidenceAfterSave.issueScenes[0]!;
+    expect(recordedScene.status).toBe("complete");
+    expect(recordedScene.targets?.length).toBe(2);
+
+    const domTarget = recordedScene.targets?.[0];
+    expect(domTarget?.element.id).toBe("issue-target-element");
+    expect(
+      domTarget?.selectionKind === undefined ||
+        domTarget?.selectionKind === "element"
+    ).toBe(true);
+
+    const regionTarget = recordedScene.targets?.[1];
+    expect(regionTarget?.selectionKind).toBe("region");
+    const regionBox = regionTarget?.element.boundingBox;
+    expect(regionBox).toBeTruthy();
+    expect(Math.abs(regionBox!.x - dragEndX)).toBeLessThanOrEqual(2);
+    expect(Math.abs(regionBox!.y - dragEndY)).toBeLessThanOrEqual(2);
+    expect(Math.abs(regionBox!.width - 180)).toBeLessThanOrEqual(2);
+    expect(Math.abs(regionBox!.height - 90)).toBeLessThanOrEqual(2);
+    expect(regionBox!.width).toBeLessThan(canvasBox!.width - 50);
+
+    // 步骤 F：停止录制清理
+    const stopBtn = targetPage.locator("#__wbr_stop_btn__");
+    await expect(stopBtn).toBeVisible();
+    await stopBtn.click();
+    const exportedDownload = await mediaProbe.waitForExportDownload();
+    expect(exportedDownload.state).toBe("complete");
+    expect(await mediaProbe.waitForOverlayRemoved(targetPage)).toBe(true);
+    logE2e("ISSUE-002 drag-box region selection E2E passed!");
+  });
+
+  test("ISSUE-003: selection drag hint shows on first use and permanently silences after drag, dismiss, or 3 views", async ({
+    context,
+    serviceWorker,
+    openActionPopup,
+    mediaProbe,
+    serverUrl,
+  }) => {
+    const issuePageUrl = serverUrl.replace("mock-page.html", "issue-page.html");
+
+    let targetPage = context.pages()[0];
+    if (!targetPage) targetPage = await context.newPage();
+    await targetPage.goto(issuePageUrl);
+    await targetPage.bringToFront();
+    await targetPage.waitForFunction(() => document.hasFocus(), undefined, {
+      timeout: 2_000,
+    });
+
+    const popup = await openActionPopup(targetPage);
+    await popup.waitForSelector('[data-testid="record-panel"]');
+    const targetTabId = await popup.evaluate<number | undefined>(
+      "(async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id)()"
+    );
+    expect(targetTabId).toBeTruthy();
+
+    await popup.click('[data-testid="start-recording-btn"]');
+    await popup.dispose();
+
+    const session = await mediaProbe.waitForSession(targetTabId!);
+    await mediaProbe.waitForActive(session.id, targetTabId!);
+
+    const markIssueButton = targetPage.locator("#__wbr_issue_btn__");
+    await expect(markIssueButton).toBeVisible({ timeout: 5_000 });
+
+    const resetDragHintState = async () => {
+      await serviceWorker.evaluate(async () => {
+        await chrome.storage.local.remove("selectionDragHintState");
+      });
+    };
+
+    const readDragHintState = async () =>
+      serviceWorker.evaluate(async () => {
+        const stored = await chrome.storage.local.get([
+          "selectionDragHintState",
+        ]);
+        return stored?.selectionDragHintState as
+          | { usedDrag?: boolean; dismissed?: boolean; seenCount?: number }
+          | undefined;
+      });
+
+    const selectionOverlay = targetPage.locator("#__wbr_issue_selection__");
+    const dragHintToast = selectionOverlay.locator(
+      '[data-selection-drag-hint="true"]'
+    );
+
+    const openSelectionOverlay = async () => {
+      await expect(markIssueButton).toBeEnabled({ timeout: 3_000 });
+      await markIssueButton.click();
+      const expectedCard = targetPage.locator("#__wbr_expected_card__");
+      await expect(expectedCard).toBeVisible({ timeout: 3_000 });
+      await expectedCard.locator("[data-expected-skip]").click();
+      await expect(expectedCard).toBeHidden();
+      await expect(selectionOverlay).toBeVisible({ timeout: 3_000 });
+    };
+
+    const cancelSelectionOverlay = async () => {
+      const cancelBtn = selectionOverlay.locator("button", {
+        hasText: /^(取消|Cancel)$/,
+      });
+      await cancelBtn.click();
+      await expect(selectionOverlay).toBeHidden({ timeout: 3_000 });
+    };
+
+    // 路径 1：首次展示 -> 完成一次拖拽框选 -> 立即隐藏且永久静默
+    await resetDragHintState();
+    await openSelectionOverlay();
+    await expect(dragHintToast).toBeVisible({ timeout: 3_000 });
+    await expect(dragHintToast).toContainText(/拖拽|drag/i);
+    await expect
+      .poll(async () => (await readDragHintState())?.seenCount, {
+        timeout: 3_000,
+      })
+      .toBe(1);
+
+    const cardBox = await targetPage.locator(".card").boundingBox();
+    expect(cardBox).toBeTruthy();
+    const dragX1 = cardBox!.x + 220;
+    const dragY1 = cardBox!.y + cardBox!.height - 95;
+    await targetPage.mouse.move(dragX1, dragY1);
+    await targetPage.mouse.down();
+    await targetPage.mouse.move(dragX1 + 120, dragY1 + 70, { steps: 6 });
+    await targetPage.mouse.up();
+
+    await expect(dragHintToast).toBeHidden();
+    await expect
+      .poll(async () => (await readDragHintState())?.usedDrag, {
+        timeout: 3_000,
+      })
+      .toBe(true);
+    await cancelSelectionOverlay();
+
+    // 再次进入：因已 usedDrag=true，不再弹出
+    await openSelectionOverlay();
+    await targetPage.waitForTimeout(250);
+    await expect(dragHintToast).toBeHidden();
+    await cancelSelectionOverlay();
+
+    // 路径 2：点击 ✕ 关闭 -> 立即隐藏、不误触发底层点击且永久静默
+    await resetDragHintState();
+    await openSelectionOverlay();
+    await expect(dragHintToast).toBeVisible({ timeout: 3_000 });
+    await dragHintToast.locator("button").click();
+    await expect(dragHintToast).toBeHidden();
+    await expect
+      .poll(async () => (await readDragHintState())?.dismissed, {
+        timeout: 3_000,
+      })
+      .toBe(true);
+    expect(
+      Number(
+        await targetPage
+          .locator('[data-testid="issue-target-click-count"]')
+          .textContent()
+      )
+    ).toBe(0);
+    await expect(
+      selectionOverlay.locator("button", { hasText: "(0)" })
+    ).toBeVisible();
+    await cancelSelectionOverlay();
+
+    // 再次进入：因已 dismissed=true，不再弹出
+    await openSelectionOverlay();
+    await targetPage.waitForTimeout(250);
+    await expect(dragHintToast).toBeHidden();
+    await cancelSelectionOverlay();
+
+    // 路径 3：仅查看不拖拽累计满 3 次 -> 第 4 次起自动静默
+    await resetDragHintState();
+    for (let i = 1; i <= 3; i++) {
+      await openSelectionOverlay();
+      await expect(dragHintToast).toBeVisible({ timeout: 3_000 });
+      await expect
+        .poll(async () => (await readDragHintState())?.seenCount, {
+          timeout: 3_000,
+        })
+        .toBe(i);
+      await cancelSelectionOverlay();
+    }
+
+    await openSelectionOverlay();
+    await targetPage.waitForTimeout(250);
+    await expect(dragHintToast).toBeHidden();
+    await cancelSelectionOverlay();
+
+    // 停止录制清理
+    const stopBtn = targetPage.locator("#__wbr_stop_btn__");
+    await expect(stopBtn).toBeVisible();
+    await stopBtn.click();
+    const exportedDownload = await mediaProbe.waitForExportDownload();
+    expect(exportedDownload.state).toBe("complete");
+    expect(await mediaProbe.waitForOverlayRemoved(targetPage)).toBe(true);
+    logE2e("ISSUE-003 selection drag hint E2E passed!");
   });
 });

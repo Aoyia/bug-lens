@@ -1768,13 +1768,13 @@
     "message": "Press Enter to capture screenshot"
   },
   "selectedCountHint": {
-    "message": "Selected $COUNT$ elements · click to add more · Enter to capture",
+    "message": "Marked $COUNT$ · click or drag to add more · Enter to capture",
     "placeholders": {
       "count": { "content": "$1" }
     }
   },
   "markModeHint": {
-    "message": "Mark mode ($CURRENT$) · click to select elements · Enter to capture",
+    "message": "Mark mode ($CURRENT$) · click element or drag box · Enter to capture",
     "placeholders": {
       "current": { "content": "$1" }
     }
@@ -2533,10 +2533,19 @@
     "message": "Export AI Prompt"
   },
   "selectionModePick": {
-    "message": "Pick"
+    "message": "Mark"
   },
   "selectionModeScroll": {
     "message": "Scroll"
+  },
+  "selectionDragHintDesktop": {
+    "message": "Tip: Click an element or drag to box any area, then press Enter or click Screenshot"
+  },
+  "selectionDragHintMobile": {
+    "message": "Tip: Tap an element or drag to box an area, then tap Screenshot"
+  },
+  "selectionDragHintDismiss": {
+    "message": "Dismiss tip"
   },
   "selectionMoveTop": {
     "message": "Move to top"

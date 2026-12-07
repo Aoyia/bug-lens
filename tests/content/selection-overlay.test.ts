@@ -29,6 +29,9 @@ test("selection-overlay 的本地化键在 en 与 zh_CN 字典中均存在且非
       "selectionModeScroll",
       "selectionMoveTop",
       "selectionMoveBottom",
+      "selectionDragHintDesktop",
+      "selectionDragHintMobile",
+      "selectionDragHintDismiss",
     ]) {
       assert.ok(dict[key], `${locale} 缺少 ${key}`);
       assert.ok(
@@ -135,6 +138,7 @@ function createMockHarness(viewportWidth = 1024, viewportHeight = 768) {
   const created: any[] = [];
   const windowListeners: Record<string, Function[]> = {};
   const sentMessages: any[] = [];
+  const storageData: Record<string, any> = {};
 
   class MockElement {}
   class MockHTMLElement extends MockElement {}
@@ -289,10 +293,18 @@ function createMockHarness(viewportWidth = 1024, viewportHeight = 768) {
         enterScreenshot: { message: "进入截图 ($1$)" },
         selectedCountHint: { message: "已选 $1$ 个元素" },
         markModeHint: { message: "点击选择元素 ($1$)" },
-        selectionModePick: { message: "选元素" },
+        selectionModePick: { message: "标记" },
         selectionModeScroll: { message: "滚页面" },
         selectionMoveTop: { message: "移至顶部" },
         selectionMoveBottom: { message: "移至底部" },
+        selectionDragHintDesktop: {
+          message:
+            "提示：除点击元素外，可按住拖拽自由框选，选完按回车或点「进入截图」",
+        },
+        selectionDragHintMobile: {
+          message: "提示：轻点选元素，或按住滑动框选区域，完成后点「进入截图」",
+        },
+        selectionDragHintDismiss: { message: "不再提示" },
         clearShort: { message: "清空" },
         cancelShort: { message: "取消" },
         removeSelectionMark: { message: "移除该标记" },
@@ -326,6 +338,20 @@ function createMockHarness(viewportWidth = 1024, viewportHeight = 768) {
   };
   (globalThis as any).location = { href: "https://example.com/" };
   (globalThis as any).chrome = {
+    storage: {
+      local: {
+        get: async (keys: string[]) => {
+          const out: Record<string, any> = {};
+          for (const k of keys) {
+            if (k in storageData) out[k] = storageData[k];
+          }
+          return out;
+        },
+        set: async (items: Record<string, any>) => {
+          Object.assign(storageData, items);
+        },
+      },
+    },
     runtime: {
       sendMessage: async (msg: any) => {
         sentMessages.push(msg);
@@ -358,6 +384,7 @@ function createMockHarness(viewportWidth = 1024, viewportHeight = 768) {
     mockWindow,
     windowListeners,
     sentMessages,
+    storageData,
     targetA,
     targetB,
     setPointTarget: (t: any) => {
@@ -853,5 +880,600 @@ test("selection-overlay: 动态视口变更时 (PC <-> Mobile) 自适应切换�
     overlay.close();
   } finally {
     harness.cleanup();
+  }
+});
+
+test("region-target-resolver: 正/反向归一化、边界钳制、5px/10px 阈值与 LCA 锚点解析", async () => {
+  const {
+    DRAG_THRESHOLD_PX,
+    MIN_REGION_SIZE_PX,
+    buildRegionTargetSnapshot,
+    isDragExceededThreshold,
+    isValidRegionRect,
+    normalizeDragRect,
+    resolveRegionAnchorElement,
+  } =
+    await import("../../src/entrypoints/content/collector/region-target-resolver.ts");
+
+  assert.equal(DRAG_THRESHOLD_PX, 5);
+  assert.equal(MIN_REGION_SIZE_PX, 10);
+  assert.equal(
+    isDragExceededThreshold({ x: 100, y: 100 }, { x: 104, y: 104 }),
+    false
+  );
+  assert.equal(
+    isDragExceededThreshold({ x: 100, y: 100 }, { x: 105, y: 100 }),
+    true
+  );
+
+  // 反向拖拽且超出视口边界时自动归一化并钳制
+  const rect = normalizeDragRect(
+    { x: 420, y: 310 },
+    { x: -20, y: 120 },
+    { width: 400, height: 300 }
+  );
+  assert.deepEqual(rect, { left: 0, top: 120, width: 400, height: 180 });
+  assert.equal(isValidRegionRect(rect), true);
+  assert.equal(
+    isValidRegionRect({ left: 10, top: 10, width: 9, height: 24 }),
+    false
+  );
+
+  // 五点采样 LCA 与空区域兜底
+  const container: any = {
+    tagName: "DIV",
+    id: "card",
+    classList: [],
+    parentElement: null,
+    getAttribute: () => null,
+    getBoundingClientRect: () => ({
+      left: 50,
+      top: 50,
+      width: 300,
+      height: 200,
+    }),
+    contains: (node: any) => node === childA || node === childB,
+  };
+  const childA: any = {
+    tagName: "SPAN",
+    id: "",
+    classList: [],
+    parentElement: container,
+    getAttribute: () => null,
+    getBoundingClientRect: () => ({
+      left: 80,
+      top: 80,
+      width: 60,
+      height: 30,
+    }),
+    contains: () => false,
+  };
+  const childB: any = {
+    tagName: "BUTTON",
+    id: "",
+    classList: [],
+    parentElement: container,
+    getAttribute: () => null,
+    getBoundingClientRect: () => ({
+      left: 180,
+      top: 140,
+      width: 80,
+      height: 40,
+    }),
+    contains: () => false,
+  };
+  const fallbackBody: any = {
+    tagName: "BODY",
+    id: "",
+    classList: [],
+    parentElement: null,
+    getAttribute: () => null,
+    getBoundingClientRect: () => ({
+      left: 0,
+      top: 0,
+      width: 800,
+      height: 600,
+    }),
+  };
+
+  const multiAnchor = resolveRegionAnchorElement(
+    { left: 60, top: 60, width: 220, height: 140 },
+    (x, y) => (x < 170 && y < 130 ? childA : childB),
+    fallbackBody
+  );
+  assert.equal(multiAnchor, container, "多元素命中应解析为最小公共祖先");
+
+  const emptyAnchor = resolveRegionAnchorElement(
+    { left: 60, top: 60, width: 120, height: 80 },
+    () => fallbackBody,
+    fallbackBody
+  );
+  assert.equal(emptyAnchor, fallbackBody, "仅命中退化根元素时应回退至 body");
+
+  // 快照组装：保留锚点特征同时将 boundingBox 覆写为手拉矩形并标 selectionKind: "region"
+  const harness = createMockHarness(1024, 768);
+  try {
+    const snap = buildRegionTargetSnapshot(
+      { left: 100, top: 150, width: 240, height: 90 },
+      harness.targetA,
+      "safe"
+    );
+    assert.equal(snap.selectionKind, "region");
+    assert.equal(snap.element.tagName, "button");
+    assert.deepEqual(snap.element.boundingBox, {
+      x: 100,
+      y: 150,
+      width: 240,
+      height: 90,
+    });
+
+    const noAnchorSnap = buildRegionTargetSnapshot(
+      { left: 12, top: 34, width: 56, height: 78 },
+      undefined,
+      "safe"
+    );
+    assert.equal(noAnchorSnap.selectionKind, "region");
+    assert.equal(noAnchorSnap.element.tagName, "region");
+    assert.deepEqual(noAnchorSnap.element.boundingBox, {
+      x: 12,
+      y: 34,
+      width: 56,
+      height: 78,
+    });
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test("selection-overlay: 拖拽自由框选、后置 click 抑制、误拖忽略与实时尺寸角标", async () => {
+  const harness = createMockHarness(1000, 800);
+  const { SelectionOverlay } =
+    await import("../../src/entrypoints/content/collector/selection-overlay.ts");
+
+  const dispatchWindow = (type: string, event: any) => {
+    for (const fn of [...(harness.windowListeners[type] || [])]) {
+      fn(event);
+    }
+  };
+
+  try {
+    let completed = 0;
+    const overlay = new SelectionOverlay({
+      getSession: () => ({
+        sessionId: "sess-drag",
+        nonce: "nonce-drag",
+        privacyMode: "safe",
+      }),
+      onCaptureComplete: () => {
+        completed += 1;
+      },
+      onCancel: () => {},
+      onError: () => {},
+      getEditorElement: () => undefined,
+      shortcutKeyText: "Option+S",
+    });
+
+    overlay.open();
+    const layer = overlay.element as any;
+    const shadow = layer.shadowRoot;
+    const boxesContainer = shadow.children[1];
+    const hint = shadow.children[2];
+    const dragPreviewBox = shadow.children[4];
+    const dragSizeBadge = dragPreviewBox.children[0];
+
+    // 1. 误拖：位移达到 5px 但最终宽高 < 10px（回拉缩到 8x8）→ 静默忽略且抑制紧随 click
+    layer.listeners["pointerdown"]?.[0]?.({
+      button: 0,
+      pointerId: 1,
+      clientX: 200,
+      clientY: 200,
+      stopPropagation() {},
+    });
+    dispatchWindow("pointermove", { clientX: 240, clientY: 240 });
+    assert.equal(dragPreviewBox.style.display, "block");
+    assert.equal(dragSizeBadge.textContent, "40 × 40");
+    dispatchWindow("pointerup", { clientX: 208, clientY: 208 });
+    assert.equal(dragPreviewBox.style.display, "none");
+    assert.equal(boxesContainer.children.length, 0);
+
+    // 紧随的原生 click 必须被抑制，不能误添加 DOM 元素
+    layer.listeners["click"]?.[0]?.({
+      button: 0,
+      clientX: 208,
+      clientY: 208,
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    assert.equal(boxesContainer.children.length, 0);
+
+    // 2. 有效反向拖拽：(400, 300) -> (100, 120) 生成 300×180 区域框
+    layer.listeners["pointerdown"]?.[0]?.({
+      button: 0,
+      pointerId: 2,
+      clientX: 400,
+      clientY: 300,
+      stopPropagation() {},
+    });
+    dispatchWindow("pointermove", { clientX: 100, clientY: 120 });
+    assert.equal(dragPreviewBox.style.left, "100px");
+    assert.equal(dragPreviewBox.style.top, "120px");
+    assert.equal(dragSizeBadge.textContent, "300 × 180");
+    dispatchWindow("pointerup", { clientX: 100, clientY: 120 });
+    layer.listeners["click"]?.[0]?.({
+      button: 0,
+      clientX: 100,
+      clientY: 120,
+      preventDefault() {},
+      stopPropagation() {},
+    });
+
+    assert.equal(boxesContainer.children.length, 1);
+    const regionBoxEl = boxesContainer.children[0];
+    assert.equal(regionBoxEl.style.left, "100px");
+    assert.equal(regionBoxEl.style.top, "120px");
+    assert.equal(regionBoxEl.style.width, "300px");
+    assert.equal(regionBoxEl.style.height, "180px");
+
+    // 3. 回车或点击完成提交，校验发出的 target 与 targetBox
+    const finishBtn = hint.children[2].children[0];
+    finishBtn.listeners["click"]?.[0]?.({
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    await new Promise((r) => setTimeout(r, 10));
+
+    assert.equal(completed, 1);
+    assert.equal(harness.sentMessages.length, 1);
+    const payload = harness.sentMessages[0].payload;
+    assert.equal(payload.target.selectionKind, "region");
+    assert.deepEqual(payload.target.element.boundingBox, {
+      x: 100,
+      y: 120,
+      width: 300,
+      height: 180,
+    });
+    assert.deepEqual(payload.annotation.targetBox, {
+      xRatio: 0.1,
+      yRatio: 0.15,
+      widthRatio: 0.3,
+      heightRatio: 0.225,
+    });
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test("selection-overlay: 混选 DOM + 自由框、滚动同步、移动端 scroll 隔离与 Esc 清理", async () => {
+  const harness = createMockHarness(375, 667);
+  const { SelectionOverlay } =
+    await import("../../src/entrypoints/content/collector/selection-overlay.ts");
+  const { sanitizeIssueScene } =
+    await import("../../src/domain/privacy-policy.ts");
+
+  const dispatchWindow = (type: string, event: any) => {
+    for (const fn of [...(harness.windowListeners[type] || [])]) {
+      fn(event);
+    }
+  };
+
+  try {
+    const overlay = new SelectionOverlay({
+      getSession: () => ({
+        sessionId: "sess-mix",
+        nonce: "nonce-mix",
+        privacyMode: "safe",
+      }),
+      onCaptureComplete: () => {},
+      onCancel: () => {},
+      onError: () => {},
+      getEditorElement: () => undefined,
+      shortcutKeyText: "Option+S",
+    });
+
+    overlay.open();
+    const layer = overlay.element as any;
+    const shadow = layer.shadowRoot;
+    const boxesContainer = shadow.children[1];
+    const hint = shadow.children[2];
+    const modeToggleGroup = hint.children[0];
+    const pickBtn = modeToggleGroup.children[0];
+    const scrollBtn = modeToggleGroup.children[1];
+
+    // 1. 先点选一个 DOM 元素
+    layer.listeners["click"]?.[0]?.({
+      button: 0,
+      clientX: 40,
+      clientY: 130,
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    assert.equal(boxesContainer.children.length, 1);
+
+    // 2. 再拖拽添加一个自由框选区域 (40, 200) -> (180, 300)
+    layer.listeners["pointerdown"]?.[0]?.({
+      button: 0,
+      pointerId: 3,
+      clientX: 40,
+      clientY: 200,
+      stopPropagation() {},
+    });
+    dispatchWindow("pointermove", { clientX: 180, clientY: 300 });
+    dispatchWindow("pointerup", { clientX: 180, clientY: 300 });
+    assert.equal(boxesContainer.children.length, 2);
+
+    const domBoxEl = boxesContainer.children[0];
+    const regionBoxEl = boxesContainer.children[1];
+
+    // 3. 切到 scroll 模式禁止拉框并向下滚动 80px，验证自由框按文档坐标同步上移
+    scrollBtn.listeners["click"]?.[0]?.({
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    layer.listeners["pointerdown"]?.[0]?.({
+      button: 0,
+      pointerId: 4,
+      clientX: 10,
+      clientY: 10,
+      stopPropagation() {},
+    });
+    assert.equal(
+      (harness.windowListeners["pointermove"] || []).length,
+      0,
+      "scroll 模式下不应挂载 window 拖拽监听"
+    );
+
+    harness.mockWindow.scrollY = 80;
+    dispatchWindow("scroll", {});
+    assert.equal(regionBoxEl.style.top, "120px");
+    assert.equal(regionBoxEl.style.display, "block");
+
+    // 滚出顶部视口时自动隐藏
+    harness.mockWindow.scrollY = 400;
+    dispatchWindow("scroll", {});
+    assert.equal(regionBoxEl.style.display, "none");
+
+    // 滚回并切回 pick，点击自由框删除按钮仅移除第二个，保留第一个 DOM 标记
+    harness.mockWindow.scrollY = 0;
+    dispatchWindow("scroll", {});
+    pickBtn.listeners["click"]?.[0]?.({
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    const regionRemoveBtn = regionBoxEl.children[0];
+    regionRemoveBtn.listeners["click"]?.[0]?.({
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    assert.equal(boxesContainer.children.length, 1);
+    assert.equal(boxesContainer.children[0], domBoxEl);
+
+    // 4. 拖拽中途按 Escape 关闭：必须清理 window 拖拽监听器
+    layer.listeners["pointerdown"]?.[0]?.({
+      button: 0,
+      pointerId: 5,
+      clientX: 60,
+      clientY: 220,
+      stopPropagation() {},
+    });
+    dispatchWindow("pointermove", { clientX: 140, clientY: 290 });
+    assert.equal((harness.windowListeners["pointermove"] || []).length, 1);
+    dispatchWindow("keydown", {
+      key: "Escape",
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    assert.equal(overlay.isActive, false);
+    assert.equal((harness.windowListeners["pointermove"] || []).length, 0);
+    assert.equal((harness.windowListeners["pointerup"] || []).length, 0);
+
+    // 5. 隐私脱敏透传 selectionKind: "region"
+    const sanitized = sanitizeIssueScene(
+      {
+        id: "scene-region",
+        sessionId: "sess-mix",
+        status: "draft",
+        observedAtEpochMs: 1,
+        page: {
+          url: "https://example.com/",
+          title: "Test",
+          frameId: 0,
+          viewport: { width: 375, height: 667 },
+          scrollX: 0,
+          scrollY: 0,
+          devicePixelRatio: 2,
+        },
+        target: {
+          capturedAtEpochMs: 1,
+          selectionKind: "region",
+          element: {
+            tagName: "canvas",
+            classNames: [],
+            attributes: {},
+            boundingBox: { x: 40, y: 200, width: 140, height: 100 },
+            locators: [],
+          },
+          ancestors: [],
+          state: {},
+          computedStyle: {},
+        },
+        annotation: {
+          type: "arrow-box",
+          color: "#ef233c",
+          point: { xRatio: 0.3, yRatio: 0.4 },
+        },
+        screenshot: { status: "pending" },
+        issues: [],
+      },
+      "safe"
+    );
+    assert.equal(sanitized.target.selectionKind, "region");
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test("selection-drag-hint: 纯状态机满足“用过一次/点关闭/满3次即永久静默”", async () => {
+  const {
+    SELECTION_DRAG_HINT_MAX_VIEWS,
+    nextSelectionDragHintStateOnDismiss,
+    nextSelectionDragHintStateOnShow,
+    nextSelectionDragHintStateOnUsedDrag,
+    shouldShowSelectionDragHint,
+  } =
+    await import("../../src/entrypoints/content/collector/selection-drag-hint.ts");
+
+  assert.equal(shouldShowSelectionDragHint(undefined), true);
+  assert.equal(shouldShowSelectionDragHint({}), true);
+
+  let state = nextSelectionDragHintStateOnShow(undefined);
+  assert.equal(state.seenCount, 1);
+  assert.equal(shouldShowSelectionDragHint(state), true);
+
+  state = nextSelectionDragHintStateOnShow(state);
+  assert.equal(state.seenCount, 2);
+  assert.equal(shouldShowSelectionDragHint(state), true);
+
+  state = nextSelectionDragHintStateOnShow(state);
+  assert.equal(state.seenCount, SELECTION_DRAG_HINT_MAX_VIEWS);
+  assert.equal(shouldShowSelectionDragHint(state), false);
+
+  const usedState = nextSelectionDragHintStateOnUsedDrag({ seenCount: 1 });
+  assert.equal(usedState.usedDrag, true);
+  assert.equal(shouldShowSelectionDragHint(usedState), false);
+
+  const dismissedState = nextSelectionDragHintStateOnDismiss({ seenCount: 1 });
+  assert.equal(dismissedState.dismissed, true);
+  assert.equal(shouldShowSelectionDragHint(dismissedState), false);
+});
+
+test("selection-overlay: 首次引导气泡在拖拽框选或点击关闭后立即隐藏且永久静默，并在截图前强制隐藏", async () => {
+  const flushMicrotasks = () =>
+    new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  // 场景 A：首次展示 -> 完成一次拖拽框选 -> 立即隐藏且写入 usedDrag=true -> 再次打开永久静默
+  const harnessA = createMockHarness(1024, 768);
+  const { SelectionOverlay } =
+    await import("../../src/entrypoints/content/collector/selection-overlay.ts");
+  const { SELECTION_DRAG_HINT_STORAGE_KEY } =
+    await import("../../src/entrypoints/content/collector/selection-drag-hint.ts");
+
+  try {
+    const overlay = new SelectionOverlay({
+      getSession: () => ({
+        sessionId: "sess-hint-a",
+        nonce: "nonce-a",
+        privacyMode: "safe",
+      }),
+      onCaptureComplete: () => {},
+      onCancel: () => {},
+      onError: () => {},
+      shortcutKeyText: "Alt+Shift+R",
+      getEditorElement: () => undefined,
+    });
+
+    overlay.open();
+    await flushMicrotasks();
+
+    const layer = overlay.element as any;
+    const shadow = layer.shadowRoot;
+    assert.equal(shadow.children.length, 6);
+    const dragHintToast = shadow.children[5];
+    assert.equal(
+      dragHintToast.getAttribute("data-selection-drag-hint"),
+      "true"
+    );
+    assert.equal(dragHintToast.style.display, "flex");
+    assert.equal(
+      harnessA.storageData[SELECTION_DRAG_HINT_STORAGE_KEY]?.seenCount,
+      1
+    );
+
+    // 拖拽框选
+    layer.listeners["pointerdown"]?.[0]?.({
+      button: 0,
+      pointerId: 10,
+      clientX: 30,
+      clientY: 140,
+      stopPropagation() {},
+    });
+    const dispatchWin = (type: string, ev: any) => {
+      for (const fn of [...(harnessA.windowListeners[type] || [])]) fn(ev);
+    };
+    dispatchWin("pointermove", { clientX: 160, clientY: 220 });
+    assert.equal(dragHintToast.style.display, "none");
+    dispatchWin("pointerup", { clientX: 160, clientY: 220 });
+    await flushMicrotasks();
+
+    assert.equal(
+      harnessA.storageData[SELECTION_DRAG_HINT_STORAGE_KEY]?.usedDrag,
+      true
+    );
+
+    // 点击「进入截图」触发 captureMulti，验证截图前 dragHintToast 隐藏
+    const finishBtn = shadow.children[2].children[2].children[0];
+    finishBtn.listeners["click"]?.[0]?.({
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    assert.equal(dragHintToast.style.display, "none");
+
+    // 再次打开：因已 usedDrag=true，永久不再展示
+    overlay.open();
+    await flushMicrotasks();
+    const layer2 = overlay.element as any;
+    const dragHintToast2 = layer2.shadowRoot.children[5];
+    assert.equal(dragHintToast2.style.display, "none");
+    overlay.close();
+  } finally {
+    harnessA.cleanup();
+  }
+
+  // 场景 B：首次展示 -> 点击 ✕ 关闭按钮 -> 立即隐藏、写入 dismissed=true、再次打开永久静默
+  const harnessB = createMockHarness(375, 667);
+  try {
+    const overlay = new SelectionOverlay({
+      getSession: () => ({
+        sessionId: "sess-hint-b",
+        nonce: "nonce-b",
+        privacyMode: "safe",
+      }),
+      onCaptureComplete: () => {},
+      onCancel: () => {},
+      onError: () => {},
+      shortcutKeyText: "Alt+Shift+R",
+      getEditorElement: () => undefined,
+    });
+
+    overlay.open();
+    await flushMicrotasks();
+
+    const layer = overlay.element as any;
+    const dragHintToast = layer.shadowRoot.children[5];
+    assert.equal(dragHintToast.style.display, "flex");
+    assert.equal(dragHintToast.style.bottom, "58px");
+
+    const closeBtn = dragHintToast.children[1];
+    closeBtn.listeners["click"]?.[0]?.({
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    await flushMicrotasks();
+
+    assert.equal(dragHintToast.style.display, "none");
+    assert.equal(
+      harnessB.storageData[SELECTION_DRAG_HINT_STORAGE_KEY]?.dismissed,
+      true
+    );
+    overlay.close();
+
+    overlay.open();
+    await flushMicrotasks();
+    assert.equal(
+      (overlay.element!.shadowRoot!.children[5] as HTMLElement).style.display,
+      "none"
+    );
+    overlay.close();
+  } finally {
+    harnessB.cleanup();
   }
 });

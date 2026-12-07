@@ -635,6 +635,7 @@ export const test = base.extend<ExtensionFixtures>({
     await serviceWorker.evaluate(async () => {
       await chrome.storage.local.set({
         skipOnboardingGuide: true,
+        selectionDragHintState: { usedDrag: true },
       });
     });
     logE2e("Pre-configured E2E storage: install onboarding page bypassed");

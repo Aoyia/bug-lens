@@ -10,6 +10,24 @@ import {
   pageElementAtPoint,
   isWidgetElement,
 } from "./dom-snapshot";
+import {
+  buildRegionTargetSnapshot,
+  isDragExceededThreshold,
+  isValidRegionRect,
+  normalizeDragRect,
+  resolveRegionAnchorElement,
+  type ViewportRect,
+} from "./region-target-resolver";
+import {
+  nextSelectionDragHintStateOnDismiss,
+  nextSelectionDragHintStateOnShow,
+  nextSelectionDragHintStateOnUsedDrag,
+  readSelectionDragHintState,
+  SELECTION_DRAG_HINT_AUTO_HIDE_MS,
+  shouldShowSelectionDragHint,
+  writeSelectionDragHintState,
+  type SelectionDragHintState,
+} from "./selection-drag-hint";
 import { t } from "../../../shared/i18n";
 import {
   lockViewportScroll,
@@ -22,7 +40,14 @@ import {
 } from "../../../shared/ui/mobile-emulation-mode";
 
 export type SelectedTargetItem = {
-  element: Element;
+  kind: "element" | "region";
+  element?: Element;
+  docRect?: {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  };
   target: TargetDomSnapshot;
   box: {
     xRatio: number;
@@ -68,6 +93,7 @@ export class SelectionOverlay {
   private scrollLockController: ScrollLockController | undefined;
   private unobserveMode: (() => void) | undefined;
   private unobserveScroll: (() => void) | undefined;
+  private dragCleanup: (() => void) | undefined;
 
   private isMobileMode = false;
   private isDockedTop = false;
@@ -318,16 +344,160 @@ export class SelectionOverlay {
 
     btnGroup.append(finishBtn, clearBtn, cancelBtn, flipBtn);
     hint.append(modeToggleGroup, statusText, btnGroup);
-    shadow.append(outline, boxesContainer, hint, styleEl);
+
+    const dragPreviewBox = document.createElement("div");
+    Object.assign(dragPreviewBox.style, {
+      position: "fixed",
+      pointerEvents: "none",
+      border: "2.5px solid #ef233c",
+      borderRadius: "2px",
+      background: "rgba(239, 35, 60, 0.06)",
+      boxSizing: "border-box",
+      display: "none",
+      zIndex: "3",
+    });
+
+    const dragSizeBadge = document.createElement("div");
+    Object.assign(dragSizeBadge.style, {
+      position: "absolute",
+      top: "-24px",
+      left: "0",
+      pointerEvents: "none",
+      background: "rgba(29,33,41,.88)",
+      color: "#ffffff",
+      font: "600 11px/1.2 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+      padding: "2px 6px",
+      borderRadius: "4px",
+      whiteSpace: "nowrap",
+      boxShadow: "0 2px 6px rgba(0, 0, 0, 0.22)",
+    });
+    dragPreviewBox.appendChild(dragSizeBadge);
+
+    const dragHintToast = document.createElement("div");
+    dragHintToast.setAttribute?.("data-selection-drag-hint", "true");
+    dragHintToast.setAttribute?.("role", "status");
+    Object.assign(dragHintToast.style, {
+      position: "fixed",
+      left: "50%",
+      transform: "translateX(-50%)",
+      zIndex: "9",
+      pointerEvents: "none",
+      background: "rgba(29, 33, 41, 0.92)",
+      border: "1px solid rgba(255, 255, 255, 0.18)",
+      boxShadow: "0 6px 20px rgba(0, 0, 0, 0.28)",
+      color: "#f2f3f5",
+      font: "500 12px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+      padding: "5px 10px",
+      borderRadius: "999px",
+      maxWidth: "calc(100vw - 24px)",
+      boxSizing: "border-box",
+      display: "none",
+      alignItems: "center",
+      gap: "8px",
+      userSelect: "none",
+    });
+
+    const dragHintText = document.createElement("span");
+    Object.assign(dragHintText.style, {
+      minWidth: "0",
+    });
+
+    const dragHintCloseBtn = document.createElement("button");
+    dragHintCloseBtn.type = "button";
+    dragHintCloseBtn.textContent = "✕";
+    const dismissLabel = t("selectionDragHintDismiss");
+    dragHintCloseBtn.title = dismissLabel;
+    dragHintCloseBtn.setAttribute?.("aria-label", dismissLabel);
+    Object.assign(dragHintCloseBtn.style, {
+      pointerEvents: "auto",
+      background: "rgba(255, 255, 255, 0.14)",
+      color: "#ffffff",
+      border: "none",
+      borderRadius: "50%",
+      width: "18px",
+      height: "18px",
+      fontSize: "11px",
+      lineHeight: "18px",
+      textAlign: "center",
+      padding: "0",
+      cursor: "pointer",
+      flexShrink: "0",
+    });
+
+    dragHintToast.append(dragHintText, dragHintCloseBtn);
+
+    // dragPreviewBox(4) 与 dragHintToast(5) 置于末尾，保持既有的 outline(0) / boxesContainer(1) / hint(2) / styleEl(3) 索引顺序
+    shadow.append(
+      outline,
+      boxesContainer,
+      hint,
+      styleEl,
+      dragPreviewBox,
+      dragHintToast
+    );
     document.documentElement.appendChild(layer);
     this.layer = layer;
 
     const selectedItems: SelectedTargetItem[] = [];
     let currentHovered:
       { element: Element; clientX: number; clientY: number } | undefined;
+    let dragState: {
+      startX: number;
+      startY: number;
+      pointerId?: number;
+      active: boolean;
+      rect?: ViewportRect;
+    } | null = null;
+    let suppressNextClick = false;
+    let suppressClickTimer: ReturnType<typeof setTimeout> | undefined;
+    let dragHintState: SelectionDragHintState = {};
+    let dragHintDismissTimer: ReturnType<typeof setTimeout> | undefined;
+    let dragHintSuppressedForOpen = false;
 
     const padX = 4;
     const padY = 3;
+
+    const syncDragHintPosition = () => {
+      if (this.isMobileMode) {
+        dragHintText.textContent = t("selectionDragHintMobile");
+        dragHintToast.style.whiteSpace = "normal";
+        dragHintToast.style.textAlign = "left";
+        dragHintToast.style.borderRadius = "14px";
+        if (this.isDockedTop) {
+          dragHintToast.style.top = "58px";
+          dragHintToast.style.bottom = "auto";
+        } else {
+          dragHintToast.style.bottom = "58px";
+          dragHintToast.style.top = "auto";
+        }
+      } else {
+        dragHintText.textContent = t("selectionDragHintDesktop");
+        dragHintToast.style.whiteSpace = "nowrap";
+        dragHintToast.style.textAlign = "center";
+        dragHintToast.style.borderRadius = "999px";
+        dragHintToast.style.top = "64px";
+        dragHintToast.style.bottom = "auto";
+      }
+    };
+
+    const hideDragHintToast = () => {
+      if (dragHintDismissTimer !== undefined) {
+        clearTimeout(dragHintDismissTimer);
+        dragHintDismissTimer = undefined;
+      }
+      dragHintToast.style.display = "none";
+    };
+
+    const persistDragHintUpdate = (
+      updater: (prev: SelectionDragHintState) => SelectionDragHintState
+    ) => {
+      dragHintState = updater(dragHintState);
+      void readSelectionDragHintState().then((latest) => {
+        const merged = updater(latest);
+        dragHintState = merged;
+        return writeSelectionDragHintState(merged);
+      });
+    };
 
     const updateFlipBtn = () => {
       const label = this.isDockedTop
@@ -346,6 +516,7 @@ export class SelectionOverlay {
         hint.style.bottom = "12px";
         hint.style.top = "auto";
       }
+      syncDragHintPosition();
       updateFlipBtn();
     };
 
@@ -367,44 +538,86 @@ export class SelectionOverlay {
       }
     };
 
+    const computeBoxRatio = (
+      rect: ViewportRect,
+      viewportWidth: number,
+      viewportHeight: number
+    ) => ({
+      xRatio: Math.min(1, Math.max(0, rect.left / viewportWidth)),
+      yRatio: Math.min(1, Math.max(0, rect.top / viewportHeight)),
+      widthRatio: Math.min(1, Math.max(0, rect.width / viewportWidth)),
+      heightRatio: Math.min(1, Math.max(0, rect.height / viewportHeight)),
+    });
+
+    const applyBoxToOverlay = (
+      overlayBox: HTMLElement,
+      rect: ViewportRect,
+      viewportWidth: number,
+      viewportHeight: number
+    ) => {
+      const isOutOfView =
+        rect.top + rect.height <= 0 ||
+        rect.top >= viewportHeight ||
+        rect.left + rect.width <= 0 ||
+        rect.left >= viewportWidth;
+
+      if (isOutOfView) {
+        overlayBox.style.display = "none";
+      } else {
+        overlayBox.style.display = "block";
+        overlayBox.style.left = `${rect.left}px`;
+        overlayBox.style.top = `${rect.top}px`;
+        overlayBox.style.width = `${rect.width}px`;
+        overlayBox.style.height = `${rect.height}px`;
+      }
+
+      return computeBoxRatio(rect, viewportWidth, viewportHeight);
+    };
+
     const syncSelectedBoxes = () => {
       const viewportWidth = Math.max(1, window.innerWidth);
       const viewportHeight = Math.max(1, window.innerHeight);
 
       for (const item of selectedItems) {
+        if (item.kind === "region" && item.docRect) {
+          const rect: ViewportRect = {
+            left: item.docRect.left - (window.scrollX || 0),
+            top: item.docRect.top - (window.scrollY || 0),
+            width: item.docRect.width,
+            height: item.docRect.height,
+          };
+          item.target.element.boundingBox = {
+            x: Math.round(rect.left),
+            y: Math.round(rect.top),
+            width: Math.round(rect.width),
+            height: Math.round(rect.height),
+          };
+          item.box = applyBoxToOverlay(
+            item.overlayBox,
+            rect,
+            viewportWidth,
+            viewportHeight
+          );
+          continue;
+        }
+
         if (
           !item.element ||
           typeof item.element.getBoundingClientRect !== "function"
         )
           continue;
         const rect = item.element.getBoundingClientRect();
-        const left = rect.left - padX;
-        const top = rect.top - padY;
-        const width = rect.width + padX * 2;
-        const height = rect.height + padY * 2;
-
-        const isOutOfView =
-          top + height <= 0 ||
-          top >= viewportHeight ||
-          left + width <= 0 ||
-          left >= viewportWidth;
-
-        if (isOutOfView) {
-          item.overlayBox.style.display = "none";
-        } else {
-          item.overlayBox.style.display = "block";
-          item.overlayBox.style.left = `${left}px`;
-          item.overlayBox.style.top = `${top}px`;
-          item.overlayBox.style.width = `${width}px`;
-          item.overlayBox.style.height = `${height}px`;
-        }
-
-        item.box = {
-          xRatio: Math.min(1, Math.max(0, left / viewportWidth)),
-          yRatio: Math.min(1, Math.max(0, top / viewportHeight)),
-          widthRatio: Math.min(1, Math.max(0, width / viewportWidth)),
-          heightRatio: Math.min(1, Math.max(0, height / viewportHeight)),
-        };
+        item.box = applyBoxToOverlay(
+          item.overlayBox,
+          {
+            left: rect.left - padX,
+            top: rect.top - padY,
+            width: rect.width + padX * 2,
+            height: rect.height + padY * 2,
+          },
+          viewportWidth,
+          viewportHeight
+        );
       }
 
       if (
@@ -543,11 +756,15 @@ export class SelectionOverlay {
         updateModeUI();
       }
       applyInteractionMode();
+      syncDragHintPosition();
       syncSelectedBoxes();
     };
 
     const setSelectionMode = (mode: "pick" | "scroll") => {
       if (this.currentSelectionMode === mode) return;
+      if (mode === "scroll") {
+        finishDrag(undefined, true);
+      }
       this.currentSelectionMode = mode;
       updateModeUI();
       applyInteractionMode();
@@ -570,32 +787,20 @@ export class SelectionOverlay {
       }
     };
 
-    const addTarget = (el: Element) => {
-      if (selectedItems.some((item) => item.element === el)) return;
-      const privacyMode = this.deps.getSession()?.privacyMode ?? "safe";
+    const appendOverlaySelectionBox = (
+      base: Omit<SelectedTargetItem, "box" | "overlayBox">,
+      rect: ViewportRect
+    ) => {
       const viewportWidth = Math.max(1, window.innerWidth);
       const viewportHeight = Math.max(1, window.innerHeight);
-      const target = buildDomSnapshot(el, privacyMode);
-      const rect = el.getBoundingClientRect();
-      const left = rect.left - padX;
-      const top = rect.top - padY;
-      const width = rect.width + padX * 2;
-      const height = rect.height + padY * 2;
-
-      const box = {
-        xRatio: Math.min(1, Math.max(0, left / viewportWidth)),
-        yRatio: Math.min(1, Math.max(0, top / viewportHeight)),
-        widthRatio: Math.min(1, Math.max(0, width / viewportWidth)),
-        heightRatio: Math.min(1, Math.max(0, height / viewportHeight)),
-      };
 
       const overlayBox = document.createElement("div");
       Object.assign(overlayBox.style, {
         position: "fixed",
-        left: `${left}px`,
-        top: `${top}px`,
-        width: `${width}px`,
-        height: `${height}px`,
+        left: `${rect.left}px`,
+        top: `${rect.top}px`,
+        width: `${rect.width}px`,
+        height: `${rect.height}px`,
         border: "2.5px solid #ef233c",
         borderRadius: "2px",
         background: "transparent",
@@ -629,7 +834,11 @@ export class SelectionOverlay {
         zIndex: "10",
       });
 
-      const item: SelectedTargetItem = { element: el, target, box, overlayBox };
+      const item: SelectedTargetItem = {
+        ...base,
+        box: computeBoxRatio(rect, viewportWidth, viewportHeight),
+        overlayBox,
+      };
       removeBtn.addEventListener("pointerdown", (e) => {
         e.stopPropagation();
       });
@@ -643,6 +852,63 @@ export class SelectionOverlay {
       boxesContainer.appendChild(overlayBox);
       selectedItems.push(item);
       updateUI();
+    };
+
+    const addTarget = (el: Element) => {
+      if (
+        selectedItems.some(
+          (item) => item.kind === "element" && item.element === el
+        )
+      )
+        return;
+      const privacyMode = this.deps.getSession()?.privacyMode ?? "safe";
+      const target = buildDomSnapshot(el, privacyMode);
+      const rect = el.getBoundingClientRect();
+      appendOverlaySelectionBox(
+        {
+          kind: "element",
+          element: el,
+          target,
+        },
+        {
+          left: rect.left - padX,
+          top: rect.top - padY,
+          width: rect.width + padX * 2,
+          height: rect.height + padY * 2,
+        }
+      );
+    };
+
+    const addRegionTarget = (rect: ViewportRect) => {
+      dragHintSuppressedForOpen = true;
+      hideDragHintToast();
+      if (!dragHintState.usedDrag) {
+        persistDragHintUpdate(nextSelectionDragHintStateOnUsedDrag);
+      }
+      const privacyMode = this.deps.getSession()?.privacyMode ?? "safe";
+      const anchorEl = resolveRegionAnchorElement(
+        rect,
+        (x, y) =>
+          pageElementAtPoint(x, y, this.layer, this.deps.getEditorElement()),
+        typeof document !== "undefined"
+          ? (document.body ?? document.documentElement)
+          : undefined
+      );
+      const target = buildRegionTargetSnapshot(rect, anchorEl, privacyMode);
+      const docRect = {
+        left: rect.left + (window.scrollX || 0),
+        top: rect.top + (window.scrollY || 0),
+        width: rect.width,
+        height: rect.height,
+      };
+      appendOverlaySelectionBox(
+        {
+          kind: "region",
+          docRect,
+          target,
+        },
+        rect
+      );
     };
 
     const removeTarget = (item: SelectedTargetItem) => {
@@ -660,17 +926,160 @@ export class SelectionOverlay {
       updateUI();
     };
 
+    const renderDragPreview = (rect: ViewportRect) => {
+      Object.assign(dragPreviewBox.style, {
+        display: "block",
+        left: `${rect.left}px`,
+        top: `${rect.top}px`,
+        width: `${rect.width}px`,
+        height: `${rect.height}px`,
+      });
+      dragSizeBadge.textContent = `${Math.round(rect.width)} × ${Math.round(rect.height)}`;
+      if (rect.top < 28) {
+        dragSizeBadge.style.top = "6px";
+        dragSizeBadge.style.left = "6px";
+      } else {
+        dragSizeBadge.style.top = "-24px";
+        dragSizeBadge.style.left = "0";
+      }
+    };
+
+    const hideDragPreview = () => {
+      dragPreviewBox.style.display = "none";
+    };
+
+    const handleDragMove = (event: PointerEvent) => {
+      if (!dragState || this.currentSelectionMode === "scroll") return;
+      if (
+        typeof event.clientX !== "number" ||
+        typeof event.clientY !== "number"
+      )
+        return;
+
+      if (!dragState.active) {
+        if (
+          !isDragExceededThreshold(
+            { x: dragState.startX, y: dragState.startY },
+            { x: event.clientX, y: event.clientY }
+          )
+        ) {
+          return;
+        }
+        dragState.active = true;
+        dragHintSuppressedForOpen = true;
+        hideDragHintToast();
+        outline.style.display = "none";
+        currentHovered = undefined;
+      }
+
+      const rect = normalizeDragRect(
+        { x: dragState.startX, y: dragState.startY },
+        { x: event.clientX, y: event.clientY },
+        { width: window.innerWidth, height: window.innerHeight }
+      );
+      dragState.rect = rect;
+      renderDragPreview(rect);
+    };
+
+    const detachDragWindowListeners = () => {
+      window.removeEventListener("pointermove", handleDragMove, true);
+      window.removeEventListener("pointerup", handleDragEnd, true);
+      window.removeEventListener("pointercancel", handleDragCancel, true);
+    };
+
+    const resetDragState = () => {
+      const pointerId = dragState?.pointerId;
+      dragState = null;
+      detachDragWindowListeners();
+      hideDragPreview();
+      if (
+        pointerId != null &&
+        typeof (layer as any).releasePointerCapture === "function"
+      ) {
+        try {
+          (layer as any).releasePointerCapture(pointerId);
+        } catch {
+          // 忽略非活跃指针释放异常
+        }
+      }
+    };
+
+    const finishDrag = (event: PointerEvent | undefined, canceled: boolean) => {
+      const snapshot = dragState;
+      if (!snapshot) return;
+      resetDragState();
+      if (!snapshot.active) return;
+
+      suppressNextClick = true;
+      if (suppressClickTimer !== undefined) {
+        clearTimeout(suppressClickTimer);
+      }
+      suppressClickTimer = setTimeout(() => {
+        suppressNextClick = false;
+        suppressClickTimer = undefined;
+      }, 0);
+
+      if (canceled) return;
+      const finalRect =
+        event &&
+        typeof event.clientX === "number" &&
+        typeof event.clientY === "number"
+          ? normalizeDragRect(
+              { x: snapshot.startX, y: snapshot.startY },
+              { x: event.clientX, y: event.clientY },
+              { width: window.innerWidth, height: window.innerHeight }
+            )
+          : snapshot.rect;
+      if (finalRect && isValidRegionRect(finalRect)) {
+        addRegionTarget(finalRect);
+      }
+    };
+
+    function handleDragEnd(event: PointerEvent) {
+      finishDrag(event, false);
+    }
+
+    function handleDragCancel() {
+      finishDrag(undefined, true);
+    }
+
+    this.dragCleanup = () => {
+      resetDragState();
+      dragHintSuppressedForOpen = true;
+      hideDragHintToast();
+      if (suppressClickTimer !== undefined) {
+        clearTimeout(suppressClickTimer);
+        suppressClickTimer = undefined;
+      }
+      suppressNextClick = false;
+    };
+
     // 结束选择并进入截图编辑器：按钮点击与回车共用同一路径
     const doFinish = () => {
       if (selectedItems.length === 0 && !currentHovered) return;
+      dragHintSuppressedForOpen = true;
+      hideDragHintToast();
+      this.dragCleanup?.();
       shadow.querySelectorAll("div").forEach((el) => {
         if (el.textContent === "✕") el.style.display = "none";
       });
       hint.style.display = "none";
       outline.style.display = "none";
+      hideDragPreview();
       syncSelectedBoxes();
       this.captureMulti(selectedItems, currentHovered);
     };
+
+    dragHintCloseBtn.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+    });
+    dragHintCloseBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      dragHintSuppressedForOpen = true;
+      hideDragHintToast();
+      persistDragHintUpdate(nextSelectionDragHintStateOnDismiss);
+    });
 
     hint.addEventListener("pointerdown", (e) => {
       e.stopPropagation();
@@ -726,7 +1135,7 @@ export class SelectionOverlay {
     });
 
     layer.addEventListener("pointermove", (event) => {
-      if (this.currentSelectionMode === "scroll") return;
+      if (this.currentSelectionMode === "scroll" || dragState?.active) return;
       const candidate = pageElementAtPoint(
         event.clientX,
         event.clientY,
@@ -735,7 +1144,9 @@ export class SelectionOverlay {
       );
       if (
         !candidate ||
-        selectedItems.some((item) => item.element === candidate)
+        selectedItems.some(
+          (item) => item.kind === "element" && item.element === candidate
+        )
       ) {
         outline.style.display = "none";
         currentHovered = undefined;
@@ -759,6 +1170,33 @@ export class SelectionOverlay {
     layer.addEventListener("pointerdown", (event) => {
       if (this.currentSelectionMode === "scroll") return;
       event.stopPropagation();
+      if (event.button != null && event.button !== 0) return;
+      if (
+        typeof event.clientX !== "number" ||
+        typeof event.clientY !== "number"
+      )
+        return;
+
+      resetDragState();
+      dragState = {
+        startX: event.clientX,
+        startY: event.clientY,
+        pointerId: event.pointerId,
+        active: false,
+      };
+      if (
+        event.pointerId != null &&
+        typeof (layer as any).setPointerCapture === "function"
+      ) {
+        try {
+          (layer as any).setPointerCapture(event.pointerId);
+        } catch {
+          // 忽略测试环境或合成事件的指针捕获异常
+        }
+      }
+      window.addEventListener("pointermove", handleDragMove, true);
+      window.addEventListener("pointerup", handleDragEnd, true);
+      window.addEventListener("pointercancel", handleDragCancel, true);
     });
     layer.addEventListener(
       "click",
@@ -766,6 +1204,14 @@ export class SelectionOverlay {
         if (this.currentSelectionMode === "scroll") return;
         event.preventDefault();
         event.stopPropagation();
+        if (suppressNextClick) {
+          suppressNextClick = false;
+          if (suppressClickTimer !== undefined) {
+            clearTimeout(suppressClickTimer);
+            suppressClickTimer = undefined;
+          }
+          return;
+        }
         if (event.button != null && event.button !== 0) return;
         const candidate = pageElementAtPoint(
           event.clientX,
@@ -806,9 +1252,32 @@ export class SelectionOverlay {
       }
     };
     window.addEventListener("keydown", this.escapeListener, true);
+
+    void readSelectionDragHintState().then((state) => {
+      dragHintState = state;
+      if (
+        !this._isActive ||
+        this.layer !== layer ||
+        dragHintSuppressedForOpen ||
+        !shouldShowSelectionDragHint(state)
+      ) {
+        return;
+      }
+      syncDragHintPosition();
+      dragHintToast.style.display = "flex";
+      const nextState = nextSelectionDragHintStateOnShow(state);
+      dragHintState = nextState;
+      void writeSelectionDragHintState(nextState);
+      dragHintDismissTimer = setTimeout(() => {
+        dragHintToast.style.display = "none";
+        dragHintDismissTimer = undefined;
+      }, SELECTION_DRAG_HINT_AUTO_HIDE_MS);
+    });
   }
 
   close(): void {
+    this.dragCleanup?.();
+    this.dragCleanup = undefined;
     this.unlockScroll();
     this.unobserveMode?.();
     this.unobserveMode = undefined;
@@ -888,6 +1357,7 @@ export class SelectionOverlay {
       const dummyOverlay = document.createElement("div");
       finalItems = [
         {
+          kind: "element",
           element: fallbackCandidate.element,
           target,
           box,
@@ -897,6 +1367,8 @@ export class SelectionOverlay {
     }
 
     if (finalItems.length === 0) {
+      this.dragCleanup?.();
+      this.dragCleanup = undefined;
       this.layer?.remove();
       this.layer = undefined;
       this.unlockScroll();
@@ -908,6 +1380,8 @@ export class SelectionOverlay {
       return;
     }
 
+    this.dragCleanup?.();
+    this.dragCleanup = undefined;
     this.unlockScroll();
     this.unobserveMode?.();
     this.unobserveMode = undefined;

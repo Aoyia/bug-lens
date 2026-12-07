@@ -1768,13 +1768,13 @@
     "message": "回车快捷进入截图"
   },
   "selectedCountHint": {
-    "message": "已选中 $COUNT$ 个元素 · 单击继续添加 · 回车进入截图",
+    "message": "已标记 $COUNT$ 处 · 点击或拖拽继续添加 · 回车进入截图",
     "placeholders": {
       "count": { "content": "$1" }
     }
   },
   "markModeHint": {
-    "message": "标记模式 ($CURRENT$) · 点击选择网页元素 · 回车进入截图",
+    "message": "标记模式 ($CURRENT$) · 点击选元素或拖拽框选 · 回车进入截图",
     "placeholders": {
       "current": { "content": "$1" }
     }
@@ -2533,10 +2533,19 @@
     "message": "导出 AI Prompt"
   },
   "selectionModePick": {
-    "message": "选元素"
+    "message": "标记"
   },
   "selectionModeScroll": {
     "message": "滚页面"
+  },
+  "selectionDragHintDesktop": {
+    "message": "提示：除点击元素外，可按住拖拽自由框选，选完按回车或点「进入截图」"
+  },
+  "selectionDragHintMobile": {
+    "message": "提示：轻点选元素，或按住滑动框选区域，完成后点「进入截图」"
+  },
+  "selectionDragHintDismiss": {
+    "message": "不再提示"
   },
   "selectionMoveTop": {
     "message": "移至顶部"

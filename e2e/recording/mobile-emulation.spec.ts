@@ -1372,9 +1372,13 @@ test.describe("Bug Lens Chrome Extension E2E MOBILE-EMULATION: Chrome DevTools �
     await tapLocator(cdp, expectedConfirm);
     await expect(expectedCard).toBeHidden();
 
-    // 2) SelectionOverlay 提示条与内部操作按钮在 375x667 内不溢出
+    // 2) SelectionOverlay 提示条与内部操作按钮在 375x667 内不溢出（常规测试中不弹出首次拖拽气泡）
     const selectionOverlay = targetPage.locator("#__wbr_issue_selection__");
     await expect(selectionOverlay).toBeVisible({ timeout: 3_000 });
+    await targetPage.waitForTimeout(200);
+    await expect(
+      selectionOverlay.locator('[data-selection-drag-hint="true"]')
+    ).toBeHidden();
 
     const hintRects = await targetPage.evaluate(() => {
       const host = document.querySelector("#__wbr_issue_selection__");
@@ -1501,9 +1505,136 @@ test.describe("Bug Lens Chrome Extension E2E MOBILE-EMULATION: Chrome DevTools �
     await delay(300);
     expect(await getSelectedBoxDisplay()).toBe("block");
 
+    // 触控拖拽自由框选（pick 态）：避开第一个 DOM 目标及底部提示条
+    await touchDrag(cdp, 40, 80, 200, 170, 8);
+    await targetPage.waitForFunction(
+      () => {
+        const selection = document.querySelector("#__wbr_issue_selection__");
+        const finishBtn = Array.from(
+          selection?.shadowRoot?.querySelectorAll("button") ?? []
+        ).find((b) => b.textContent?.includes("(2)"));
+        return Boolean(finishBtn);
+      },
+      undefined,
+      { timeout: 3_000 }
+    );
+
+    const regionBoxMetrics = await targetPage.evaluate(() => {
+      const host = document.querySelector("#__wbr_issue_selection__");
+      const removeBtns = host?.shadowRoot?.querySelectorAll(
+        ".wbr-selection-remove-btn"
+      );
+      const boxesContainer = host?.shadowRoot?.children[1] as
+        HTMLElement | undefined;
+      const secondBox = boxesContainer?.children[1] as HTMLElement | undefined;
+      if (!secondBox) return null;
+      const r = secondBox.getBoundingClientRect();
+      return {
+        removeCount: removeBtns?.length ?? 0,
+        left: r.left,
+        top: r.top,
+        width: r.width,
+        height: r.height,
+      };
+    });
+    expect(regionBoxMetrics).toBeTruthy();
+    expect(regionBoxMetrics!.removeCount).toBe(2);
+    expect(Math.abs(regionBoxMetrics!.left - 40)).toBeLessThanOrEqual(4);
+    expect(Math.abs(regionBoxMetrics!.top - 80)).toBeLessThanOrEqual(4);
+    expect(Math.abs(regionBoxMetrics!.width - 160)).toBeLessThanOrEqual(4);
+    expect(Math.abs(regionBoxMetrics!.height - 90)).toBeLessThanOrEqual(4);
+
+    // 切到「滚页面」模式：验证触控拖拽滚动页面且不误画框，区域框同步随滚屏偏移
+    const getModeBtnCoords = async (labels: string[]) =>
+      targetPage.evaluate((targets) => {
+        const host = document.querySelector("#__wbr_issue_selection__");
+        const btn = Array.from(
+          host?.shadowRoot?.querySelectorAll("button") ?? []
+        ).find((b) => targets.includes((b.textContent ?? "").trim()));
+        if (!btn) return null;
+        const r = btn.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      }, labels);
+
+    const scrollModeCoords = await getModeBtnCoords(["滚页面", "Scroll"]);
+    expect(scrollModeCoords, "scroll mode button").toBeTruthy();
+    await touchTap(cdp, scrollModeCoords!.x, scrollModeCoords!.y);
+    await delay(150);
+
+    await touchDrag(cdp, 180, 460, 180, 200, 8);
+    await delay(300);
+
+    const afterScrollModeDrag = await targetPage.evaluate(() => {
+      const host = document.querySelector("#__wbr_issue_selection__");
+      const removeCount =
+        host?.shadowRoot?.querySelectorAll(".wbr-selection-remove-btn")
+          .length ?? 0;
+      const finishHasTwo = Array.from(
+        host?.shadowRoot?.querySelectorAll("button") ?? []
+      ).some((b) => b.textContent?.includes("(2)"));
+      const boxesContainer = host?.shadowRoot?.children[1] as
+        HTMLElement | undefined;
+      const secondBox = boxesContainer?.children[1] as HTMLElement | undefined;
+      return {
+        scrollY: window.scrollY,
+        removeCount,
+        finishHasTwo,
+        secondDisplay: secondBox?.style.display ?? "",
+        secondTop: secondBox ? Number.parseFloat(secondBox.style.top) : NaN,
+      };
+    });
+    expect(afterScrollModeDrag.scrollY).toBeGreaterThan(20);
+    expect(afterScrollModeDrag.removeCount).toBe(2);
+    expect(afterScrollModeDrag.finishHasTwo).toBe(true);
+    if (afterScrollModeDrag.secondDisplay !== "none") {
+      expect(
+        Math.abs(
+          afterScrollModeDrag.secondTop - (80 - afterScrollModeDrag.scrollY)
+        )
+      ).toBeLessThanOrEqual(4);
+    }
+
+    await expect
+      .poll(
+        async () => {
+          return targetPage.evaluate(() => {
+            window.scrollTo(0, 0);
+            return window.scrollY;
+          });
+        },
+        { timeout: 3_000 }
+      )
+      .toBeLessThanOrEqual(1);
+    await delay(100);
+    const restoredRegion = await targetPage.evaluate(() => {
+      const host = document.querySelector("#__wbr_issue_selection__");
+      const boxesContainer = host?.shadowRoot?.children[1] as
+        HTMLElement | undefined;
+      const secondBox = boxesContainer?.children[1] as HTMLElement | undefined;
+      return {
+        scrollY: window.scrollY,
+        display: secondBox?.style.display ?? "",
+        top: secondBox ? Number.parseFloat(secondBox.style.top) : NaN,
+      };
+    });
+    expect(restoredRegion.display).toBe("block");
+    expect(
+      Math.abs(restoredRegion.top - (80 - restoredRegion.scrollY))
+    ).toBeLessThanOrEqual(4);
+
+    const pickModeCoords = await getModeBtnCoords([
+      "标记",
+      "Mark",
+      "选元素",
+      "Pick",
+    ]);
+    expect(pickModeCoords, "pick mode button").toBeTruthy();
+    await touchTap(cdp, pickModeCoords!.x, pickModeCoords!.y);
+    await delay(150);
+
     // 点击进入截图编辑器
     const finishBtn = selectionOverlay.locator("button", {
-      hasText: "(1)",
+      hasText: "(2)",
     });
     await tapLocator(cdp, finishBtn);
 
@@ -1725,6 +1856,18 @@ test.describe("Bug Lens Chrome Extension E2E MOBILE-EMULATION: Chrome DevTools �
     expect(evidence.issueScenes[0]!.annotation?.userAnnotations?.length).toBe(
       1
     );
+    expect(evidence.issueScenes[0]!.targets?.length).toBe(2);
+    expect(evidence.issueScenes[0]!.targets?.[1]?.selectionKind).toBe("region");
+    expect(
+      Math.abs(
+        evidence.issueScenes[0]!.targets![1]!.element.boundingBox.width - 160
+      )
+    ).toBeLessThanOrEqual(4);
+    expect(
+      Math.abs(
+        evidence.issueScenes[0]!.targets![1]!.element.boundingBox.height - 90
+      )
+    ).toBeLessThanOrEqual(4);
 
     // 清理录制会话
     await tapLocator(cdp, widget);
