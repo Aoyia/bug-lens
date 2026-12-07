@@ -557,18 +557,21 @@ test("selection-overlay: 移动仿真态 (375×667) 贴底紧凑条、一键置�
     const removeBtn = boxEl.children[0];
     assert.equal(removeBtn.className, "wbr-selection-remove-btn");
 
-    // 验证滚页面模式下已选框 pointerEvents 设为 none 不拦截滑动，切回 pick 恢复 auto
-    assert.equal(boxEl.style.pointerEvents, "auto");
+    // 验证框体本身始终 pointerEvents="none" 不遮挡下层选区，删除按钮在滚页面模式下关闭交互、切回 pick 恢复
+    assert.equal(boxEl.style.pointerEvents, "none");
+    assert.equal(removeBtn.style.pointerEvents, "auto");
     scrollBtn.listeners["click"]?.[0]?.({
       preventDefault() {},
       stopPropagation() {},
     });
     assert.equal(boxEl.style.pointerEvents, "none");
+    assert.equal(removeBtn.style.pointerEvents, "none");
     pickBtn.listeners["click"]?.[0]?.({
       preventDefault() {},
       stopPropagation() {},
     });
-    assert.equal(boxEl.style.pointerEvents, "auto");
+    assert.equal(boxEl.style.pointerEvents, "none");
+    assert.equal(removeBtn.style.pointerEvents, "auto");
 
     // 6. 验证 window scroll 实时重绘已选框（且不被 Math.max(0) 钉死在顶部）
     harness.targetA.setBoundingClientRect({
@@ -1475,5 +1478,78 @@ test("selection-overlay: 首次引导气泡在拖拽框选或点击关闭后立�
     overlay.close();
   } finally {
     harnessB.cleanup();
+  }
+});
+
+test("selection-overlay: 嵌套选区（先小后大 3 个框）框体均为 pointer-events:none 且内层 ✕ 可乱序删除", async () => {
+  const harness = createMockHarness(1280, 800);
+  const { SelectionOverlay } =
+    await import("../../src/entrypoints/content/collector/selection-overlay.ts");
+
+  try {
+    const overlay = new SelectionOverlay({
+      getSession: () => ({
+        sessionId: "sess-nested",
+        nonce: "nonce-nested",
+        privacyMode: "safe",
+      }),
+      onCaptureComplete: () => {},
+      onCancel: () => {},
+      onError: () => {},
+      shortcutKeyText: "Alt+Shift+R",
+      getEditorElement: () => undefined,
+    });
+
+    overlay.open();
+    const layer = overlay.element as any;
+    const shadow = layer.shadowRoot;
+    const boxesContainer = shadow.children[1];
+    const dispatchWin = (type: string, ev: any) => {
+      for (const fn of [...(harness.windowListeners[type] || [])]) fn(ev);
+    };
+    const dragRect = (
+      x1: number,
+      y1: number,
+      x2: number,
+      y2: number,
+      id: number
+    ) => {
+      layer.listeners["pointerdown"]?.[0]?.({
+        button: 0,
+        pointerId: id,
+        clientX: x1,
+        clientY: y1,
+        stopPropagation() {},
+      });
+      dispatchWin("pointermove", { clientX: x2, clientY: y2 });
+      dispatchWin("pointerup", { clientX: x2, clientY: y2 });
+    };
+
+    // 先创建内层小框 1，再创建包裹它的中框 2 与大框 3
+    dragRect(320, 220, 420, 320, 1);
+    dragRect(260, 170, 520, 410, 2);
+    dragRect(180, 110, 680, 520, 3);
+    assert.equal(boxesContainer.children.length, 3);
+
+    const box1 = boxesContainer.children[0];
+    const box2 = boxesContainer.children[1];
+    const box3 = boxesContainer.children[2];
+    for (const box of [box1, box2, box3]) {
+      assert.equal(box.style.pointerEvents, "none");
+      assert.equal(box.children[0].style.pointerEvents, "auto");
+    }
+
+    // 直接删除最先创建、被框 2 和框 3 覆盖在底下的框 1
+    box1.children[0].listeners["click"]?.[0]?.({
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    assert.equal(boxesContainer.children.length, 2);
+    assert.equal(boxesContainer.children[0], box2);
+    assert.equal(boxesContainer.children[1], box3);
+
+    overlay.close();
+  } finally {
+    harness.cleanup();
   }
 });

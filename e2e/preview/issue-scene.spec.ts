@@ -977,4 +977,127 @@ test.describe("Bug Lens Chrome Extension E2E ISSUE-001: Issue Scene Recording Jo
     expect(await mediaProbe.waitForOverlayRemoved(targetPage)).toBe(true);
     logE2e("ISSUE-003 selection drag hint E2E passed!");
   });
+
+  test("ISSUE-004: allows deleting inner nested selection boxes independently out of creation order", async ({
+    context,
+    openActionPopup,
+    mediaProbe,
+    serverUrl,
+  }) => {
+    const issuePageUrl = serverUrl.replace("mock-page.html", "issue-page.html");
+
+    let targetPage = context.pages()[0];
+    if (!targetPage) targetPage = await context.newPage();
+    await targetPage.goto(issuePageUrl);
+    await targetPage.bringToFront();
+    await targetPage.waitForFunction(() => document.hasFocus(), undefined, {
+      timeout: 2_000,
+    });
+
+    const popup = await openActionPopup(targetPage);
+    await popup.waitForSelector('[data-testid="record-panel"]');
+    const targetTabId = await popup.evaluate<number | undefined>(
+      "(async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id)()"
+    );
+    expect(targetTabId).toBeTruthy();
+
+    await popup.click('[data-testid="start-recording-btn"]');
+    await popup.dispose();
+
+    const session = await mediaProbe.waitForSession(targetTabId!);
+    await mediaProbe.waitForActive(session.id, targetTabId!);
+
+    const markIssueButton = targetPage.locator("#__wbr_issue_btn__");
+    await expect(markIssueButton).toBeVisible({ timeout: 5_000 });
+    await markIssueButton.click();
+
+    const expectedCard = targetPage.locator("#__wbr_expected_card__");
+    await expect(expectedCard).toBeVisible({ timeout: 3_000 });
+    await expectedCard.locator("[data-expected-skip]").click();
+    await expect(expectedCard).toBeHidden();
+
+    const selectionOverlay = targetPage.locator("#__wbr_issue_selection__");
+    await expect(selectionOverlay).toBeVisible({ timeout: 3_000 });
+
+    const dragRect = async (x1: number, y1: number, x2: number, y2: number) => {
+      await targetPage.mouse.move(x1, y1);
+      await targetPage.mouse.down();
+      await targetPage.mouse.move(x2, y2, { steps: 6 });
+      await targetPage.mouse.up();
+    };
+
+    // 按 1（小）→ 2（中，包裹 1）→ 3（大，包裹 1 和 2）顺序嵌套创建 3 个区域选区
+    await dragRect(360, 220, 460, 320); // 框 1: 100×100
+    await dragRect(300, 160, 560, 420); // 框 2: 260×260
+    await dragRect(220, 100, 720, 540); // 框 3: 500×440
+
+    const finishBtn = selectionOverlay.locator("button", {
+      hasText: "进入截图",
+    });
+    await expect(finishBtn).toContainText("(3)");
+
+    const readBoxSizes = () =>
+      targetPage.evaluate(() => {
+        const host = document.querySelector("#__wbr_issue_selection__");
+        const container = host?.shadowRoot?.children[1] as
+          HTMLElement | undefined;
+        return Array.from(container?.children ?? []).map((el) => {
+          const r = el.getBoundingClientRect();
+          return { width: Math.round(r.width), height: Math.round(r.height) };
+        });
+      });
+
+    // 通过真实鼠标屏幕坐标命中框 1 的 ✕（验证外层框 2/3 未拦截内层删除按钮点击）
+    const box1RemoveRect = await selectionOverlay
+      .locator(".wbr-selection-remove-btn")
+      .nth(0)
+      .boundingBox();
+    expect(box1RemoveRect).toBeTruthy();
+    await targetPage.mouse.click(
+      box1RemoveRect!.x + box1RemoveRect!.width / 2,
+      box1RemoveRect!.y + box1RemoveRect!.height / 2
+    );
+
+    await expect(finishBtn).toContainText("(2)");
+    const sizesAfterFirstDelete = await readBoxSizes();
+    expect(sizesAfterFirstDelete.length).toBe(2);
+    expect(Math.abs(sizesAfterFirstDelete[0]!.width - 260)).toBeLessThanOrEqual(
+      4
+    );
+    expect(Math.abs(sizesAfterFirstDelete[1]!.width - 500)).toBeLessThanOrEqual(
+      4
+    );
+
+    // 继续通过真实鼠标屏幕坐标直接命中现第一层（原框 2）的 ✕
+    const box2RemoveRect = await selectionOverlay
+      .locator(".wbr-selection-remove-btn")
+      .nth(0)
+      .boundingBox();
+    expect(box2RemoveRect).toBeTruthy();
+    await targetPage.mouse.click(
+      box2RemoveRect!.x + box2RemoveRect!.width / 2,
+      box2RemoveRect!.y + box2RemoveRect!.height / 2
+    );
+
+    await expect(finishBtn).toContainText("(1)");
+    const sizesAfterSecondDelete = await readBoxSizes();
+    expect(sizesAfterSecondDelete.length).toBe(1);
+    expect(
+      Math.abs(sizesAfterSecondDelete[0]!.width - 500)
+    ).toBeLessThanOrEqual(4);
+
+    // 取消选择并停止录制清理
+    await selectionOverlay
+      .locator("button", { hasText: /^(取消|Cancel)$/ })
+      .click();
+    await expect(selectionOverlay).toBeHidden({ timeout: 3_000 });
+
+    const stopBtn = targetPage.locator("#__wbr_stop_btn__");
+    await expect(stopBtn).toBeVisible();
+    await stopBtn.click();
+    const exportedDownload = await mediaProbe.waitForExportDownload();
+    expect(exportedDownload.state).toBe("complete");
+    expect(await mediaProbe.waitForOverlayRemoved(targetPage)).toBe(true);
+    logE2e("ISSUE-004 nested selection deletion E2E passed!");
+  });
 });

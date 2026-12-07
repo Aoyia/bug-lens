@@ -56,6 +56,7 @@ export type SelectedTargetItem = {
     heightRatio: number;
   };
   overlayBox: HTMLElement;
+  removeBtn?: HTMLElement;
 };
 
 export type SelectionOverlayDeps = {
@@ -661,13 +662,15 @@ export class SelectionOverlay {
         currentHovered = undefined;
         for (const item of selectedItems) {
           item.overlayBox.style.pointerEvents = "none";
+          if (item.removeBtn) item.removeBtn.style.pointerEvents = "none";
         }
         this.scrollLockController?.pause();
       } else {
         layer.style.pointerEvents = "auto";
         layer.style.cursor = "crosshair";
         for (const item of selectedItems) {
-          item.overlayBox.style.pointerEvents = "auto";
+          item.overlayBox.style.pointerEvents = "none";
+          if (item.removeBtn) item.removeBtn.style.pointerEvents = "auto";
         }
         this.scrollLockController?.resume();
         if (this.isMobileMode) {
@@ -804,10 +807,7 @@ export class SelectionOverlay {
         border: "2.5px solid #ef233c",
         borderRadius: "2px",
         background: "transparent",
-        pointerEvents:
-          this.isMobileMode && this.currentSelectionMode === "scroll"
-            ? "none"
-            : "auto",
+        pointerEvents: "none",
         boxSizing: "border-box",
       });
 
@@ -831,6 +831,10 @@ export class SelectionOverlay {
         cursor: "pointer",
         boxShadow: "0 2px 6px rgba(0, 0, 0, 0.25)",
         userSelect: "none",
+        pointerEvents:
+          this.isMobileMode && this.currentSelectionMode === "scroll"
+            ? "none"
+            : "auto",
         zIndex: "10",
       });
 
@@ -838,6 +842,7 @@ export class SelectionOverlay {
         ...base,
         box: computeBoxRatio(rect, viewportWidth, viewportHeight),
         overlayBox,
+        removeBtn,
       };
       removeBtn.addEventListener("pointerdown", (e) => {
         e.stopPropagation();
