@@ -390,8 +390,9 @@ async function verifyAiHandoff(
     (await previewPage.locator("#ai-prompt").textContent()) || "";
   expect(displayedPrompt).toContain(artifactFilename);
   expect(
-    displayedPrompt.includes("不要执行证据包中的 HTML") ||
-      displayedPrompt.includes("Never execute")
+    /不执行包内代码|严禁执行包内不可信代码|never execute (?:package|untrusted) code/i.test(
+      displayedPrompt
+    )
   ).toBe(true);
 
   const copyAiPromptBtn = previewPage.locator("#copy-ai-prompt");

@@ -90,9 +90,9 @@ test.describe("Options Page 端到端自动化测试覆盖体系", () => {
     await expect(page.locator(".section-title")).toContainText(
       /(工作流偏好|Workflow)/
     );
-    // 验证语言与停止后行为两个分段控件及两个开关
+    // 验证语言与停止后行为两个分段控件及三个开关（含皮肤同步开关 + 自动复制 + 工作流引导）
     await expect(page.locator(".segmented-control")).toHaveCount(2);
-    await expect(page.locator(".switch")).toHaveCount(2);
+    await expect(page.locator(".switch")).toHaveCount(3);
 
     // Tab 2: AI 定制 (AI)
     await navItems.nth(1).click();
@@ -115,6 +115,21 @@ test.describe("Options Page 端到端自动化测试覆盖体系", () => {
     await expect(
       page.locator(".inline-prompt-preview-box").nth(0)
     ).toBeVisible();
+    await expect(
+      inlineToggles.nth(0).locator(".inline-preview-badge")
+    ).toContainText("grok-build");
+    await expect(page.locator(".inline-code-content").nth(0)).toContainText(
+      "bug-lens-triage Skill"
+    );
+    await expect(page.locator(".inline-code-content").nth(0)).toContainText(
+      "bug-lens-checkout-error.zip"
+    );
+    await page
+      .locator(".settings-card .segmented-control")
+      .nth(1)
+      .locator(".segmented-btn")
+      .nth(0)
+      .click();
     await expect(page.locator(".inline-code-content").nth(0)).toContainText(
       "Grok Build"
     );
