@@ -6,6 +6,7 @@ import {
   type RecordingSession,
 } from "../shared/protocol";
 import { t } from "../shared/i18n";
+import { Icon } from "../shared/ui/Icon";
 
 const isMac =
   typeof navigator !== "undefined" &&
@@ -134,20 +135,7 @@ export const RecordPanel = memo(function RecordPanel({
           aria-live="polite"
         >
           <span className="banner-icon" aria-hidden="true">
-            <svg
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="12" cy="12" r="10"></circle>
-              <line x1="12" y1="16" x2="12" y2="12"></line>
-              <line x1="12" y1="8" x2="12.01" y2="8"></line>
-            </svg>
+            <Icon name="info" size={13} />
           </span>
           <div className="banner-content">
             <span className="banner-title">{t("currentTabNotRecording")}</span>
@@ -224,15 +212,7 @@ export const RecordPanel = memo(function RecordPanel({
                   : t("captureUnavailableTab")
               }
             >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="8"></circle>
-              </svg>
+              <Icon name="record-dot" size={14} />
               <span>
                 {starting ? t("recordingStarting") : t("startRecording")}
               </span>
@@ -255,20 +235,7 @@ export const RecordPanel = memo(function RecordPanel({
                   : t("captureUnavailableTab")
               }
             >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M6 2v14a2 2 0 0 0 2 2h14"></path>
-                <path d="M18 22V8a2 2 0 0 0-2-2H2"></path>
-              </svg>
+              <Icon name="crop" size={14} />
               <span>
                 {capturing ? t("screenshotCapturing") : t("takeScreenshot")}
               </span>
@@ -290,21 +257,7 @@ export const RecordPanel = memo(function RecordPanel({
                 onClick={handleSwitchToRecordingTab}
                 aria-label={t("switchToRecordingTab")}
               >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-                  <polyline points="15 3 21 3 21 9"></polyline>
-                  <line x1="10" y1="14" x2="21" y2="3"></line>
-                </svg>
+                <Icon name="external-link" size={14} />
                 <span>{t("switchToRecordingTab")}</span>
               </button>
               <button
@@ -316,15 +269,7 @@ export const RecordPanel = memo(function RecordPanel({
                 aria-label={t("stopRemoteRecording")}
                 title={t("stopRemoteRecording")}
               >
-                <svg
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  aria-hidden="true"
-                >
-                  <rect x="6" y="6" width="12" height="12" rx="2"></rect>
-                </svg>
+                <Icon name="stop-square" size={13} />
                 <span>{t("stopRemoteRecording")}</span>
               </button>
             </>
@@ -337,15 +282,7 @@ export const RecordPanel = memo(function RecordPanel({
               onClick={onStop}
               aria-label={t("stopRecording")}
             >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <rect x="6" y="6" width="12" height="12" rx="2"></rect>
-              </svg>
+              <Icon name="stop-square" size={14} />
               <span>{t("stopRecording")}</span>
             </button>
           ))}
@@ -359,15 +296,7 @@ export const RecordPanel = memo(function RecordPanel({
               aria-label={t("startNewRecording")}
               title={t("startNewRecording")}
             >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="8"></circle>
-              </svg>
+              <Icon name="record-dot" size={14} />
               <span>{t("startNewRecording")}</span>
             </button>
             <button

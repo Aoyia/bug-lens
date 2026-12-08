@@ -122,31 +122,6 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
       },
     };
 
-    const collapseToggleBtn = {
-      id: "__wbr_collapse_toggle_btn__",
-      title: "",
-      textContent: "▾",
-      attributes: {} as Record<string, string>,
-      setAttribute(k: string, v: string) {
-        this.attributes[k] = v;
-      },
-      getAttribute(k: string) {
-        return this.attributes[k];
-      },
-      addEventListener(type: string, fn: Function) {
-        addListener(this, type, fn);
-      },
-      removeEventListener(type: string, fn: Function) {
-        removeListener(this, type, fn);
-      },
-      dispatchEvent(evt: any) {
-        dispatch(this, evt);
-      },
-      click() {
-        dispatch(this, { type: "click" });
-      },
-    };
-
     const bubbleArrow = {
       id: "__wbr_widget_bubble_arrow__",
       style: {
@@ -417,7 +392,6 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
         if (sel.includes("stop_btn") && !sel.includes("mobile")) return stopBtn;
         if (sel.includes("issue_btn") && !sel.includes("mobile"))
           return issueBtn;
-        if (sel.includes("collapse_toggle_btn")) return collapseToggleBtn;
         if (sel.includes("widget_bubble_arrow")) return bubbleArrow;
         if (sel.includes("timer_display")) return timerDisplay;
         if (sel.includes("rec-tag")) return recTag;
@@ -1460,19 +1434,14 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
     widget = new RecordingWidget({ ...callbacks, isMac: false });
     widget.mount();
 
-    // 1. 验证 Windows 快捷键完整性与移动菜单 CSS 规则
+    // 1. 验证 Windows 快捷键完整性与无死折叠按钮
     assert.equal(widget.shortcutKeyText, "Alt+S");
     assert.equal(widget.stopShortcutKeyText, "Ctrl+Shift+Y");
-    assert.match(
-      mockRootElement.innerHTML,
-      /width:\s*max-content\s*!important/
-    );
-    assert.match(
-      mockRootElement.innerHTML,
-      /max-width:\s*min\(calc\(100vw - 92px\),\s*240px\)\s*!important/
+    assert.ok(
+      !mockRootElement.innerHTML.includes("__wbr_collapse_toggle_btn__")
     );
 
-    // 2. healthMsg XSS 转义验证
+    // 2. healthMsg XSS 转义与移动菜单 Shadow DOM CSS 规则验证
     const maliciousMsg = '<script>alert("xss")</script>&"\'';
     widget.updateHealth({
       code: "RECORDER_ERROR",
@@ -1490,6 +1459,11 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
     win.dispatchEvent({ type: "pointerup" });
     const mobileMenu = document.querySelector("#__wbr_mobile_menu__");
     assert.ok(mobileMenu);
+    assert.match(mobileMenu.innerHTML, /width:\s*max-content/);
+    assert.match(
+      mobileMenu.innerHTML,
+      /max-width:\s*min\(calc\(100vw - 92px\),\s*240px\)/
+    );
     assert.doesNotMatch(mobileMenu.innerHTML, /<script>/);
     assert.match(mobileMenu.innerHTML, /&lt;script&gt;/);
 
@@ -1568,6 +1542,45 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
     assert.match(toast.style.cssText, /box-sizing:\s*border-box/);
     assert.match(toast.style.cssText, /flex-wrap:\s*wrap/);
     assert.match(toast.style.cssText, /word-break:\s*break-word/);
+  });
+
+  test("支持 attachShadow 时优先挂载 Open Shadow DOM 并设置 data-layout 响应式属性", () => {
+    let capturedMode: string | undefined;
+    let shadowHtml = "";
+    const origCreate = (globalThis.document as any).createElement;
+    (globalThis.document as any).createElement = (tag: string) => {
+      const el = origCreate(tag);
+      el.attachShadow = (init: { mode: string }) => {
+        capturedMode = init.mode;
+        return {
+          get innerHTML() {
+            return shadowHtml;
+          },
+          set innerHTML(val: string) {
+            shadowHtml = val;
+          },
+          querySelector: (sel: string) => mockRootElement.querySelector(sel),
+        };
+      };
+      return el;
+    };
+
+    try {
+      widget = new RecordingWidget(callbacks);
+      widget.mount();
+      assert.equal(
+        capturedMode,
+        "open",
+        "必须使用 Open Shadow DOM 以保证 Playwright E2E 自动穿透"
+      );
+      assert.ok(
+        shadowHtml.includes("#__wbr_stop_btn__"),
+        "Shadow DOM 内应保留核心按钮 ID"
+      );
+      assert.equal(mockRootElement.getAttribute("data-layout"), "desktop");
+    } finally {
+      (globalThis.document as any).createElement = origCreate;
+    }
   });
 });
 

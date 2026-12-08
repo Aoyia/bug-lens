@@ -1860,3 +1860,561 @@ test("CdpEvidenceCollector drain(timeoutMs) resolves without deadlocking when ch
     (globalThis as any).chrome = prevChrome;
   }
 });
+
+test("CdpEvidenceCollector caches activeSession in memory to eliminate per-event getActiveSession IDB reads", async () => {
+  let getActiveSessionCalls = 0;
+  const repository = createMockRepository();
+  const origGetActive = repository.getActiveSession.bind(repository);
+  repository.getActiveSession = async () => {
+    getActiveSessionCalls += 1;
+    return origGetActive();
+  };
+
+  const session: RecordingSession = {
+    id: "sess-cache-test",
+    schemaVersion: 2,
+    extensionVersion: "0.1.0",
+    status: "RECORDING",
+    target: {
+      tabId: 120,
+      initialUrl: "https://cache.test",
+      initialTitle: "Cache Test",
+    },
+    options: {
+      captureAudio: false,
+      captureVideo: false,
+      captureScreenshots: false,
+      captureConsole: true,
+      captureNetwork: false,
+      captureNetworkBodies: false,
+      privacyMode: "safe",
+      mediaTimesliceMs: 1000,
+      maxResponseBodyBytes: 1024,
+      maxSessionBytes: 10 * 1024 * 1024,
+    },
+    timeline: { createdAtEpochMs: Date.now() },
+    quality: {
+      overall: "complete",
+      interactionCount: 0,
+      confirmedInteractionCount: 0,
+      primaryScreenshotCount: 0,
+      fallbackScreenshotCount: 0,
+      unavailableScreenshotCount: 0,
+      consoleEntryCount: 0,
+      networkEntryCount: 0,
+      issues: [],
+    },
+    nonce: "nonce-cache",
+  };
+  (repository as any).setActiveSession(session);
+
+  const collector = new CdpEvidenceCollector(
+    repository,
+    async () => session,
+    () => false
+  );
+  collector.markAttached(120);
+
+  // 1. 预热缓存后发送 100 条事件：应 0 次读 DB
+  collector.setActiveSession(session);
+  for (let i = 0; i < 100; i++) {
+    collector.handleEvent({ tabId: 120 }, "Runtime.consoleAPICalled", {
+      type: "log",
+      args: [{ value: `cached-log-${i}` }],
+      timestamp: Date.now(),
+    });
+  }
+  await collector.drain();
+  assert.equal(
+    getActiveSessionCalls,
+    0,
+    "已预热 activeSession 缓存时，100 条 CDP 事件应产生 0 次 getActiveSession 读取"
+  );
+
+  // 2. 失效缓存后再发 50 条并发事件：应合并回退读 DB 仅 1 次，之后继续命中缓存
+  collector.invalidateActiveSession();
+  for (let i = 0; i < 50; i++) {
+    collector.handleEvent({ tabId: 120 }, "Runtime.consoleAPICalled", {
+      type: "log",
+      args: [{ value: `fallback-log-${i}` }],
+      timestamp: Date.now(),
+    });
+  }
+  await collector.drain();
+  assert.equal(
+    getActiveSessionCalls,
+    1,
+    "缓存失效后 50 条并发事件应共享 1 次 DB 回退读取并重建缓存"
+  );
+  assert.equal((await repository.getConsole("sess-cache-test")).length, 150);
+});
+
+test("CdpEvidenceCollector aggregates network lifecycle in memory, skips static resources upfront, and cleans tracking maps", async () => {
+  const repository = createMockRepository();
+  let saveNetworkWithinBudgetCalls = 0;
+  let updateNetworkEntryCalls = 0;
+  let getNetworkEntryCalls = 0;
+
+  const origSave = repository.saveNetworkWithinBudget.bind(repository);
+  repository.saveNetworkWithinBudget = async (entry) => {
+    saveNetworkWithinBudgetCalls += 1;
+    return origSave(entry);
+  };
+  const origUpdate = repository.updateNetworkEntry.bind(repository);
+  repository.updateNetworkEntry = async (id, updater) => {
+    updateNetworkEntryCalls += 1;
+    return origUpdate(id, updater);
+  };
+  const origGetEntry = repository.getNetworkEntry.bind(repository);
+  repository.getNetworkEntry = async (id) => {
+    getNetworkEntryCalls += 1;
+    return origGetEntry(id);
+  };
+
+  const getBodyRequestedIds: string[] = [];
+  const prevChrome = (globalThis as any).chrome;
+  (globalThis as any).chrome = {
+    debugger: {
+      sendCommand: async (_target: any, method: string, params?: any) => {
+        if (method === "Network.getResponseBody") {
+          getBodyRequestedIds.push(params?.requestId);
+          return {
+            body: JSON.stringify({ status: "ok", id: params?.requestId }),
+            base64Encoded: false,
+          };
+        }
+        return {};
+      },
+    },
+  };
+
+  try {
+    const session: RecordingSession = {
+      id: "sess-mem-agg",
+      schemaVersion: 2,
+      extensionVersion: "0.1.0",
+      status: "RECORDING",
+      target: {
+        tabId: 121,
+        initialUrl: "https://agg.test",
+        initialTitle: "Agg Test",
+      },
+      options: {
+        captureAudio: false,
+        captureVideo: false,
+        captureScreenshots: false,
+        captureConsole: false,
+        captureNetwork: true,
+        captureNetworkBodies: true,
+        captureStaticBodies: false,
+        privacyMode: "safe",
+        mediaTimesliceMs: 1000,
+        maxResponseBodyBytes: 64 * 1024,
+        maxSessionBytes: 10 * 1024 * 1024,
+      },
+      timeline: { createdAtEpochMs: Date.now() },
+      quality: {
+        overall: "complete",
+        interactionCount: 0,
+        confirmedInteractionCount: 0,
+        primaryScreenshotCount: 0,
+        fallbackScreenshotCount: 0,
+        unavailableScreenshotCount: 0,
+        consoleEntryCount: 0,
+        networkEntryCount: 0,
+        issues: [],
+      },
+      nonce: "nonce-agg-net",
+    };
+    (repository as any).setActiveSession(session);
+
+    const collector = new CdpEvidenceCollector(
+      repository,
+      async () => session,
+      () => false
+    );
+    collector.markAttached(121);
+    collector.setActiveSession(session);
+
+    // 1. 完整 API 请求：requestWillBeSent -> responseReceived -> loadingFinished
+    collector.handleEvent({ tabId: 121 }, "Network.requestWillBeSent", {
+      requestId: "api-1",
+      request: { url: "https://agg.test/api/orders", method: "POST" },
+      timestamp: 10,
+      wallTime: Date.now() / 1000,
+      type: "Fetch",
+    });
+    collector.handleEvent({ tabId: 121 }, "Network.responseReceived", {
+      requestId: "api-1",
+      response: { status: 200, mimeType: "application/json" },
+      timestamp: 10.1,
+    });
+    collector.handleEvent({ tabId: 121 }, "Network.loadingFinished", {
+      requestId: "api-1",
+      timestamp: 10.2,
+      encodedDataLength: 64,
+    });
+
+    // 2. 静态资源请求（JS / CSS / Font / Image）：前置过滤，不发 getResponseBody、不查 IDB
+    const staticCases = [
+      {
+        id: "st-js",
+        url: "https://agg.test/app.js",
+        type: "Script",
+        mime: "application/javascript",
+      },
+      {
+        id: "st-css",
+        url: "https://agg.test/app.css",
+        type: "Stylesheet",
+        mime: "text/css",
+      },
+      {
+        id: "st-font",
+        url: "https://agg.test/font.woff2",
+        type: "Font",
+        mime: "font/woff2",
+      },
+      {
+        id: "st-img",
+        url: "https://agg.test/logo.png",
+        type: "Image",
+        mime: "image/png",
+      },
+    ];
+    for (const sc of staticCases) {
+      collector.handleEvent({ tabId: 121 }, "Network.requestWillBeSent", {
+        requestId: sc.id,
+        request: { url: sc.url, method: "GET" },
+        timestamp: 11,
+        wallTime: Date.now() / 1000,
+        type: sc.type,
+      });
+      collector.handleEvent({ tabId: 121 }, "Network.responseReceived", {
+        requestId: sc.id,
+        response: { status: 200, mimeType: sc.mime },
+        timestamp: 11.05,
+      });
+      collector.handleEvent({ tabId: 121 }, "Network.loadingFinished", {
+        requestId: sc.id,
+        timestamp: 11.1,
+        encodedDataLength: 1024,
+      });
+    }
+
+    await collector.drain();
+
+    // 共 5 个请求，每个请求终结时仅写入 1 次 WAL，0 次 updateNetworkEntry，0 次 getNetworkEntry
+    assert.equal(saveNetworkWithinBudgetCalls, 5);
+    assert.equal(updateNetworkEntryCalls, 0);
+    assert.equal(getNetworkEntryCalls, 0);
+    // 只有非静态的 api-1 触发了 Network.getResponseBody
+    assert.deepEqual(getBodyRequestedIds, ["api-1"]);
+
+    const stored = await repository.getNetwork("sess-mem-agg");
+    assert.equal(stored.length, 5);
+    const apiEntry = stored.find((e) => e.id === "sess-mem-agg:api-1");
+    assert.equal(apiEntry?.response?.bodyStatus, "captured");
+    assert.match(apiEntry?.response?.body ?? "", /api-1/);
+    for (const sc of staticCases) {
+      const staticEntry = stored.find((e) => e.id === `sess-mem-agg:${sc.id}`);
+      assert.equal(staticEntry?.response?.bodyStatus, "not-present");
+    }
+
+    // 终结后应清理内部追踪 Map 防止长录制内存泄漏
+    assert.equal((collector as any).requestTabMap.size, 0);
+    assert.equal((collector as any).requestSessionMap.size, 0);
+    assert.equal((collector as any).pendingNetworkEntries.size, 0);
+  } finally {
+    (globalThis as any).chrome = prevChrome;
+  }
+});
+
+test("CdpEvidenceCollector enforces max concurrency of 4 for real-time Network.getResponseBody", async () => {
+  const repository = createMockRepository();
+  let inFlight = 0;
+  let peakConcurrency = 0;
+  let totalFetched = 0;
+
+  const prevChrome = (globalThis as any).chrome;
+  (globalThis as any).chrome = {
+    debugger: {
+      sendCommand: async (_target: any, method: string, params?: any) => {
+        if (method === "Network.getResponseBody") {
+          inFlight += 1;
+          peakConcurrency = Math.max(peakConcurrency, inFlight);
+          await new Promise((r) => setTimeout(r, 15));
+          inFlight -= 1;
+          totalFetched += 1;
+          return {
+            body: JSON.stringify({ req: params?.requestId }),
+            base64Encoded: false,
+          };
+        }
+        return {};
+      },
+    },
+  };
+
+  try {
+    const session: RecordingSession = {
+      id: "sess-sem",
+      schemaVersion: 2,
+      extensionVersion: "0.1.0",
+      status: "RECORDING",
+      target: {
+        tabId: 122,
+        initialUrl: "https://sem.test",
+        initialTitle: "Semaphore Test",
+      },
+      options: {
+        captureAudio: false,
+        captureVideo: false,
+        captureScreenshots: false,
+        captureConsole: false,
+        captureNetwork: true,
+        captureNetworkBodies: true,
+        privacyMode: "safe",
+        mediaTimesliceMs: 1000,
+        maxResponseBodyBytes: 64 * 1024,
+        maxSessionBytes: 10 * 1024 * 1024,
+      },
+      timeline: { createdAtEpochMs: Date.now() },
+      quality: {
+        overall: "complete",
+        interactionCount: 0,
+        confirmedInteractionCount: 0,
+        primaryScreenshotCount: 0,
+        fallbackScreenshotCount: 0,
+        unavailableScreenshotCount: 0,
+        consoleEntryCount: 0,
+        networkEntryCount: 0,
+        issues: [],
+      },
+      nonce: "nonce-sem",
+    };
+    (repository as any).setActiveSession(session);
+
+    const collector = new CdpEvidenceCollector(
+      repository,
+      async () => session,
+      () => false
+    );
+    collector.markAttached(122);
+    collector.setActiveSession(session);
+
+    const total = 12;
+    for (let i = 0; i < total; i++) {
+      const requestId = `burst-${i}`;
+      collector.handleEvent({ tabId: 122 }, "Network.requestWillBeSent", {
+        requestId,
+        request: { url: `https://sem.test/api/${i}`, method: "GET" },
+        timestamp: 20 + i * 0.01,
+        wallTime: Date.now() / 1000,
+        type: "XHR",
+      });
+      collector.handleEvent({ tabId: 122 }, "Network.responseReceived", {
+        requestId,
+        response: { status: 200, mimeType: "application/json" },
+        timestamp: 20.1 + i * 0.01,
+      });
+      collector.handleEvent({ tabId: 122 }, "Network.loadingFinished", {
+        requestId,
+        timestamp: 20.2 + i * 0.01,
+        encodedDataLength: 32,
+      });
+    }
+
+    await collector.drain();
+
+    assert.equal(totalFetched, total);
+    assert.equal(
+      peakConcurrency,
+      4,
+      `实时 Network.getResponseBody 并发数应严格被信号量限制在 4，实际峰值 ${peakConcurrency}`
+    );
+    const entries = await repository.getNetwork("sess-sem");
+    assert.equal(entries.length, total);
+    assert.ok(entries.every((e) => e.response?.bodyStatus === "captured"));
+  } finally {
+    (globalThis as any).chrome = prevChrome;
+  }
+});
+
+test("CdpEvidenceCollector preserves response body, avoids double quality-delta, and cleans tracking maps during concurrent body fetch and drain", async () => {
+  const repository = createMockRepository();
+  let resolveBody!: (v: { body: string; base64Encoded: boolean }) => void;
+  let bodyRequestedResolve!: () => void;
+  const bodyRequested = new Promise<void>((r) => {
+    bodyRequestedResolve = r;
+  });
+
+  const prevChrome = (globalThis as any).chrome;
+  (globalThis as any).chrome = {
+    debugger: {
+      sendCommand: async (_target: any, method: string) => {
+        if (method === "Network.getResponseBody") {
+          bodyRequestedResolve();
+          return new Promise<{ body: string; base64Encoded: boolean }>((r) => {
+            resolveBody = r;
+          });
+        }
+        return {};
+      },
+    },
+  };
+
+  try {
+    const session: RecordingSession = {
+      id: "sess-race",
+      schemaVersion: 2,
+      extensionVersion: "0.1.0",
+      status: "RECORDING",
+      target: {
+        tabId: 123,
+        initialUrl: "https://race.test",
+        initialTitle: "Race Test",
+      },
+      options: {
+        captureAudio: false,
+        captureVideo: false,
+        captureScreenshots: false,
+        captureConsole: false,
+        captureNetwork: true,
+        captureNetworkBodies: true,
+        privacyMode: "safe",
+        mediaTimesliceMs: 1000,
+        maxResponseBodyBytes: 64 * 1024,
+        maxSessionBytes: 10 * 1024 * 1024,
+      },
+      timeline: { createdAtEpochMs: Date.now() },
+      quality: {
+        overall: "complete",
+        interactionCount: 0,
+        confirmedInteractionCount: 0,
+        primaryScreenshotCount: 0,
+        fallbackScreenshotCount: 0,
+        unavailableScreenshotCount: 0,
+        consoleEntryCount: 0,
+        networkEntryCount: 0,
+        issues: [],
+      },
+      nonce: "nonce-race",
+    };
+    (repository as any).setActiveSession(session);
+
+    let totalNetworkDelta = 0;
+    const collector = new CdpEvidenceCollector(
+      repository,
+      async (_id, event: any) => {
+        if (event.type === "quality-delta" && event.delta?.networkEntryCount) {
+          totalNetworkDelta += event.delta.networkEntryCount;
+        }
+        return session;
+      },
+      () => false
+    );
+    collector.markAttached(123);
+    collector.setActiveSession(session);
+
+    collector.handleEvent(
+      { tabId: 123, sessionId: "child-race" },
+      "Network.requestWillBeSent",
+      {
+        requestId: "req-race-1",
+        request: { url: "https://race.test/api/slow", method: "GET" },
+        timestamp: 1,
+        wallTime: Date.now() / 1000,
+        type: "XHR",
+      }
+    );
+    collector.handleEvent(
+      { tabId: 123, sessionId: "child-race" },
+      "Network.responseReceived",
+      {
+        requestId: "req-race-1",
+        response: { status: 200, mimeType: "application/json" },
+        timestamp: 1.1,
+      }
+    );
+    collector.handleEvent(
+      { tabId: 123, sessionId: "child-race" },
+      "Network.loadingFinished",
+      {
+        requestId: "req-race-1",
+        timestamp: 1.2,
+        encodedDataLength: 42,
+      }
+    );
+
+    // 等到 Network.getResponseBody 已发出但尚未返回
+    await bodyRequested;
+
+    // 正在抓 body 期间：该条目已从 pendingNetworkEntries 摘除，不会被提前淘汰或半成品误刷
+    assert.equal((collector as any).pendingNetworkEntries.size, 0);
+
+    // 模拟极短超时 drain 在 body 未返回时提前结束
+    await collector.drain(15);
+
+    // 此时响应体返回
+    resolveBody({
+      body: JSON.stringify({ ok: true, from: "slow-body" }),
+      base64Encoded: false,
+    });
+
+    // 等待收口
+    await collector.drain();
+
+    const entries = await repository.getNetwork("sess-race");
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].response?.bodyStatus, "captured");
+    assert.match(entries[0].response?.body ?? "", /slow-body/);
+    assert.equal(totalNetworkDelta, 1, "networkEntryCount delta 只能累计 1 次");
+    assert.equal((collector as any).requestTabMap.size, 0);
+    assert.equal((collector as any).requestSessionMap.size, 0);
+
+    // 直接验证 fallbackRecord 二次刷盘去重：先非终态刷盘再终态刷盘，不重复计 delta 且清理追踪 Map
+    const manualId = "sess-race:req-manual";
+    const manualRecord = {
+      entryId: manualId,
+      requestId: "req-manual",
+      reqKey: "123:child-race:req-manual",
+      tabId: 123,
+      childSessionId: "child-race",
+      session,
+      entry: {
+        id: manualId,
+        sessionId: "sess-race",
+        createdAt: Date.now(),
+        url: "https://race.test/api/manual",
+        method: "GET",
+        response: { bodyStatus: "pending" as const },
+      },
+    };
+    (collector as any).requestTabMap.set(manualId, 123);
+    (collector as any).requestSessionMap.set(manualId, "child-race");
+    (collector as any).pendingNetworkEntries.set(manualId, manualRecord);
+
+    await (collector as any).flushPendingNetworkEntry(manualId, false);
+    assert.equal((collector as any).requestTabMap.has(manualId), true);
+    manualRecord.entry = {
+      ...manualRecord.entry,
+      response: { bodyStatus: "captured", body: '{"final":true}' } as any,
+    };
+    await (collector as any).flushPendingNetworkEntry(
+      manualId,
+      true,
+      manualRecord
+    );
+    await collector.flush();
+
+    const manualSaved = await repository.getNetworkEntry(manualId);
+    assert.equal(manualSaved?.response?.bodyStatus, "captured");
+    assert.equal(manualSaved?.response?.body, '{"final":true}');
+    assert.equal(totalNetworkDelta, 2, "同条目二次刷盘不得重复累加 delta");
+    assert.equal((collector as any).requestTabMap.has(manualId), false);
+    assert.equal((collector as any).requestSessionMap.has(manualId), false);
+  } finally {
+    (globalThis as any).chrome = prevChrome;
+  }
+});

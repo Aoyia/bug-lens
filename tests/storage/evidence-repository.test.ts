@@ -9,9 +9,11 @@ import {
   flushStorageBatchQueue,
 } from "../../src/storage/db.ts";
 import {
+  fastApproximateBytes,
   setStorageBudgetListener,
   type BudgetWriteResult,
 } from "../../src/storage/storage-budget.ts";
+import { createEmptyEvidenceCounts } from "../../src/storage/evidence-summary.ts";
 import type { RecordingSession } from "../../src/shared/protocol.ts";
 
 function prepareVersion4Media(): Promise<void> {
@@ -494,4 +496,305 @@ test("executeBatchPut recovers seamlessly after closeEvidenceDatabase and databa
   } finally {
     await db.deleteSession(sessionId);
   }
+});
+
+test("db.listSessionOverviews reads 0 networkEntries for sessions with incremental evidenceCounts and falls back for legacy sessions", async () => {
+  await db.clearAllHistory();
+  const newSessionId = "sess-ev-counts-new";
+  const legacySessionId = "sess-ev-counts-legacy";
+
+  const baseOptions = {
+    captureAudio: false,
+    captureVideo: false,
+    captureScreenshots: false,
+    captureConsole: true,
+    captureNetwork: true,
+    captureNetworkBodies: true,
+    captureFrameworkState: true,
+    privacyMode: "safe" as const,
+    mediaTimesliceMs: 1000,
+    maxResponseBodyBytes: 64 * 1024,
+    maxSessionBytes: 10 * 1024 * 1024,
+  };
+  const baseQuality = {
+    overall: "complete" as const,
+    interactionCount: 0,
+    confirmedInteractionCount: 0,
+    primaryScreenshotCount: 0,
+    fallbackScreenshotCount: 0,
+    unavailableScreenshotCount: 0,
+    consoleEntryCount: 0,
+    networkEntryCount: 2,
+    issues: [],
+  };
+
+  // 1. 新会话：带 evidenceCounts，经 WAL 预算通道增量更新
+  await db.saveSession({
+    id: newSessionId,
+    schemaVersion: 2,
+    extensionVersion: "0.7.0",
+    status: "PREVIEW_READY",
+    target: {
+      tabId: 1,
+      initialUrl: "https://new-session.test",
+      initialTitle: "New Session",
+    },
+    options: baseOptions,
+    timeline: { createdAtEpochMs: Date.now() },
+    quality: baseQuality,
+    nonce: "nonce-new",
+    storage: { usedBytes: 0 },
+    evidenceCounts: createEmptyEvidenceCounts(),
+  });
+
+  await Promise.all([
+    db.saveNetworkWithinBudget({
+      id: `${newSessionId}:req-1`,
+      sessionId: newSessionId,
+      createdAt: 1000,
+      url: "https://new-session.test/api/a",
+      method: "GET",
+      status: 200,
+      response: {
+        mimeType: "application/json",
+        bodyStatus: "redacted",
+        capturedByteLength: 512,
+        truncated: true,
+        body: '{"secret":"[REDACTED]"}',
+      },
+    }),
+    db.saveNetworkWithinBudget({
+      id: `${newSessionId}:req-2`,
+      sessionId: newSessionId,
+      createdAt: 1001,
+      url: "https://new-session.test/api/b",
+      method: "GET",
+      status: 500,
+      response: {
+        mimeType: "application/json",
+        bodyStatus: "unavailable",
+        byteLength: 128,
+        error: "timeout",
+      },
+    }),
+    db.saveFrameworkStateWithinBudget({
+      id: `${newSessionId}:fw-1`,
+      sessionId: newSessionId,
+      capturedAtEpochMs: 1002,
+      trigger: "start",
+      page: { url: "https://new-session.test", title: "New Session" },
+    }),
+  ]);
+  await flushStorageBatchQueue();
+
+  const savedNew = await db.getSession(newSessionId);
+  assert.deepEqual(savedNew?.evidenceCounts, {
+    networkCount: 2,
+    failedNetworkCount: 1,
+    bodyBytes: 640,
+    redactedBodyCount: 1,
+    truncatedBodyCount: 1,
+    issueSceneCount: 0,
+    frameworkStateCount: 1,
+  });
+
+  // 拦截 IDBDatabase.prototype.transaction 核验新会话 0 次读取 networkEntries 与 frameworkStates
+  const originalTx = IDBDatabase.prototype.transaction;
+  let networkStoreTxCount = 0;
+  let frameworkStoreTxCount = 0;
+  IDBDatabase.prototype.transaction = function (
+    storeNames: string | Iterable<string>,
+    mode?: IDBTransactionMode,
+    options?: IDBTransactionOptions
+  ) {
+    const names =
+      typeof storeNames === "string" ? [storeNames] : Array.from(storeNames);
+    if (names.includes("networkEntries")) networkStoreTxCount += 1;
+    if (names.includes("frameworkStates")) frameworkStoreTxCount += 1;
+    return originalTx.call(this, storeNames as any, mode, options);
+  };
+
+  try {
+    const [newOverview] = await db.listSessionOverviews(newSessionId);
+    assert.ok(newOverview);
+    assert.equal(
+      networkStoreTxCount,
+      0,
+      "新会话存在 evidenceCounts 时 listSessionOverviews 必须 0 次读取 networkEntries"
+    );
+    assert.equal(
+      frameworkStoreTxCount,
+      0,
+      "新会话存在 evidenceCounts 时 listSessionOverviews 必须 0 次读取 frameworkStates"
+    );
+    const bodiesSummary = newOverview.evidence.find(
+      (e) => e.kind === "networkBodies"
+    );
+    assert.equal(bodiesSummary?.count, 2);
+    assert.equal(bodiesSummary?.sizeBytes, 640);
+    assert.equal(bodiesSummary?.state, "redacted");
+    const fwSummary = newOverview.evidence.find(
+      (e) => e.kind === "frameworkStates"
+    );
+    assert.equal(fwSummary?.count, 1);
+    assert.equal(fwSummary?.state, "captured");
+  } finally {
+    IDBDatabase.prototype.transaction = originalTx;
+  }
+
+  // 2. 旧会话（无 evidenceCounts）：安全降级回退读 networkEntries
+  await db.saveSession({
+    id: legacySessionId,
+    schemaVersion: 2,
+    extensionVersion: "0.5.0",
+    status: "PREVIEW_READY",
+    target: {
+      tabId: 2,
+      initialUrl: "https://legacy.test",
+      initialTitle: "Legacy Session",
+    },
+    options: baseOptions,
+    timeline: { createdAtEpochMs: Date.now() - 1000 },
+    quality: baseQuality,
+    nonce: "nonce-legacy",
+    storage: { usedBytes: 1024 },
+  });
+  await db.saveNetwork({
+    id: `${legacySessionId}:req-1`,
+    sessionId: legacySessionId,
+    createdAt: 2000,
+    url: "https://legacy.test/api/old",
+    method: "GET",
+    status: 200,
+    response: {
+      mimeType: "application/json",
+      bodyStatus: "captured",
+      capturedByteLength: 256,
+      body: '{"ok":true}',
+    },
+  });
+
+  const [legacyOverview] = await db.listSessionOverviews(legacySessionId);
+  const legacyBodies = legacyOverview.evidence.find(
+    (e) => e.kind === "networkBodies"
+  );
+  assert.equal(legacyBodies?.count, 1);
+  assert.equal(legacyBodies?.sizeBytes, 256);
+  assert.equal(legacyBodies?.state, "captured");
+
+  await db.deleteSession(newSessionId);
+  await db.deleteSession(legacySessionId);
+});
+
+test("composite indexes return mediaChunks, issueScenes, and frameworkStates in ascending order directly", async () => {
+  const sessionId = "sess-composite-order";
+  await db.saveSession({
+    id: sessionId,
+    schemaVersion: 2,
+    extensionVersion: "0.7.0",
+    status: "PREVIEW_READY",
+    target: {
+      tabId: 3,
+      initialUrl: "https://order.test",
+      initialTitle: "Order Test",
+    },
+    options: {
+      captureAudio: false,
+      captureVideo: true,
+      captureScreenshots: false,
+      captureConsole: false,
+      captureNetwork: false,
+      captureNetworkBodies: false,
+      captureFrameworkState: true,
+      privacyMode: "safe",
+      mediaTimesliceMs: 1000,
+      maxResponseBodyBytes: 1024,
+      maxSessionBytes: 10 * 1024 * 1024,
+    },
+    timeline: { createdAtEpochMs: Date.now() },
+    quality: {
+      overall: "complete",
+      interactionCount: 0,
+      confirmedInteractionCount: 0,
+      primaryScreenshotCount: 0,
+      fallbackScreenshotCount: 0,
+      unavailableScreenshotCount: 0,
+      consoleEntryCount: 0,
+      networkEntryCount: 0,
+      issues: [],
+    },
+    nonce: "nonce-order",
+    storage: { usedBytes: 0 },
+  });
+
+  try {
+    // 乱序写入 mediaChunks、issueScenes、frameworkStates
+    for (const seq of [4, 1, 3, 0, 2]) {
+      await db.saveMediaChunk({
+        id: `${sessionId}:${seq}`,
+        sessionId,
+        sequence: seq,
+        recordedAt: 1000 + seq,
+        mimeType: "video/webm",
+        chunk: new Uint8Array([seq]).buffer,
+      });
+    }
+    for (const ts of [3000, 1000, 2000]) {
+      await db.saveIssueScene({
+        id: `${sessionId}:scene-${ts}`,
+        sessionId,
+        observedAtEpochMs: ts,
+        status: "complete",
+      } as any);
+    }
+    for (const ts of [5000, 2000, 4000]) {
+      await db.saveFrameworkStateWithinBudget({
+        id: `${sessionId}:fw-${ts}`,
+        sessionId,
+        capturedAtEpochMs: ts,
+        trigger: "interaction",
+        page: { url: "https://order.test", title: "Order" },
+      });
+    }
+    await flushStorageBatchQueue();
+
+    const chunks = await db.getMediaChunks(sessionId);
+    assert.deepEqual(
+      chunks.map((c) => c.sequence),
+      [0, 1, 2, 3, 4]
+    );
+    const scenes = await db.getIssueScenes(sessionId);
+    assert.deepEqual(
+      scenes.map((s) => s.observedAtEpochMs),
+      [1000, 2000, 3000]
+    );
+    const states = await db.getFrameworkStates(sessionId);
+    assert.deepEqual(
+      states.map((s) => s.capturedAtEpochMs),
+      [2000, 4000, 5000]
+    );
+  } finally {
+    await db.deleteSession(sessionId);
+  }
+});
+
+test("fastApproximateBytes provides O(1) lightweight byte estimation across stores", () => {
+  const mediaBytes = fastApproximateBytes("mediaChunks", {
+    chunk: new Uint8Array(4096).buffer,
+  });
+  assert.equal(mediaBytes, 4096 + 128);
+
+  const netSmall = fastApproximateBytes("networkEntries", {
+    url: "https://api.test/v1",
+    requestHeaders: { a: "1" },
+  });
+  const netLarge = fastApproximateBytes("networkEntries", {
+    url: "https://api.test/v1",
+    requestHeaders: { a: "1" },
+    response: {
+      capturedByteLength: 65536,
+      headers: { "content-type": "application/json" },
+    },
+  });
+  assert.ok(netLarge - netSmall >= 65536);
 });

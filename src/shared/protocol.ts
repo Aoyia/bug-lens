@@ -2,7 +2,7 @@ import type {
   ExportTraceContext,
   Stage3Metrics,
   Stage4Metrics,
-} from "../export/export-trace.ts";
+} from "./export-trace-types.ts";
 import type { PerfReportData } from "./dev-profiler.ts";
 
 export interface AiSettings {
@@ -28,6 +28,11 @@ export interface CascadeRuleSource {
   selectorText: string;
   cssText: string;
   styleProps: Record<string, string>;
+  source?: {
+    url?: string;
+    startLine?: number;
+    startColumn?: number;
+  };
 }
 
 export interface CascadeInheritedRuleRef {
@@ -214,6 +219,21 @@ export type SessionStorage = {
   limitReached?: boolean;
 };
 
+export type MediaIntegrity = {
+  byteLength: number;
+  sha256: string;
+};
+
+export type SessionEvidenceCounts = {
+  networkCount: number;
+  failedNetworkCount: number;
+  bodyBytes: number;
+  redactedBodyCount: number;
+  truncatedBodyCount: number;
+  issueSceneCount: number;
+  frameworkStateCount: number;
+};
+
 export type EvidenceKind =
   | "video"
   | "screenshots"
@@ -311,6 +331,8 @@ export type RecordingSession = {
   };
   resumedFromSessionId?: string;
   storage?: SessionStorage;
+  mediaIntegrity?: MediaIntegrity;
+  evidenceCounts?: SessionEvidenceCounts;
   error?: CaptureIssue;
 };
 
@@ -913,236 +935,375 @@ export type VideoViewportCropPayload = {
   tabHeight?: number;
 };
 
-export type RuntimeMessage =
-  | Envelope<
-      "session/start",
-      {
-        tabId: number;
-        options: RecordingOptions;
-        commandId: string;
-        streamId?: string;
-        resumedFromSessionId?: string;
-      }
-    >
-  | Envelope<
-      "session/stop",
-      {
-        commandId?: string;
-        autoExport?: boolean;
-        silentExport?: boolean;
-        discard?: boolean;
-        exportMode?: "ai" | "ticket";
-        traceStartMs?: number;
-        traceContext?: ExportTraceContext;
-        pausedDurationMs?: number;
-      }
-    >
-  | Envelope<"session/status", { session?: RecordingSession }>
-  | Envelope<"session/list", { query?: string }>
-  | Envelope<"session/rename", { sessionId: string; title: string }>
-  | Envelope<"session/delete", { sessionId: string }>
-  | Envelope<
-      "session/open-preview",
-      {
-        sessionId: string;
-        fromStopExport?: boolean;
-        exportMode?: "ai" | "ticket";
-      }
-    >
-  | Envelope<"session/resume", { sessionId: string; commandId: string }>
-  | Envelope<"storage/get", Record<string, never>>
-  | Envelope<"storage/update", { policy: Partial<StoragePolicy> }>
-  | Envelope<"storage/cleanup", Record<string, never>>
-  | Envelope<"storage/clear-all", Record<string, never>>
-  | Envelope<"interaction/candidate", { interaction: InteractionRecord }>
-  | Envelope<"interaction/confirmed", { interaction: InteractionRecord }>
-  | Envelope<
-      "interaction/cancelled",
-      { interactionId: string; interaction?: InteractionRecord }
-    >
-  | Envelope<
-      "interaction/upgrade",
-      { interactionId: string; kind: InteractionRecord["kind"] }
-    >
-  | Envelope<
-      "issue-scene/capture",
-      {
-        captureId: string;
-        nonce: string;
-        observedAtEpochMs: number;
-        selectionStartedAtEpochMs?: number;
-        /** 按下"标记问题"瞬间捕获的期望（速记卡确认结果） */
-        expectedAtMarkTime?: ExpectedStatement;
-        page: IssueScene["page"];
-        target: TargetDomSnapshot;
-        targets?: TargetDomSnapshot[];
-        annotation: AnnotationModel;
-      }
-    >
-  | Envelope<
-      "issue-scene/commit",
-      {
-        issueSceneId: string;
-        nonce: string;
-        narrative: {
-          actual: string;
-          expected?: ExpectedStatement;
-          note?: string;
-        };
-        annotation: AnnotationModel;
-        stopAfterCommit: boolean;
-      }
-    >
-  | Envelope<"issue-scene/cancel", { issueSceneId: string; nonce: string }>
-  | Envelope<
-      "content/hello",
-      { url: string; title: string; environment?: EnvironmentInfo }
-    >
-  | Envelope<"content/reset", Record<string, never>>
-  | Envelope<"content/health-update", { health: RecordingHealthInfo }>
-  | Envelope<"content/screenshot-overlay-state", { open: boolean }>
-  | Envelope<"content/activity-ping", { timestamp?: number }>
-  | Envelope<
-      "recording/pause-state",
-      {
-        sessionId: string;
-        isPaused: boolean;
-        pausedDurationMs: number;
-        atEpochMs: number;
-      }
-    >
-  | Envelope<
-      "framework/state",
-      { state: FrameworkStateEvidence; requireMeaningful?: boolean }
-    >
-  | Envelope<
-      "offscreen/start-media",
-      {
-        streamId: string;
-        sessionId: string;
-        captureAudio: boolean;
-        timesliceMs: number;
-        videoBitsPerSecond?: number;
-        sourceType?: "tab" | "desktop";
-        viewportCrop?: VideoViewportCropPayload;
-      }
-    >
-  | Envelope<
-      "recording/viewport-changed",
-      {
-        sessionId: string;
-        nonce: string;
-        width: number;
-        height: number;
-        devicePixelRatio: number;
-      }
-    >
-  | Envelope<
-      "offscreen/update-viewport",
-      {
-        sessionId: string;
-        width: number;
-        height: number;
-        devicePixelRatio: number;
-        tabWidth?: number;
-        tabHeight?: number;
-      }
-    >
-  | Envelope<"session/add-tab", { tabId: number; sessionId?: string }>
-  | Envelope<"session/remove-tab", { tabId: number; sessionId?: string }>
-  | Envelope<
-      "tab/state-sync",
-      {
-        sessionId: string;
-        isPaused: boolean;
-        durationMs: number;
-        targets: TargetTabInfo[];
-      }
-    >
-  | Envelope<"offscreen/stop-media", { sessionId: string }>
-  | Envelope<"offscreen/flush-media", { sessionId: string }>
-  | Envelope<"offscreen/pause-media", { sessionId: string }>
-  | Envelope<"offscreen/resume-media", { sessionId: string }>
-  | Envelope<"offscreen/status", { sessionId: string }>
-  | Envelope<
-      "offscreen/annotate-image",
-      {
-        dataUrl: string;
-        clientX: number;
-        clientY: number;
-        viewportWidth: number;
-        viewportHeight: number;
-      }
-    >
-  | Envelope<
-      "offscreen/render-issue-image",
-      {
-        sessionId: string;
-        issueSceneId: string;
-        originalAssetId: string;
-        annotatedAssetId: string;
-        annotation: AnnotationModel;
-        devicePixelRatio?: number;
-      }
-    >
-  | Envelope<
-      "offscreen/media-state",
-      {
-        sessionId: string;
-        state: "started" | "stopped" | "error";
-        error?: string;
-      }
-    >
-  | Envelope<
-      "offscreen/storage-state",
-      {
-        sessionId: string;
-        usedBytes: number;
-        limitReached: boolean;
-        stored: boolean;
-      }
-    >
-  | Envelope<"screenshot/trigger", { tabId?: number }>
-  | Envelope<
-      "screenshot/download",
-      {
-        dataUrl: string;
-        filename: string;
-      }
-    >
-  | Envelope<"screenshot/framework-probe", { probeIds: string[] }>
-  | Envelope<
-      "screenshot/style-source",
-      {
-        selectors?: string[];
-      }
-    >
-  | Envelope<
-      "offscreen/preload-export",
-      {
-        sessionId?: string;
-      }
-    >
-  | Envelope<
-      "offscreen/export-pack",
-      {
-        sessionId: string;
-        exportMode?: "ai" | "ticket";
-        traceContext?: ExportTraceContext;
-        /** 剪贴板提示词模板设置（offscreen 无法读取 chrome.storage，由 background 透传） */
-        promptSettings?: Partial<
-          Pick<
-            AiSettings,
-            | "promptTemplate"
-            | "promptLanguage"
-            | "targetAssistant"
-            | "customInstructions"
-          >
-        >;
-      }
-    >
-  | Envelope<"i18n/get-dict", { locale: "zh-CN" | "en-US" }>
-  | Envelope<"runtime/host-platform", Record<string, never>>;
+export type RpcContract = {
+  "session/start": {
+    payload: {
+      tabId: number;
+      options: RecordingOptions;
+      commandId: string;
+      streamId?: string;
+      resumedFromSessionId?: string;
+    };
+    response: { ok: true; session: RecordingSession };
+  };
+  "session/stop": {
+    payload: {
+      commandId?: string;
+      autoExport?: boolean;
+      silentExport?: boolean;
+      discard?: boolean;
+      exportMode?: "ai" | "ticket";
+      traceStartMs?: number;
+      traceContext?: ExportTraceContext;
+      pausedDurationMs?: number;
+    };
+    response: { ok: true; session?: RecordingSession };
+  };
+  "session/status": {
+    payload: { session?: RecordingSession };
+    response: { ok: true; session?: RecordingSession };
+  };
+  "session/list": {
+    payload: { query?: string };
+    response: { ok: true; sessions: SessionOverview[] };
+  };
+  "session/rename": {
+    payload: { sessionId: string; title: string };
+    response: { ok: true; session?: RecordingSession };
+  };
+  "session/delete": {
+    payload: { sessionId: string };
+    response: { ok: true; deleted: boolean };
+  };
+  "session/open-preview": {
+    payload: {
+      sessionId: string;
+      fromStopExport?: boolean;
+      exportMode?: "ai" | "ticket";
+    };
+    response: { ok: true };
+  };
+  "session/resume": {
+    payload: { sessionId: string; commandId: string };
+    response: { ok: true; session: RecordingSession };
+  };
+  "storage/get": {
+    payload: Record<string, never>;
+    response: { ok: true; storage: StorageOverview };
+  };
+  "storage/update": {
+    payload: { policy: Partial<StoragePolicy> };
+    response: { ok: true; policy: StoragePolicy };
+  };
+  "storage/cleanup": {
+    payload: Record<string, never>;
+    response: { ok: true; deletedSessionIds: string[] };
+  };
+  "storage/clear-all": {
+    payload: Record<string, never>;
+    response: { ok: true; deletedSessionIds: string[] };
+  };
+  "interaction/candidate": {
+    payload: { interaction: InteractionRecord };
+    response: { ok: true };
+  };
+  "interaction/confirmed": {
+    payload: { interaction: InteractionRecord };
+    response: { ok: true };
+  };
+  "interaction/cancelled": {
+    payload: { interactionId: string; interaction?: InteractionRecord };
+    response: { ok: true };
+  };
+  "interaction/upgrade": {
+    payload: { interactionId: string; kind: InteractionRecord["kind"] };
+    response: { ok: true };
+  };
+  "issue-scene/capture": {
+    payload: {
+      captureId: string;
+      nonce: string;
+      observedAtEpochMs: number;
+      selectionStartedAtEpochMs?: number;
+      /** 按下"标记问题"瞬间捕获的期望（速记卡确认结果） */
+      expectedAtMarkTime?: ExpectedStatement;
+      page: IssueScene["page"];
+      target: TargetDomSnapshot;
+      targets?: TargetDomSnapshot[];
+      annotation: AnnotationModel;
+    };
+    response: { ok: true; scene: IssueScene; dataUrl?: string };
+  };
+  "issue-scene/commit": {
+    payload: {
+      issueSceneId: string;
+      nonce: string;
+      narrative: {
+        actual: string;
+        expected?: ExpectedStatement;
+        note?: string;
+      };
+      annotation: AnnotationModel;
+      stopAfterCommit: boolean;
+    };
+    response: { ok: true; scene: IssueScene };
+  };
+  "issue-scene/cancel": {
+    payload: { issueSceneId: string; nonce: string };
+    response: { ok: true };
+  };
+  "content/hello": {
+    payload: { url: string; title: string; environment?: EnvironmentInfo };
+    response: {
+      ok: true;
+      active: boolean;
+      sessionId?: string;
+      nonce?: string;
+      startedAtEpochMs?: number;
+      privacyMode?: "safe" | "strict" | "raw";
+      captureFrameworkState?: boolean;
+      health?: RecordingHealthInfo;
+      frameId?: number;
+    };
+  };
+  "content/reset": {
+    payload: Record<string, never>;
+    response: { ok: true };
+  };
+  "content/health-update": {
+    payload: { health: RecordingHealthInfo };
+    response: { ok: true };
+  };
+  "content/screenshot-overlay-state": {
+    payload: { open: boolean };
+    response: { ok: true };
+  };
+  "content/activity-ping": {
+    payload: { timestamp?: number };
+    response: { ok: true };
+  };
+  "recording/pause-state": {
+    payload: {
+      sessionId: string;
+      isPaused: boolean;
+      pausedDurationMs: number;
+      atEpochMs: number;
+    };
+    response: { ok: true };
+  };
+  "framework/state": {
+    payload: { state: FrameworkStateEvidence; requireMeaningful?: boolean };
+    response: { ok: true; stored: boolean };
+  };
+  "offscreen/start-media": {
+    payload: {
+      streamId: string;
+      sessionId: string;
+      captureAudio: boolean;
+      timesliceMs: number;
+      videoBitsPerSecond?: number;
+      sourceType?: "tab" | "desktop";
+      viewportCrop?: VideoViewportCropPayload;
+    };
+    response: { ok: true };
+  };
+  "recording/viewport-changed": {
+    payload: {
+      sessionId: string;
+      nonce: string;
+      width: number;
+      height: number;
+      devicePixelRatio: number;
+    };
+    response: { ok: true };
+  };
+  "offscreen/update-viewport": {
+    payload: {
+      sessionId: string;
+      width: number;
+      height: number;
+      devicePixelRatio: number;
+      tabWidth?: number;
+      tabHeight?: number;
+    };
+    response: { ok: true };
+  };
+  "session/add-tab": {
+    payload: { tabId: number; sessionId?: string };
+    response: { ok: true; tabId: number; targets: TargetTabInfo[] };
+  };
+  "session/remove-tab": {
+    payload: { tabId: number; sessionId?: string };
+    response: { ok: true; tabId: number; targets: TargetTabInfo[] };
+  };
+  "tab/state-sync": {
+    payload: {
+      sessionId: string;
+      isPaused: boolean;
+      durationMs: number;
+      targets: TargetTabInfo[];
+    };
+    response: { ok: true };
+  };
+  "offscreen/stop-media": {
+    payload: { sessionId: string };
+    response: { ok: true };
+  };
+  "offscreen/flush-media": {
+    payload: { sessionId: string };
+    response: { ok: true };
+  };
+  "offscreen/pause-media": {
+    payload: { sessionId: string };
+    response: { ok: true };
+  };
+  "offscreen/resume-media": {
+    payload: { sessionId: string };
+    response: { ok: true };
+  };
+  "offscreen/status": {
+    payload: { sessionId: string };
+    response: { ok: true; active?: boolean };
+  };
+  "offscreen/annotate-image": {
+    payload: {
+      dataUrl: string;
+      clientX: number;
+      clientY: number;
+      viewportWidth: number;
+      viewportHeight: number;
+    };
+    response: { ok: true };
+  };
+  "offscreen/render-issue-image": {
+    payload: {
+      sessionId: string;
+      issueSceneId: string;
+      originalAssetId: string;
+      annotatedAssetId: string;
+      annotation: AnnotationModel;
+      devicePixelRatio?: number;
+    };
+    response: { ok: true };
+  };
+  "offscreen/media-state": {
+    payload: {
+      sessionId: string;
+      state: "started" | "stopped" | "error";
+      error?: string;
+    };
+    response: { ok: true };
+  };
+  "offscreen/storage-state": {
+    payload: {
+      sessionId: string;
+      usedBytes: number;
+      limitReached: boolean;
+      stored: boolean;
+    };
+    response: { ok: true };
+  };
+  "screenshot/trigger": {
+    payload: { tabId?: number };
+    response: { ok: true };
+  };
+  "screenshot/download": {
+    payload: {
+      dataUrl?: string;
+      filename: string;
+    };
+    response: {
+      ok: boolean;
+      downloadId?: number;
+      absolutePath?: string;
+      needsFallback?: boolean;
+    };
+  };
+  "screenshot/framework-probe": {
+    payload: { probeIds: string[] };
+    response: {
+      ok: true;
+      results: Record<string, FrameworkProbeEntry | null>;
+    };
+  };
+  "screenshot/style-source": {
+    payload: {
+      selectors?: string[];
+    };
+    response: {
+      ok: true;
+      cascadeIndex?: CascadeIndex;
+    };
+  };
+  "offscreen/preload-export": {
+    payload: {
+      sessionId?: string;
+    };
+    response: { ok: true };
+  };
+  "offscreen/export-pack": {
+    payload: {
+      sessionId: string;
+      exportMode?: "ai" | "ticket";
+      traceContext?: ExportTraceContext;
+      /** 剪贴板提示词模板设置（offscreen 无法读取 chrome.storage，由 background 透传） */
+      promptSettings?: Partial<
+        Pick<
+          AiSettings,
+          | "promptTemplate"
+          | "promptLanguage"
+          | "targetAssistant"
+          | "customInstructions"
+        >
+      >;
+    };
+    response: {
+      ok: true;
+      exportId?: string;
+      prompt?: string;
+      ticketTemplate?: string;
+      ticketHtml?: string;
+      blobUrl?: string;
+      filename?: string;
+      error?: string;
+      perfReport?: PerfReportData;
+      queryTimeMs?: number;
+      packTimeMs?: number;
+      totalEntries?: number;
+      totalBytes?: number;
+      stage3Metrics?: Stage3Metrics;
+      stage4Metrics?: Stage4Metrics;
+      traceContext?: ExportTraceContext;
+    };
+  };
+  "offscreen/release-export": {
+    payload: { exportId: string };
+    response: { ok: true };
+  };
+  "i18n/get-dict": {
+    payload: { locale: "zh-CN" | "en-US" };
+    response: {
+      ok: true;
+      dict?: Record<string, { message: string }>;
+    };
+  };
+  "runtime/host-platform": {
+    payload: Record<string, never>;
+    response: {
+      ok: true;
+      os: string;
+      isMac: boolean | null;
+    };
+  };
+};
+
+export type RuntimeMessage = {
+  [K in keyof RpcContract]: Envelope<K, RpcContract[K]["payload"]>;
+}[keyof RpcContract];
+
+export type RuntimeMessageResponseMap = {
+  [K in keyof RpcContract]: RpcContract[K]["response"];
+};
 
 export function message<T extends RuntimeMessage["type"], P>(
   type: T,
@@ -1175,101 +1336,13 @@ export function uuid(): string {
   return crypto.randomUUID();
 }
 
-export type RuntimeMessageResponseMap = {
-  "session/start": { ok: true; session: RecordingSession };
-  "session/stop": { ok: true; session?: RecordingSession };
-  "session/status": { ok: true; session?: RecordingSession };
-  "session/list": { ok: true; sessions: SessionOverview[] };
-  "session/rename": { ok: true; session?: RecordingSession };
-  "session/delete": { ok: true; deleted: boolean };
-  "session/open-preview": { ok: true };
-  "session/resume": { ok: true; session: RecordingSession };
-  "storage/get": { ok: true; storage: StorageOverview };
-  "storage/update": { ok: true; policy: StoragePolicy };
-  "storage/cleanup": { ok: true; deletedSessionIds: string[] };
-  "storage/clear-all": { ok: true; deletedSessionIds: string[] };
-  "interaction/candidate": { ok: true };
-  "interaction/confirmed": { ok: true };
-  "interaction/cancelled": { ok: true };
-  "interaction/upgrade": { ok: true };
-  "issue-scene/capture": { ok: true; scene: IssueScene; dataUrl?: string };
-  "issue-scene/commit": { ok: true; scene: IssueScene };
-  "issue-scene/cancel": { ok: true };
-  "content/hello": {
-    ok: true;
-    active: boolean;
-    sessionId?: string;
-    nonce?: string;
-    startedAtEpochMs?: number;
-    privacyMode?: "safe" | "strict" | "raw";
-    captureFrameworkState?: boolean;
-    health?: RecordingHealthInfo;
-    frameId?: number;
-  };
-  "content/reset": { ok: true };
-  "content/health-update": { ok: true };
-  "content/screenshot-overlay-state": { ok: true };
-  "content/activity-ping": { ok: true };
-  "recording/pause-state": { ok: true };
-  "framework/state": { ok: true; stored: boolean };
-  "session/add-tab": { ok: true; tabId: number; targets: TargetTabInfo[] };
-  "session/remove-tab": { ok: true; tabId: number; targets: TargetTabInfo[] };
-  "tab/state-sync": { ok: true };
-  "offscreen/start-media": { ok: true };
-  "offscreen/stop-media": { ok: true };
-  "offscreen/flush-media": { ok: true };
-  "offscreen/pause-media": { ok: true };
-  "offscreen/resume-media": { ok: true };
-  "recording/viewport-changed": { ok: true };
-  "offscreen/update-viewport": { ok: true };
-  "offscreen/status": { ok: true; active?: boolean };
-  "offscreen/annotate-image": { ok: true };
-  "offscreen/render-issue-image": { ok: true };
-  "offscreen/media-state": { ok: true };
-  "offscreen/storage-state": { ok: true };
-  "screenshot/trigger": { ok: true };
-  "screenshot/download": {
-    ok: true;
-    downloadId?: number;
-    absolutePath?: string;
-  };
-  "screenshot/framework-probe": {
-    ok: true;
-    results: Record<string, FrameworkProbeEntry | null>;
-  };
-  "screenshot/style-source": {
-    ok: true;
-    cascadeIndex?: CascadeIndex;
-  };
-  "offscreen/preload-export": {
-    ok: true;
-  };
-  "i18n/get-dict": {
-    ok: true;
-    dict?: Record<string, { message: string }>;
-  };
-  "runtime/host-platform": {
-    ok: true;
-    os: string;
-    isMac: boolean | null;
-  };
-  "offscreen/export-pack": {
-    ok: true;
-    prompt?: string;
-    ticketTemplate?: string;
-    ticketHtml?: string;
-    blobUrl?: string;
-    filename?: string;
-    error?: string;
-    perfReport?: PerfReportData;
-    queryTimeMs?: number;
-    packTimeMs?: number;
-    totalEntries?: number;
-    totalBytes?: number;
-    stage3Metrics?: Stage3Metrics;
-    stage4Metrics?: Stage4Metrics;
-    traceContext?: ExportTraceContext;
-  };
+export type MediaChunkRecord = {
+  id: string;
+  sessionId: string;
+  sequence: number;
+  recordedAt: number;
+  mimeType: string;
+  chunk: ArrayBuffer;
 };
 
 /**

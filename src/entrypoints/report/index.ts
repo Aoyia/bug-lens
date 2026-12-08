@@ -36,41 +36,19 @@ declare global {
   }
 }
 
-function translateWithFallback(
-  key: string,
-  zhFallback: string,
-  enFallback: string
-): string {
-  const translated = t(key);
-  if (translated && translated !== key) {
-    return translated;
-  }
-  return isEn() ? enFallback : zhFallback;
+const THEME_LABEL_FALLBACKS: Record<ThemeId, [string, string, string]> = {
+  sunset: ["reportThemeSwitchToSunset", "落日柔雾", "Sunset Mist"],
+  neko: ["reportThemeSwitchToNeko", "猫猫", "Neko"],
+  classic: ["reportThemeSwitchToClassic", "经典瓷白", "Classic"],
+};
+
+function tf(key: string, zh: string, en = zh): string {
+  const v = t(key);
+  return v && v !== key ? v : isEn() ? en : zh;
 }
 
 function getNextReportTheme(current: ThemeId): ThemeId {
-  const index = THEME_IDS.indexOf(current);
-  return THEME_IDS[(index + 1) % THEME_IDS.length];
-}
-
-function getReportThemeLabel(theme: ThemeId): string {
-  switch (theme) {
-    case "sunset":
-      return translateWithFallback(
-        "reportThemeSwitchToSunset",
-        "落日柔雾",
-        "Sunset Mist"
-      );
-    case "neko":
-      return translateWithFallback("reportThemeSwitchToNeko", "猫猫", "Neko");
-    case "classic":
-    default:
-      return translateWithFallback(
-        "reportThemeSwitchToClassic",
-        "经典瓷白",
-        "Classic"
-      );
-  }
+  return THEME_IDS[(THEME_IDS.indexOf(current) + 1) % THEME_IDS.length];
 }
 
 function bindReportThemeToggle(): void {
@@ -84,10 +62,12 @@ function bindReportThemeToggle(): void {
       document.documentElement.getAttribute("data-theme")
     );
     const next = getNextReportTheme(current);
-    toggleBtn.textContent = getReportThemeLabel(next);
+    const [k, zh, en] =
+      THEME_LABEL_FALLBACKS[next] ?? THEME_LABEL_FALLBACKS.classic;
+    toggleBtn.textContent = tf(k, zh, en);
     toggleBtn.dataset.theme = current;
     toggleBtn.dataset.nextTheme = next;
-    toggleBtn.title = translateWithFallback(
+    toggleBtn.title = tf(
       "reportThemeToggleTitle",
       "切换报告外观皮肤",
       "Toggle report visual theme"
@@ -97,10 +77,9 @@ function bindReportThemeToggle(): void {
 
   syncState();
   toggleBtn.addEventListener("click", () => {
-    const current = normalizeTheme(
-      document.documentElement.getAttribute("data-theme")
+    const next = getNextReportTheme(
+      normalizeTheme(document.documentElement.getAttribute("data-theme"))
     );
-    const next = getNextReportTheme(current);
     if (next === DEFAULT_THEME) {
       document.documentElement.removeAttribute("data-theme");
     } else {
@@ -110,7 +89,6 @@ function bindReportThemeToggle(): void {
   });
 }
 
-// 自动翻译离线 HTML DOM 节点
 applyI18n();
 bindReportThemeToggle();
 // 顶层绑定工作区分隔栏拖拽，保证数据缺失或版本异常降级时仍可交互
@@ -118,15 +96,11 @@ bindWorkspaceResizer(document);
 
 function loadReportData(): StaticReportData | undefined {
   if (typeof window !== "undefined") {
-    if (window.__BUG_LENS_DATA__) {
-      return window.__BUG_LENS_DATA__;
-    }
-    if (window.__WEB_BUG_REPORT_DATA__) {
-      return window.__WEB_BUG_REPORT_DATA__;
-    }
+    if (window.__BUG_LENS_DATA__) return window.__BUG_LENS_DATA__;
+    if (window.__WEB_BUG_REPORT_DATA__) return window.__WEB_BUG_REPORT_DATA__;
   }
   const scriptEl = document.getElementById("__BUG_LENS_DATA__");
-  if (scriptEl && scriptEl.textContent) {
+  if (scriptEl?.textContent) {
     try {
       return JSON.parse(scriptEl.textContent) as StaticReportData;
     } catch {
@@ -140,52 +114,39 @@ const data = loadReportData();
 const meta = document.querySelector<HTMLElement>("#meta")!;
 
 if (!data || data.protocolVersion !== 3) {
-  meta.textContent =
-    t("reportDataMissing", undefined) ||
-    "报告数据缺失或版本不兼容，请确认 ZIP 已完整解压。";
+  meta.textContent = tf(
+    "reportDataMissing",
+    "报告数据缺失或版本不兼容，请确认 ZIP 已完整解压。"
+  );
   meta.classList.add("report-error");
 } else {
+  const wrap = <T>(items: T[]) => ({ all: items, included: items });
   const view = new EvidenceReportView(document, {
     mode: "read-only",
     getSnapshot: () => ({
       session: data.session,
-      interactions: { all: data.interactions, included: data.interactions },
-      consoleEntries: {
-        all: data.consoleEntries,
-        included: data.consoleEntries,
-      },
-      networkEntries: {
-        all: data.networkEntries,
-        included: data.networkEntries,
-      },
-      issueScenes: {
-        all: data.issueScenes ?? [],
-        included: data.issueScenes ?? [],
-      },
+      interactions: wrap(data.interactions),
+      consoleEntries: wrap(data.consoleEntries),
+      networkEntries: wrap(data.networkEntries),
+      issueScenes: wrap(data.issueScenes ?? []),
       frameworkStates: data.frameworkStates ?? [],
       hasMedia: data.hasMedia,
     }),
   });
 
   const quality = document.querySelector<HTMLElement>("#quality-status")!;
+  const overall = data.session.quality.overall;
   quality.textContent =
-    data.session.quality.overall === "complete"
-      ? t("qualityComplete") !== "qualityComplete"
-        ? t("qualityComplete")
-        : "证据完整"
-      : data.session.quality.overall === "partial"
-        ? t("qualityPartial") !== "qualityPartial"
-          ? t("qualityPartial")
-          : "证据部分缺失"
-        : t("qualityFailed") !== "qualityFailed"
-          ? t("qualityFailed")
-          : "证据采集失败";
-  quality.dataset.quality = data.session.quality.overall;
+    overall === "complete"
+      ? tf("qualityComplete", "证据完整")
+      : overall === "partial"
+        ? tf("qualityPartial", "证据部分缺失")
+        : tf("qualityFailed", "证据采集失败");
+  quality.dataset.quality = overall;
 
   const video = document.querySelector<HTMLVideoElement>("#video")!;
   const videoEmpty = document.querySelector<HTMLElement>("#video-empty")!;
   if (data.hasMedia) {
-    // 优先尝试流式断点高容错的 webm，若不存在则回退至 mp4
     const tryPlayVideo = (src: string, fallbackSrc?: string) => {
       video.src = src;
       video.hidden = false;
@@ -196,25 +157,21 @@ if (!data || data.protocolVersion !== 3) {
         } else {
           video.hidden = true;
           videoEmpty.hidden = false;
-          videoEmpty.textContent =
-            t("videoDecodeFailed") !== "videoDecodeFailed"
-              ? t("videoDecodeFailed")
-              : "录像文件无法读取，请确认 media 目录下的视频文件已完整解压。";
+          videoEmpty.textContent = tf(
+            "videoDecodeFailed",
+            "录像文件无法读取，请确认 media 目录下的视频文件已完整解压。"
+          );
         }
       };
     };
     tryPlayVideo("media/recording.webm", "media/recording.mp4");
   } else {
-    videoEmpty.textContent =
-      t("noVideoPlayback") !== "noVideoPlayback"
-        ? t("noVideoPlayback")
-        : "本报告没有可播放的录像；交互和调试证据仍可查看。";
+    videoEmpty.textContent = tf(
+      "noVideoPlayback",
+      "本报告没有可播放的录像；交互和调试证据仍可查看。"
+    );
   }
 
-  const suffix =
-    t("offlineReportTitle") !== "offlineReportTitle"
-      ? t("offlineReportTitle")
-      : "离线报告";
-  document.title = `${getSessionTitle(data.session, "Bug Lens")} - ${suffix}`;
+  document.title = `${getSessionTitle(data.session, "Bug Lens")} - ${tf("offlineReportTitle", "离线报告")}`;
   view.render();
 }

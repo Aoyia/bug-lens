@@ -104,6 +104,32 @@ test("路由: screenshot/download 触发下载并解析绝对路径", async () =
   assert.equal(result.absolutePath, "/tmp/shot.png");
 });
 
+test("路由: screenshot/download 未传 dataUrl 且未找到页面下载时返回 needsFallback", async () => {
+  const { runtime } = createTestRuntime();
+  const { handlers } = installChromeMock();
+  handlers.downloadsSearch = (_query, callback) => callback([]);
+  let downloadCalls = 0;
+  handlers.downloadsDownload = async () => {
+    downloadCalls += 1;
+    return 10;
+  };
+
+  const result = (await runtime.handleMessage(
+    {
+      protocolVersion: 3,
+      messageId: "m2-nofb",
+      type: "screenshot/download",
+      sentAt: Date.now(),
+      payload: { filename: "missing-shot.zip" },
+    },
+    { frameId: 0 } as chrome.runtime.MessageSender
+  )) as { ok: boolean; needsFallback?: boolean };
+
+  assert.equal(result.ok, false);
+  assert.equal(result.needsFallback, true);
+  assert.equal(downloadCalls, 0);
+});
+
 test("路由: screenshot/framework-probe 无 tabId 时返回空结果", async () => {
   const { runtime } = createTestRuntime();
   const result = (await runtime.handleMessage(
@@ -187,4 +213,66 @@ test("快捷键: startScreenshotViaShortcut 触发截图", async () => {
   await runtime.startScreenshotViaShortcut();
   assert.equal((captured as { tabId: number }).tabId, 42);
   assert.ok(contentScripts.calls.some((call) => call.startsWith("activate:")));
+});
+
+test("路由: screenshot/download 优先通过 chrome.downloads.onCreated 事件即时命中并清理监听器", async () => {
+  const { runtime } = createTestRuntime();
+  const { chrome, handlers } = installChromeMock();
+
+  const createdListeners = new Set<(item: any) => void>();
+  const changedListeners = new Set<(delta: any) => void>();
+  (chrome.downloads as any).onCreated = {
+    addListener: (fn: (item: any) => void) => createdListeners.add(fn),
+    removeListener: (fn: (item: any) => void) => createdListeners.delete(fn),
+  };
+  (chrome.downloads as any).onChanged = {
+    addListener: (fn: (delta: any) => void) => changedListeners.add(fn),
+    removeListener: (fn: (delta: any) => void) => changedListeners.delete(fn),
+  };
+
+  let searchCalls = 0;
+  handlers.downloadsSearch = (query: any, callback) => {
+    searchCalls += 1;
+    if (query?.id === 88) {
+      callback([
+        { id: 88, filename: "/tmp/event-shot.zip", state: "complete" },
+      ]);
+      return;
+    }
+    callback([]);
+  };
+
+  const t0 = performance.now();
+  const promise = runtime.handleMessage(
+    {
+      protocolVersion: 3,
+      messageId: "m-evt-1",
+      type: "screenshot/download",
+      sentAt: Date.now(),
+      payload: { filename: "event-shot.zip" },
+    },
+    { frameId: 0 } as chrome.runtime.MessageSender
+  ) as Promise<{ ok: boolean; downloadId?: number; absolutePath?: string }>;
+
+  // 稍后触发 onCreated 事件，应零等待即时命中（不依赖 100ms 轮询）
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(createdListeners.size, 1);
+  for (const fn of createdListeners) {
+    fn({
+      id: 88,
+      filename: "/tmp/event-shot.zip",
+      state: "in_progress",
+      startTime: new Date().toISOString(),
+    });
+  }
+
+  const result = await promise;
+  const elapsedMs = performance.now() - t0;
+  assert.equal(result.ok, true);
+  assert.equal(result.downloadId, 88);
+  assert.equal(result.absolutePath, "/tmp/event-shot.zip");
+  assert.equal(createdListeners.size, 0, "结算后必须移除 onCreated 监听器");
+  assert.equal(changedListeners.size, 0, "结算后必须移除 onChanged 监听器");
+  assert.ok(elapsedMs < 300, `事件驱动命中应远快于轮询，实际 ${elapsedMs}ms`);
+  assert.ok(searchCalls <= 4);
 });

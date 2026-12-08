@@ -1,47 +1,11 @@
-/* Bug Lens 工单草稿图文预览弹窗 (适配 macOS Zen 主题风格) */
-
-.ticket-modal {
-  position: fixed;
-  inset: 0;
-  z-index: 2050;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(15, 23, 42, 0.42);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  animation: ticket-fade-in 0.15s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.ticket-modal[hidden] {
-  display: none !important;
-}
-
-@keyframes ticket-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-/* 弹窗主体：通透克制的窗口外壳 */
+/* Bug Lens 工单草稿图文预览弹窗（遮罩与外框由 tokens.css / base.css 统一提供） */
 .ticket-modal-content {
-  background: #ffffff;
-  border: 1px solid var(--zen-border, rgba(15, 23, 42, 0.08));
-  border-radius: 12px;
   width: min(92vw, 880px);
   max-height: 85vh;
   display: flex;
   flex-direction: column;
-  box-shadow:
-    0 24px 60px rgba(15, 23, 42, 0.18),
-    0 4px 16px rgba(15, 23, 42, 0.05);
   animation: ticket-slide-up 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  overflow: hidden;
 }
-
 @keyframes ticket-slide-up {
   from {
     opacity: 0;
@@ -52,19 +16,16 @@
     transform: translateY(0) scale(1);
   }
 }
-
-/* 顶部一体化标题栏 */
 .ticket-modal-header {
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 14px 24px;
-  border-bottom: 1px solid var(--zen-border, rgba(15, 23, 42, 0.06));
+  border-bottom: 1px solid var(--bl-border);
   flex-shrink: 0;
-  background: #ffffff;
+  background: var(--bl-surface);
   user-select: none;
 }
-
 .ticket-modal-title-group {
   display: flex;
   flex-direction: column;
@@ -72,116 +33,79 @@
   flex: 1;
   min-width: 0;
 }
-
 .ticket-modal-title-group h2 {
   margin: 0;
   font-size: 16px;
   font-weight: 600;
-  color: var(--zen-text-main, #1d2129);
+  color: var(--bl-ink-main);
   line-height: 1.35;
   letter-spacing: -0.2px;
 }
-
 .ticket-modal-subtitle {
   font-size: 12.5px;
-  color: var(--zen-text-muted, #86909c);
+  color: var(--bl-ink-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* 内嵌分段控件 (Segmented Control) */
 .ticket-modal-tabs {
   display: inline-flex;
-  background: rgba(15, 23, 42, 0.045);
+  background: var(--bl-surface-subtle);
   padding: 2px;
-  border-radius: 6px;
+  border-radius: var(--bl-radius-btn);
   gap: 2px;
 }
-
 .ticket-tab-btn {
-  border: none;
   background: transparent;
   padding: 4px 12px;
   font-size: 12.5px;
-  font-weight: 500;
-  color: var(--zen-text-sub, #4e5969);
-  border-radius: 4px;
-  cursor: pointer;
+  color: var(--bl-ink-sub);
+  border-radius: var(--bl-radius-btn);
   height: 26px;
   line-height: 1;
-  transition: all 0.15s ease;
 }
-
 .ticket-tab-btn:hover {
-  color: var(--zen-text-main, #1d2129);
+  color: var(--bl-ink-main);
 }
-
 .ticket-tab-btn.active {
   background: #ffffff;
-  color: var(--zen-primary, #165dff);
+  color: var(--bl-primary);
   font-weight: 600;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
 }
-
 .ticket-close-btn {
   width: 28px;
   height: 28px;
   padding: 0;
   margin-left: 4px;
   font-size: 18px;
-  color: var(--zen-text-muted, #86909c);
+  color: var(--bl-ink-muted);
   background: transparent;
-  border: none;
-  cursor: pointer;
-  border-radius: 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  border-radius: var(--bl-radius-btn);
   line-height: 1;
-  transition: all 0.15s ease;
   flex-shrink: 0;
 }
-
 .ticket-close-btn:hover {
-  background: rgba(15, 23, 42, 0.06);
-  color: var(--zen-text-main, #1d2129);
+  background: var(--bl-primary-light);
+  color: var(--bl-ink-main);
 }
 
-/* 内容区域：舒展阅读留白 */
+/* 富文本与 Markdown 视图 */
 .ticket-modal-body {
   flex: 1;
   overflow-y: auto;
   padding: 20px 28px;
-  background: #ffffff;
+  background: var(--bl-surface-data);
   min-height: 300px;
 }
-
-.ticket-modal-body::-webkit-scrollbar {
-  width: 5px;
-}
-
-.ticket-modal-body::-webkit-scrollbar-thumb {
-  background: rgba(15, 23, 42, 0.14);
-  border-radius: 3px;
-}
-
-.ticket-modal-body::-webkit-scrollbar-thumb:hover {
-  background: rgba(15, 23, 42, 0.24);
-}
-
 .ticket-rich-view {
   background: transparent;
-  border: none;
-  border-radius: 0;
   padding: 0;
-  box-shadow: none;
 }
-
 .ticket-view-fade-in {
   animation: ticket-view-enter 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
-
 @keyframes ticket-view-enter {
   from {
     opacity: 0;
@@ -192,88 +116,76 @@
     transform: translateY(0);
   }
 }
-
 .ticket-rich-view h3 {
   font-size: 14.5px !important;
   font-weight: 600 !important;
-  color: var(--zen-text-main, #1d2129) !important;
+  color: var(--bl-ink-main) !important;
   letter-spacing: -0.1px;
-  border-top: 1px solid rgba(15, 23, 42, 0.06);
+  border-top: 1px solid var(--bl-border-subtle);
   padding-top: 16px;
-  margin: 20px 0 10px 0 !important;
+  margin: 20px 0 10px !important;
 }
-
 .ticket-rich-view > div > h3:first-child {
   border-top: none;
   padding-top: 0;
   margin-top: 0 !important;
 }
-
 .ticket-rich-view p,
 .ticket-rich-view li {
   font-size: 14px;
   line-height: 1.6;
-  color: var(--zen-text-main, #1d2129);
+  color: var(--bl-ink-main);
 }
-
 .ticket-rich-view strong {
-  color: var(--zen-text-main, #1d2129);
+  color: var(--bl-ink-main);
 }
-
 .ticket-rich-view a {
-  color: var(--zen-primary, #165dff);
+  color: var(--bl-primary);
   text-decoration: none;
 }
-
 .ticket-rich-view a:hover {
   text-decoration: underline;
 }
-
 .ticket-rich-view code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--bl-font-mono);
   font-size: 12.5px;
   padding: 2px 6px;
-  background: #f1f5f9;
-  border: 1px solid rgba(15, 23, 42, 0.05);
+  background: var(--bl-surface-tint);
+  border: 1px solid var(--bl-border-subtle);
   border-radius: 5px;
-  color: var(--zen-text-sub, #4e5969);
+  color: var(--bl-ink-sub);
 }
-
 .ticket-rich-view em {
   font-size: 12px;
-  color: var(--zen-text-muted, #86909c);
+  color: var(--bl-ink-muted);
 }
 
-/* 步骤截图微卡片容器与悬停快捷操作 */
+/* 截图微卡片与悬停工具条 */
 .ticket-image-wrapper {
   position: relative;
   display: inline-block;
   max-width: 520px;
   width: 100%;
-  margin: 4px 0 8px 0;
+  margin: 4px 0 8px;
   border-radius: 6px;
   overflow: visible;
 }
-
 .ticket-rich-view img {
-  border: 1px solid var(--zen-border, rgba(15, 23, 42, 0.08)) !important;
+  border: 1px solid var(--bl-border) !important;
   border-radius: 6px !important;
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04) !important;
   cursor: zoom-in !important;
   transition: all 0.16s cubic-bezier(0.16, 1, 0.3, 1) !important;
   display: block;
-  max-width: 100% !important;
   width: 100% !important;
+  max-width: 100% !important;
   height: auto !important;
 }
-
 .ticket-image-wrapper:hover img {
   transform: translateY(-1px) !important;
-  border-color: var(--zen-primary, #165dff) !important;
-  box-shadow: 0 4px 14px rgba(22, 93, 255, 0.14) !important;
+  border-color: var(--bl-primary) !important;
+  box-shadow: 0 4px 14px var(--bl-focus-ring) !important;
 }
-
-/* 步骤截图悬停快捷工具栏（移除此图 + 复制图片） */
 .ticket-image-actions {
   position: absolute;
   top: 8px;
@@ -287,14 +199,12 @@
   transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
   z-index: 2;
 }
-
 .ticket-image-wrapper:hover .ticket-image-actions,
 .ticket-image-actions:focus-within {
   opacity: 1;
   pointer-events: auto;
   transform: translateY(0);
 }
-
 .ticket-image-copy-btn,
 .ticket-image-remove-btn {
   display: inline-flex;
@@ -310,36 +220,25 @@
   -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 6px;
-  cursor: pointer;
-  user-select: none;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
   line-height: 1;
-  transition:
-    background 0.15s ease,
-    transform 0.12s ease;
 }
-
 .ticket-image-copy-btn:hover {
   background: rgba(15, 23, 42, 0.88);
   border-color: rgba(255, 255, 255, 0.4);
 }
-
 .ticket-image-remove-btn:hover {
   background: rgba(207, 19, 34, 0.9);
   border-color: rgba(255, 255, 255, 0.35);
 }
-
 .ticket-image-copy-btn:active,
 .ticket-image-remove-btn:active {
   transform: scale(0.96);
 }
-
 .ticket-image-copy-btn.copied {
   background: #10b981;
   border-color: rgba(255, 255, 255, 0.3);
-  color: #ffffff;
 }
-
 .ticket-image-copy-btn svg,
 .ticket-image-remove-btn svg {
   flex-shrink: 0;
@@ -347,45 +246,41 @@
   height: 12px;
 }
 
-/* Markdown 源码视图 */
 .ticket-plain-view {
   margin: 0;
   padding: 16px 18px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--bl-font-mono);
   font-size: 13px;
   line-height: 1.65;
-  color: var(--zen-text-sub, #4e5969);
-  background: var(--bl-bg-surface, #f8f9fb);
-  border: 1px solid var(--zen-border, rgba(15, 23, 42, 0.06));
+  color: var(--bl-ink-sub);
+  background: var(--bl-surface-code);
+  border: 1px solid var(--bl-border);
   border-radius: 8px;
   white-space: pre-wrap;
   word-break: break-all;
-  box-shadow: none;
 }
 
-/* 底部一体化操作栏 */
+/* 底部操作栏与顶栏预览按钮 */
 .ticket-modal-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 11px 24px;
-  border-top: 1px solid var(--zen-border, rgba(15, 23, 42, 0.06));
-  background: #ffffff;
+  border-top: 1px solid var(--bl-border);
+  background: var(--bl-surface);
   flex-shrink: 0;
   user-select: none;
 }
-
 .ticket-modal-summary {
   font-size: 12.5px;
-  color: var(--zen-text-sub, #4e5969);
+  color: var(--bl-ink-sub);
   font-weight: 500;
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
-
 .ticket-modal-summary::before {
   content: "";
   display: inline-block;
@@ -394,83 +289,60 @@
   border-radius: 50%;
   background: #10b981;
 }
-
 .ticket-modal-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
 }
-
 .ticket-modal-actions button {
   height: 32px;
   padding: 4px 14px;
-  border-radius: 6px;
+  border-radius: var(--bl-radius-btn);
   font-size: 13px;
-  font-weight: 500;
   line-height: 1;
 }
-
 .ticket-modal-actions button.secondary {
-  background: var(--zen-primary-light, rgba(22, 93, 255, 0.08));
-  color: var(--zen-primary, #165dff);
-  border: 1px solid var(--zen-border-accent, rgba(22, 93, 255, 0.25));
+  background: var(--bl-primary-light);
+  color: var(--bl-primary);
+  border: 1px solid var(--bl-primary-border);
 }
-
-.ticket-modal-actions button.secondary:hover {
-  background: rgba(22, 93, 255, 0.15);
-  border-color: rgba(22, 93, 255, 0.4);
-  transform: translateY(-1px);
-}
-
 .ticket-modal-actions button.primary {
-  background: linear-gradient(135deg, #165dff 0%, #0e42d2 100%);
-  color: #ffffff;
-  border: none;
-  font-weight: 500;
-  box-shadow: 0 1px 2px rgba(22, 93, 255, 0.2);
+  background: var(--bl-primary-grad);
+  color: var(--bl-primary-fg);
+  box-shadow: var(--bl-shadow-btn-primary);
 }
-
 .ticket-modal-actions button.primary:hover {
-  background: linear-gradient(135deg, #3676ff 0%, #165dff 100%);
-  box-shadow: 0 2px 6px rgba(22, 93, 255, 0.3);
+  background: var(--bl-primary-grad-hover);
   transform: translateY(-1px);
 }
-
 .ticket-modal-actions button.ghost {
   background: rgba(15, 23, 42, 0.03);
-  color: var(--zen-text-sub, #4e5969);
-  border: 1px solid var(--zen-border, rgba(15, 23, 42, 0.06));
+  color: var(--bl-ink-sub);
+  border: 1px solid var(--bl-border);
 }
-
 .ticket-modal-actions button.ghost:hover {
   background: rgba(15, 23, 42, 0.06);
-  color: var(--zen-text-main, #1d2129);
+  color: var(--bl-ink-main);
 }
 
-/* 顶栏预览工单按钮 */
 button.preview-ticket-btn {
-  background: rgba(22, 93, 255, 0.06);
-  color: var(--zen-primary, #165dff);
-  border: 1px solid var(--zen-border-accent, rgba(22, 93, 255, 0.2));
-  display: inline-flex;
-  align-items: center;
+  background: var(--bl-primary-light);
+  color: var(--bl-primary);
+  border: 1px solid var(--bl-primary-border);
   gap: 4px;
 }
-
 .ticket-action-group button.preview-ticket-btn {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
   border-right: none;
 }
-
 button.preview-ticket-btn:hover {
   background: rgba(22, 93, 255, 0.12);
-  border-color: rgba(22, 93, 255, 0.35);
+  border-color: var(--bl-primary);
 }
 
-/* ===== 工单结构化裁剪：柔和微卡片 / 悬浮胶囊工具栏 / 零换行内联编辑 ===== */
-
+/* 结构化裁剪与内联编辑 */
 .ticket-curation-block {
   position: relative;
   border-radius: 8px;
@@ -480,48 +352,40 @@ button.preview-ticket-btn:hover {
     border-color 0.18s ease,
     box-shadow 0.18s ease;
 }
-
 .ticket-curation-block[data-ticket-block="step"] {
   padding: 10px 14px;
   margin: 6px -14px;
   border-radius: 10px;
 }
-
 .ticket-curation-block[data-ticket-block="step"]:not(.is-editing):hover {
-  background: #f8fafc;
-  border-color: rgba(22, 93, 255, 0.14);
+  background: var(--bl-surface-code);
+  border-color: var(--bl-primary-border);
 }
-
 .ticket-curation-block[data-ticket-block="step"].is-editing {
   background: #ffffff;
-  border-color: rgba(22, 93, 255, 0.34);
-  box-shadow: 0 4px 18px rgba(22, 93, 255, 0.08);
+  border-color: var(--bl-primary);
+  box-shadow: 0 4px 18px var(--bl-focus-ring);
 }
-
-/* 步骤头部：序号徽标与文本/输入框严格同行，绝不换行，0px 水平/垂直位移 */
 .ticket-curation-block[data-ticket-block="step"] > p:first-child {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 0 8px 0 !important;
+  margin: 0 0 8px !important;
   padding-right: 70px;
   min-height: 30px;
   line-height: 1.5;
 }
-
 .ticket-curation-block[data-ticket-block="step"].is-editing > p:first-child {
   padding-right: 0;
 }
-
 .ticket-curation-block[data-ticket-block="step"] > p:first-child > strong {
-  box-sizing: border-box;
   flex-shrink: 0;
   min-width: 24px;
   height: 24px;
   padding: 0 6px;
   border-radius: 6px;
-  background: rgba(22, 93, 255, 0.08);
-  color: var(--zen-primary, #165dff);
+  background: var(--bl-primary-light);
+  color: var(--bl-primary);
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -529,27 +393,21 @@ button.preview-ticket-btn:hover {
   align-items: center;
   justify-content: center;
 }
-
-/* 步骤内截图容器：左缘与步骤文案轴线齐平 */
 .ticket-curation-block[data-ticket-block="step"]
   > div:not(.ticket-block-actions) {
   margin-left: 34px !important;
 }
-
-/* 异常条目的柔和悬停行 */
 .ticket-curation-block[data-ticket-block="network"],
 .ticket-curation-block[data-ticket-block="console"] {
   padding: 4px 42px 4px 8px !important;
   margin: 2px -8px 2px 6px !important;
 }
-
 .ticket-curation-block[data-ticket-block="network"]:hover,
 .ticket-curation-block[data-ticket-block="console"]:hover {
-  background: #f8fafc;
-  border-color: rgba(15, 23, 42, 0.07);
+  background: var(--bl-surface-code);
+  border-color: var(--bl-border);
 }
 
-/* 问题说明行：标签与文本/多行编辑框对齐不换行 */
 .ticket-narrative-row {
   display: flex;
   align-items: flex-start;
@@ -561,24 +419,20 @@ button.preview-ticket-btn:hover {
     background 0.16s ease,
     box-shadow 0.16s ease;
 }
-
 .ticket-narrative-row:hover {
-  background: #f8fafc;
+  background: var(--bl-surface-code);
 }
-
 .ticket-narrative-row.is-editing {
   background: #ffffff;
   box-shadow:
-    0 0 0 1px rgba(22, 93, 255, 0.25),
-    0 4px 14px rgba(22, 93, 255, 0.06);
+    0 0 0 1px var(--bl-primary-border),
+    0 4px 14px var(--bl-focus-ring);
 }
-
 .ticket-narrative-row > strong {
   flex-shrink: 0;
   line-height: 30px;
 }
 
-/* 悬浮磨砂胶囊工具栏 */
 .ticket-block-actions {
   position: absolute;
   top: 10px;
@@ -590,7 +444,7 @@ button.preview-ticket-btn:hover {
   background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  border: 1px solid var(--bl-border);
   border-radius: 7px;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
   opacity: 0;
@@ -601,73 +455,55 @@ button.preview-ticket-btn:hover {
     transform 0.15s ease;
   z-index: 3;
 }
-
 .ticket-curation-block[data-ticket-block="network"] > .ticket-block-actions,
 .ticket-curation-block[data-ticket-block="console"] > .ticket-block-actions {
   top: 50%;
   right: 6px;
   transform: translateY(-50%);
 }
-
 .ticket-curation-block:not(.is-editing):hover > .ticket-block-actions,
 .ticket-curation-block:not(.is-editing) > .ticket-block-actions:focus-within {
   opacity: 1;
   pointer-events: auto;
 }
-
 .ticket-curation-block[data-ticket-block="step"]:not(.is-editing):hover
   > .ticket-block-actions {
   transform: translateY(0);
 }
-
 .ticket-block-divider {
   width: 1px;
   height: 12px;
-  background: rgba(15, 23, 42, 0.1);
+  background: var(--bl-border);
 }
-
 .ticket-block-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 26px;
   height: 24px;
   padding: 0;
-  color: var(--zen-text-sub, #4e5969);
+  color: var(--bl-ink-sub);
   background: transparent;
-  border: none;
   border-radius: 5px;
-  cursor: pointer;
-  transition:
-    background 0.14s ease,
-    color 0.14s ease;
 }
-
 .ticket-block-btn svg {
   width: 13px;
   height: 13px;
   flex-shrink: 0;
 }
-
 .ticket-block-btn:hover {
-  color: var(--zen-primary, #165dff);
-  background: rgba(22, 93, 255, 0.08);
+  color: var(--bl-primary);
+  background: var(--bl-primary-light);
 }
-
 .ticket-block-btn.danger:hover {
-  color: #cf1322;
-  background: #fff1f0;
+  color: var(--bl-danger);
+  background: var(--bl-danger-soft);
 }
 
-/* 可编辑槽位（与编辑态共享 border:1px + padding:3px 7px + margin-left:-8px 实现 0px 位移） */
 .ticket-slot-editable {
-  box-sizing: border-box;
   flex: 0 1 auto;
   min-width: 0;
   cursor: text;
   border: 1px solid transparent;
   padding: 3px 7px;
-  margin: 0 0 0 -8px;
+  margin-left: -8px;
   border-radius: 6px;
   line-height: 22px;
   transition:
@@ -675,25 +511,18 @@ button.preview-ticket-btn:hover {
     border-color 0.15s ease,
     color 0.15s ease;
 }
-
 .ticket-slot-editable:hover {
-  background: rgba(22, 93, 255, 0.06);
-  border-color: rgba(22, 93, 255, 0.16);
+  background: var(--bl-primary-light);
+  border-color: var(--bl-primary-border);
 }
-
 .ticket-slot-editable[data-placeholder="true"] {
-  color: var(--zen-primary, #165dff);
-  background: rgba(22, 93, 255, 0.04);
-  border: 1px dashed rgba(22, 93, 255, 0.35);
-  padding: 3px 7px;
-  margin: 0 0 0 -8px;
-  border-radius: 6px;
+  color: var(--bl-primary);
+  background: var(--bl-primary-light);
+  border: 1px dashed var(--bl-primary-border);
 }
-
 .ticket-slot-just-saved {
   animation: ticket-save-flash 0.75s ease-out;
 }
-
 @keyframes ticket-save-flash {
   0% {
     background: rgba(16, 185, 129, 0.22);
@@ -702,182 +531,130 @@ button.preview-ticket-btn:hover {
     background: transparent;
   }
 }
-
 .ticket-slot-reset-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
   height: 22px;
   padding: 0 6px;
   margin-left: 4px;
   font-size: 12px;
-  color: var(--zen-text-muted, #86909c);
+  color: var(--bl-ink-muted);
   background: transparent;
-  border: none;
   border-radius: 4px;
-  cursor: pointer;
   flex-shrink: 0;
-  transition:
-    background 0.14s ease,
-    color 0.14s ease;
 }
-
 .ticket-slot-reset-btn:hover {
-  color: var(--zen-primary, #165dff);
-  background: rgba(22, 93, 255, 0.08);
+  color: var(--bl-primary);
+  background: var(--bl-primary-light);
 }
 
-/* 零换行行内编辑器（左外边距 -8px 与 .ticket-slot-editable 像素对齐） */
 .ticket-inline-editor {
   display: flex;
   align-items: center;
   gap: 6px;
   flex: 1;
   min-width: 0;
-  margin: 0 0 0 -8px;
+  margin-left: -8px;
 }
-
 .ticket-inline-editor.is-multiline {
   align-items: flex-start;
 }
-
 .ticket-inline-input {
   flex: 1;
   min-width: 0;
-  width: auto;
-  box-sizing: border-box;
-  margin: 0;
   padding: 3px 7px;
   min-height: 30px;
   font: inherit;
   font-size: 14px;
   line-height: 22px;
-  color: var(--zen-text-main, #1d2129);
+  color: var(--bl-ink-main);
   background: #ffffff;
-  border: 1px solid var(--zen-primary, #165dff);
+  border: 1px solid var(--bl-primary);
   border-radius: 6px;
   outline: none;
-  box-shadow: 0 0 0 2.5px rgba(22, 93, 255, 0.1);
+  box-shadow: 0 0 0 2.5px var(--bl-focus-ring);
   resize: vertical;
 }
-
 input.ticket-inline-input {
   height: 30px;
 }
-
 .ticket-inline-editor-actions {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
 }
-
 .ticket-inline-action {
   width: 28px;
   height: 28px;
   padding: 0;
   border-radius: 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  border: none;
-  transition:
-    background 0.14s ease,
-    transform 0.12s ease;
 }
-
 .ticket-inline-confirm {
-  background: var(--zen-primary, #165dff);
-  color: #ffffff;
+  background: var(--bl-primary);
+  color: var(--bl-primary-fg);
 }
-
 .ticket-inline-confirm:hover {
-  background: #0e42d2;
+  background: var(--bl-primary-hover);
 }
-
 .ticket-inline-cancel {
   background: rgba(15, 23, 42, 0.06);
-  color: var(--zen-text-sub, #4e5969);
+  color: var(--bl-ink-sub);
 }
-
 .ticket-inline-cancel:hover {
   background: rgba(15, 23, 42, 0.12);
-  color: var(--zen-text-main, #1d2129);
+  color: var(--bl-ink-main);
 }
 
 .ticket-add-expected-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 4px 0 8px 0;
+  margin: 4px 0 8px;
 }
-
 .ticket-add-expected-btn {
   padding: 3px 10px;
+  height: auto;
   font-size: 12.5px;
-  color: var(--zen-primary, #165dff);
-  background: rgba(22, 93, 255, 0.03);
-  border: 1px dashed rgba(22, 93, 255, 0.35);
+  color: var(--bl-primary);
+  background: var(--bl-primary-light);
+  border: 1px dashed var(--bl-primary-border);
   border-radius: 6px;
-  cursor: pointer;
-  transition: background 0.15s ease;
 }
-
-.ticket-add-expected-btn:hover {
-  background: rgba(22, 93, 255, 0.08);
-}
-
 .ticket-inline-link {
   margin-left: 8px;
   padding: 0;
+  height: auto;
   font-size: 13px;
-  color: var(--zen-primary, #165dff);
+  color: var(--bl-primary);
   background: transparent;
-  border: none;
-  cursor: pointer;
   text-decoration: underline;
 }
-
 .ticket-footer-divider {
   width: 1px;
   height: 14px;
-  background: rgba(15, 23, 42, 0.12);
+  background: var(--bl-border);
   margin: 0 2px;
 }
-
 .ticket-curation-controls {
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
-
 .ticket-curation-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 26px;
   height: 26px;
   padding: 0;
-  color: var(--zen-text-sub, #4e5969);
+  color: var(--bl-ink-sub);
   background: rgba(15, 23, 42, 0.035);
-  border: 1px solid var(--zen-border, rgba(15, 23, 42, 0.08));
+  border: 1px solid var(--bl-border);
   border-radius: 6px;
-  cursor: pointer;
-  transition:
-    background 0.14s ease,
-    color 0.14s ease,
-    border-color 0.14s ease;
 }
-
 .ticket-curation-btn svg {
   width: 14px;
   height: 14px;
   flex-shrink: 0;
 }
-
 .ticket-curation-btn:hover {
-  color: var(--zen-primary, #165dff);
-  background: rgba(22, 93, 255, 0.06);
-  border-color: var(--zen-border-accent, rgba(22, 93, 255, 0.35));
+  color: var(--bl-primary);
+  background: var(--bl-primary-light);
+  border-color: var(--bl-primary-border);
 }

@@ -11,6 +11,7 @@ import { PreviewSessionRuntime } from "../../preview/preview-session-runtime";
 import { applyPrivacyBadge } from "../../preview/privacy-badge";
 import { bindPlaywrightScriptModal } from "../../preview/playwright-modal";
 import { bindTicketPreviewModal } from "../../preview/ticket-preview-modal";
+import { bindShortcutsPanel } from "../../preview/shortcuts-panel.ts";
 import { applyI18n, getLocale, initI18nPreference, t } from "../../shared/i18n";
 import {
   applyCachedTheme,
@@ -47,6 +48,9 @@ const i18nReady = (async () => {
 
 const $ = <T extends HTMLElement>(selector: string) =>
   document.querySelector<T>(selector)!;
+const $id = <T extends HTMLElement>(id: string) =>
+  document.getElementById(id) as T | null;
+
 const params = new URLSearchParams(location.search);
 const sessionId = params.get("sessionId") ?? undefined;
 const autoExport = params.get("autoExport") === "1";
@@ -60,41 +64,37 @@ let currentSessionEdited = false;
 let activeUpgradeBannerReason: "strong" | "fallback" | null = null;
 let videoEmptyState: { key: string; args?: string | string[] } | undefined;
 let refreshPlayerI18n: (() => void) | undefined;
+let clipboardPromptSettings: AiSettings | undefined;
+let exportController!: PreviewExportController;
 
 function setVideoEmptyMessage(key: string, args?: string | string[]): void {
   videoEmptyState = { key, args };
-  const empty = document.querySelector<HTMLElement>("#video-empty");
-  if (empty) {
-    empty.textContent = t(key, args);
-  }
+  const empty = $id("video-empty");
+  if (empty) empty.textContent = t(key, args);
 }
 
-function hideUpgradeBanner(): void {
-  const banner = document.getElementById("quick-export-upgrade-banner");
-  if (banner) {
-    banner.hidden = true;
-  }
+function setBannerHidden(hidden: boolean): void {
+  const banner = $id("quick-export-upgrade-banner");
+  if (banner) banner.hidden = hidden;
 }
 
 function renderUpgradeBanner(): void {
-  const banner = document.getElementById("quick-export-upgrade-banner");
-  const textEl = document.getElementById("quick-export-upgrade-text");
-  if (!banner || !textEl) return;
-  if (!activeUpgradeBannerReason || currentSessionEdited) {
-    banner.hidden = true;
+  const textEl = $id("quick-export-upgrade-text");
+  if (!textEl || !activeUpgradeBannerReason || currentSessionEdited) {
+    setBannerHidden(true);
     return;
   }
   textEl.textContent =
     activeUpgradeBannerReason === "strong"
       ? t("quickExportBannerStrong")
       : t("quickExportBannerFallback");
-  banner.hidden = false;
+  setBannerHidden(false);
 }
 
 function markPreviewEdited(): void {
   currentSessionEdited = true;
   activeUpgradeBannerReason = null;
-  hideUpgradeBanner();
+  setBannerHidden(true);
   if (sessionId) {
     void updateQuickExportGuideState((s) =>
       recordPreviewEdited(s, sessionId)
@@ -102,68 +102,33 @@ function markPreviewEdited(): void {
   }
 }
 
+const wrapEdit =
+  <A extends unknown[]>(
+    fn: (...args: A) => Promise<void>,
+    after?: () => void
+  ) =>
+  async (...args: A) => {
+    await fn(...args);
+    markPreviewEdited();
+    after?.();
+  };
+
 const reportView = new EvidenceReportView(document, {
   mode: "editable",
   getSnapshot: () => runtime.getReportSnapshot(),
-  renameSession: async (title) => {
-    await runtime.renameSession(title);
-    markPreviewEdited();
-  },
-  excludeInteraction: async (id) => {
-    await runtime.excludeInteraction(id);
-    markPreviewEdited();
-  },
-  excludeInteractions: async (ids) => {
-    await runtime.excludeInteractions(ids);
-    markPreviewEdited();
-    aiHandoff.render();
-  },
-  excludeIssueScene: async (id) => {
-    await runtime.excludeIssueScene(id);
-    markPreviewEdited();
-  },
-  excludeDiagnostic: async (kind, id) => {
-    await runtime.excludeDiagnostic(kind, id);
-    markPreviewEdited();
-  },
-  restore: async (kind) => {
-    await runtime.restore(kind);
-    markPreviewEdited();
-  },
+  renameSession: wrapEdit((title: string) => runtime.renameSession(title)),
+  excludeInteraction: wrapEdit((id: string) => runtime.excludeInteraction(id)),
+  excludeInteractions: wrapEdit(
+    (ids: string[]) => runtime.excludeInteractions(ids),
+    () => aiHandoff.render()
+  ),
+  excludeIssueScene: wrapEdit((id: string) => runtime.excludeIssueScene(id)),
+  excludeDiagnostic: wrapEdit((kind, id) =>
+    runtime.excludeDiagnostic(kind, id)
+  ),
+  restore: wrapEdit((kind) => runtime.restore(kind)),
 });
 
-if (
-  typeof chrome !== "undefined" &&
-  chrome.storage &&
-  chrome.storage.onChanged
-) {
-  chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName === "sync" && changes["user_language_preference"]) {
-      void (async () => {
-        await initI18nPreference();
-        applyI18n();
-        document.documentElement.lang = getLocale();
-        applyPrivacyBadge(document, runtime.currentSession);
-        renderUpgradeBanner();
-        if (videoEmptyState) {
-          setVideoEmptyMessage(videoEmptyState.key, videoEmptyState.args);
-        }
-        refreshPlayerI18n?.();
-        if (!sessionId) {
-          $("#meta").textContent = t("missingSessionId");
-        } else if (!runtime.currentSession) {
-          $("#meta").textContent = t("sessionNotFound");
-        }
-        aiHandoff.render();
-        reportView.render();
-      })();
-    }
-  });
-}
-
-let exportController!: PreviewExportController;
-// 剪贴板提示词模板设置；加载前为 undefined，等价于原有完整模板
-let clipboardPromptSettings: AiSettings | undefined;
 const aiHandoff = new PreviewAiHandoff({
   root: document,
   getArtifact: () => exportController?.currentArtifact,
@@ -197,15 +162,36 @@ const refreshClipboardPromptSettings = async (): Promise<void> => {
     clipboardPromptSettings = settings.ai;
     if (settings.workflow.stopAction === "silentExport") {
       activeUpgradeBannerReason = null;
-      hideUpgradeBanner();
+      setBannerHidden(true);
     }
     aiHandoff.render();
   } catch {
     // 忽略异常，保留默认模板
   }
 };
+
 if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
   chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName === "sync" && changes["user_language_preference"]) {
+      void (async () => {
+        await initI18nPreference();
+        applyI18n();
+        document.documentElement.lang = getLocale();
+        applyPrivacyBadge(document, runtime.currentSession);
+        renderUpgradeBanner();
+        if (videoEmptyState) {
+          setVideoEmptyMessage(videoEmptyState.key, videoEmptyState.args);
+        }
+        refreshPlayerI18n?.();
+        if (!sessionId) {
+          $("#meta").textContent = t("missingSessionId");
+        } else if (!runtime.currentSession) {
+          $("#meta").textContent = t("sessionNotFound");
+        }
+        aiHandoff.render();
+        reportView.render();
+      })();
+    }
     if (areaName === "local" && changes[APP_SETTINGS_STORAGE_KEY]) {
       void refreshClipboardPromptSettings();
     }
@@ -221,22 +207,14 @@ exportController = new PreviewExportController({
   notify: (message) => reportView.notify(message),
   onArtifactChanged: () => aiHandoff.render(),
   beforeExport: () => runtime.waitForSourceMaps(),
-  onExportStart: async (mode) => {
-    if (mode === "ticket") {
-      return await aiHandoff.autoCopyTicketTemplate(true);
-    }
-    return false;
-  },
+  onExportStart: async (mode) =>
+    mode === "ticket" ? await aiHandoff.autoCopyTicketTemplate(true) : false,
   onExportComplete: async (mode = "ai") => {
     const copied =
       mode === "ticket"
         ? await aiHandoff.autoCopyTicketTemplate()
         : await aiHandoff.autoCopyPrompt();
-    if (silentMode) {
-      setTimeout(() => {
-        window.close();
-      }, 1000);
-    }
+    if (silentMode) setTimeout(() => window.close(), 1000);
     return copied;
   },
 });
@@ -247,60 +225,55 @@ bindPlaywrightScriptModal({
   notify: (message) => reportView.notify(message),
 });
 
+const syncCuration = async <T>(
+  action: () => Promise<T>,
+  tabs?: Array<"steps" | "console" | "network" | "stream">
+): Promise<T> => {
+  const result = await action();
+  if ((result as unknown) !== false) markPreviewEdited();
+  if (tabs === undefined || tabs.length > 0) {
+    reportView.render(tabs);
+    aiHandoff.render();
+  }
+  return result;
+};
+
 bindTicketPreviewModal({
   root: document,
   getPackageSnapshot: () => runtime.getPackageSnapshot(),
   getArtifactFilename: () => exportController?.currentArtifact?.filename,
   notify: (message) => reportView.notify(message),
-  openImageViewer: (interactionId, fallback) =>
-    reportView.openImageViewer(interactionId, fallback),
-  exportTicketZip: () => {
-    void exportController?.export("ticket", { skipClipboard: true });
+  openImageViewer: (id, fallback) => reportView.openImageViewer(id, fallback),
+  exportTicketZip: () =>
+    void exportController?.export("ticket", { skipClipboard: true }),
+  curation: {
+    excludeInteractions: (ids) =>
+      syncCuration(() => runtime.excludeInteractions(ids), ["steps", "stream"]),
+    excludeScreenshot: (id) =>
+      syncCuration(
+        () => runtime.excludeStepScreenshot(id),
+        ["steps", "stream"]
+      ),
+    excludeScreenshots: (ids) =>
+      syncCuration(
+        () => runtime.excludeStepScreenshots(ids),
+        ["steps", "stream"]
+      ),
+    excludeDiagnostic: (kind, id) =>
+      syncCuration(() => runtime.excludeDiagnostic(kind, id), [kind, "stream"]),
+    setStepDescription: (id, desc) =>
+      syncCuration(() => runtime.setStepDescription(id, desc), ["steps"]),
+    setTicketNarrative: (patch, defaults) =>
+      syncCuration(() => runtime.setTicketNarrative(patch, defaults), []),
+    restoreSteps: () =>
+      syncCuration(() => runtime.restore("interaction"), ["steps", "stream"]),
+    undo: () => syncCuration(() => runtime.undoSelection()),
+    redo: () => syncCuration(() => runtime.redoSelection()),
+    resetAll: () => syncCuration(() => runtime.resetTicketCuration()),
+    canUndo: () => runtime.selectionHistory.canUndo,
+    canRedo: () => runtime.selectionHistory.canRedo,
+    hasAnyCuration: () => runtime.selectionHistory.hasAnyCuration,
   },
-  curation: (() => {
-    // 工单内的删改按影响范围定向刷新主界面，避免改写工单文案时整页无效重绘
-    const sync = async <T>(
-      action: () => Promise<T>,
-      tabs?: Array<"steps" | "console" | "network" | "stream">
-    ): Promise<T> => {
-      const result = await action();
-      if ((result as unknown) !== false) {
-        markPreviewEdited();
-      }
-      if (tabs === undefined) {
-        reportView.render();
-        aiHandoff.render();
-      } else if (tabs.length > 0) {
-        reportView.render(tabs);
-        aiHandoff.render();
-      }
-      return result;
-    };
-    return {
-      excludeInteractions: (ids: string[]) =>
-        sync(() => runtime.excludeInteractions(ids), ["steps", "stream"]),
-      excludeScreenshot: (id: string) =>
-        sync(() => runtime.excludeStepScreenshot(id), ["steps", "stream"]),
-      excludeScreenshots: (ids: string[]) =>
-        sync(() => runtime.excludeStepScreenshots(ids), ["steps", "stream"]),
-      excludeDiagnostic: (kind: "console" | "network", id: string) =>
-        sync(() => runtime.excludeDiagnostic(kind, id), [kind, "stream"]),
-      setStepDescription: (id: string, desc: string | undefined) =>
-        sync(() => runtime.setStepDescription(id, desc), ["steps"]),
-      setTicketNarrative: (
-        patch: { actual?: string; expected?: string },
-        defaults?: { actual?: string; expected?: string }
-      ) => sync(() => runtime.setTicketNarrative(patch, defaults), []),
-      restoreSteps: () =>
-        sync(() => runtime.restore("interaction"), ["steps", "stream"]),
-      undo: () => sync(() => runtime.undoSelection()),
-      redo: () => sync(() => runtime.redoSelection()),
-      resetAll: () => sync(() => runtime.resetTicketCuration()),
-      canUndo: () => runtime.selectionHistory.canUndo,
-      canRedo: () => runtime.selectionHistory.canRedo,
-      hasAnyCuration: () => runtime.selectionHistory.hasAnyCuration,
-    };
-  })(),
 });
 
 async function loadMediaPreview(): Promise<void> {
@@ -335,42 +308,28 @@ async function loadMediaPreview(): Promise<void> {
 }
 
 function bindQuickExportUpgradeBanner(): void {
-  const enableBtn = document.getElementById(
-    "quick-export-enable-btn"
-  ) as HTMLButtonElement | null;
-  const keepBtn = document.getElementById(
-    "quick-export-keep-btn"
-  ) as HTMLButtonElement | null;
-  const closeBtn = document.getElementById(
-    "quick-export-close-btn"
-  ) as HTMLButtonElement | null;
-
-  enableBtn?.addEventListener("click", () => {
+  $id("quick-export-enable-btn")?.addEventListener("click", () => {
     void (async () => {
       await saveAppSettings((prev) => ({
         ...prev,
-        workflow: {
-          ...prev.workflow,
-          stopAction: "silentExport",
-        },
+        workflow: { ...prev.workflow, stopAction: "silentExport" },
       }));
       await updateQuickExportGuideState(recordUpgradeAccepted);
       activeUpgradeBannerReason = null;
-      hideUpgradeBanner();
+      setBannerHidden(true);
       reportView.notify(t("quickExportEnabledToast"));
     })();
   });
 
   const handleDismiss = () => {
     activeUpgradeBannerReason = null;
-    hideUpgradeBanner();
+    setBannerHidden(true);
     void updateQuickExportGuideState(recordUpgradeDismissed).catch(
       () => undefined
     );
   };
-
-  keepBtn?.addEventListener("click", handleDismiss);
-  closeBtn?.addEventListener("click", handleDismiss);
+  $id("quick-export-keep-btn")?.addEventListener("click", handleDismiss);
+  $id("quick-export-close-btn")?.addEventListener("click", handleDismiss);
 }
 
 bindQuickExportUpgradeBanner();
@@ -401,9 +360,7 @@ async function load(): Promise<void> {
     setVideoEmptyMessage("loadingVideoChunks", String(runtime.mediaChunks));
   }
   void loadMediaPreview().then(() => {
-    if (runtime.getReportSnapshot()?.hasMedia) {
-      reportView.render(["steps"]);
-    }
+    if (runtime.getReportSnapshot()?.hasMedia) reportView.render(["steps"]);
   });
 
   void runtime.waitForSourceMaps().then((changed) => {
@@ -457,98 +414,69 @@ void load().catch((error) => {
   reportView.notify(messageText);
 });
 
-function formatTime(seconds: number): string {
+const formatTime = (seconds: number): string => {
   if (!seconds || !isFinite(seconds) || seconds < 0) return "00:00";
   const m = Math.floor(seconds / 60);
   const s = Math.floor(seconds % 60);
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
+};
 
 function bindSingleSeekbarPlayer(): void {
   const video = $("#video") as HTMLVideoElement;
-  const controls = $("#zen-player-controls") as HTMLDivElement | null;
-  const playBtn = $("#play-pause-btn") as HTMLButtonElement | null;
-  const playIcon = $("#play-icon") as HTMLElement | null;
-  const pauseIcon = $("#pause-icon") as HTMLElement | null;
-  const timeText = $("#video-time-text") as HTMLDivElement | null;
-  const checkbox = $("#skip-annotation-checkbox") as HTMLInputElement | null;
-  const seekbarContainer = $("#zen-seekbar-container") as HTMLDivElement | null;
-  const seekbarTrack = $("#seekbar-track") as HTMLDivElement | null;
-  const seekbarFill = $("#seekbar-fill") as HTMLDivElement | null;
-  const seekbarThumb = $("#seekbar-thumb") as HTMLDivElement | null;
-
+  const controls = $id<HTMLDivElement>("zen-player-controls");
   if (!video || !controls) return;
+
+  const playBtn = $id<HTMLButtonElement>("play-pause-btn");
+  const playIcon = $id("play-icon");
+  const pauseIcon = $id("pause-icon");
+  const timeText = $id<HTMLDivElement>("video-time-text");
+  const checkbox = $id<HTMLInputElement>("skip-annotation-checkbox");
+  const seekbarContainer = $id<HTMLDivElement>("zen-seekbar-container");
+  const seekbarTrack = $id<HTMLDivElement>("seekbar-track");
+  const seekbarFill = $id<HTMLDivElement>("seekbar-fill");
+  const seekbarThumb = $id<HTMLDivElement>("seekbar-thumb");
 
   if (checkbox) {
     const savedState = localStorage.getItem("bug_lens_skip_annotation");
     if (savedState !== null) checkbox.checked = savedState === "true";
-    checkbox.addEventListener("change", () => {
-      localStorage.setItem(
-        "bug_lens_skip_annotation",
-        String(checkbox.checked)
-      );
-    });
+    checkbox.addEventListener("change", () =>
+      localStorage.setItem("bug_lens_skip_annotation", String(checkbox.checked))
+    );
   }
-
   controls.hidden = false;
 
   let animFrameId: number | undefined;
   let lastVideoTime = 0;
   let lastWallTime = 0;
   let renderedPercent = 0;
-
-  const updatePlayState = () => {
-    if (video.paused) {
-      playIcon?.removeAttribute("hidden");
-      pauseIcon?.setAttribute("hidden", "");
-      seekbarThumb?.classList.remove("is-playing");
-      stopRenderLoop();
-    } else {
-      playIcon?.setAttribute("hidden", "");
-      pauseIcon?.removeAttribute("hidden");
-      seekbarThumb?.classList.add("is-playing");
-      startRenderLoop();
-    }
-  };
-
-  playBtn?.addEventListener("click", () => {
-    if (video.paused) {
-      void video.play();
-    } else {
-      video.pause();
-    }
-  });
-
   let segmentsRendered = false;
   let lastScenesRef: unknown;
   let cachedSkipIntervals: Array<{ startSec: number; endSec: number }> = [];
+  let lastRenderedTimeText = "";
+  let isDragging = false;
+  let wasPausedBeforeDrag = true;
 
   const getSkipIntervals = () => {
     const snapshot = runtime.getReportSnapshot();
-    if (!snapshot) return [];
-    const scenes = snapshot.issueScenes?.included ?? [];
-    if (scenes === lastScenesRef) {
-      return cachedSkipIntervals;
-    }
+    const scenes = snapshot?.issueScenes?.included ?? [];
+    if (scenes === lastScenesRef) return cachedSkipIntervals;
     lastScenesRef = scenes;
-    const startedAt = snapshot.session.timeline.startedAtEpochMs;
-    if (!startedAt) {
-      cachedSkipIntervals = [];
-      return cachedSkipIntervals;
-    }
-    const intervals: Array<{ startSec: number; endSec: number }> = [];
-    for (const item of scenes) {
+    const startedAt = snapshot?.session.timeline.startedAtEpochMs;
+    if (!startedAt) return (cachedSkipIntervals = []);
+    cachedSkipIntervals = scenes.flatMap((item) => {
       const scene = "scene" in item ? item.scene : item;
       const startMs =
         scene.selectionStartedAtEpochMs ?? scene.observedAtEpochMs;
       const endMs = scene.committedAtEpochMs;
-      if (!startMs || !endMs || endMs <= startMs) continue;
-      intervals.push({
-        startSec: Math.max(0, (startMs - startedAt) / 1000),
-        endSec: (endMs - startedAt) / 1000,
-      });
-    }
-    cachedSkipIntervals = intervals;
+      return startMs && endMs && endMs > startMs
+        ? [
+            {
+              startSec: Math.max(0, (startMs - startedAt) / 1000),
+              endSec: (endMs - startedAt) / 1000,
+            },
+          ]
+        : [];
+    });
     return cachedSkipIntervals;
   };
 
@@ -560,64 +488,27 @@ function bindSingleSeekbarPlayer(): void {
       !seekbarTrack
     )
       return;
-    const snapshot = runtime.getReportSnapshot();
-    if (!snapshot) return;
-    const startedAt = snapshot.session.timeline.startedAtEpochMs;
-    if (!startedAt) return;
-
     const durationSec = video.duration;
-    const scenes = snapshot.issueScenes?.included ?? [];
-
+    const intervals = getSkipIntervals();
     seekbarTrack
       .querySelectorAll(".seekbar-yellow-segment")
       .forEach((el) => el.remove());
 
-    for (let index = 0; index < scenes.length; index += 1) {
-      const item = scenes[index];
-      const scene = "scene" in item ? item.scene : item;
-      const startMs =
-        scene.selectionStartedAtEpochMs ?? scene.observedAtEpochMs;
-      const endMs = scene.committedAtEpochMs;
-      if (!startMs || !endMs || endMs <= startMs) continue;
-
-      const startSec = Math.max(0, (startMs - startedAt) / 1000);
-      const endSec = Math.min(durationSec, (endMs - startedAt) / 1000);
-      if (endSec > startSec) {
-        const leftPercent = (startSec / durationSec) * 100;
-        const widthPercent = Math.max(
-          0.5,
-          ((endSec - startSec) / durationSec) * 100
-        );
-
-        const segment = document.createElement("div");
-        segment.className = "seekbar-yellow-segment";
-        segment.style.left = `${leftPercent}%`;
-        segment.style.width = `${widthPercent}%`;
-        segment.title = t("seekbarSegmentTitle", [
-          String(index + 1),
-          startSec.toFixed(1),
-          endSec.toFixed(1),
-        ]);
-        seekbarTrack.appendChild(segment);
-      }
-    }
+    intervals.forEach(({ startSec, endSec }, index) => {
+      const clampedEnd = Math.min(durationSec, endSec);
+      if (clampedEnd <= startSec) return;
+      const segment = document.createElement("div");
+      segment.className = "seekbar-yellow-segment";
+      segment.style.left = `${(startSec / durationSec) * 100}%`;
+      segment.style.width = `${Math.max(0.5, ((clampedEnd - startSec) / durationSec) * 100)}%`;
+      segment.title = t("seekbarSegmentTitle", [
+        String(index + 1),
+        startSec.toFixed(1),
+        clampedEnd.toFixed(1),
+      ]);
+      seekbarTrack.appendChild(segment);
+    });
     segmentsRendered = true;
-  };
-
-  video.addEventListener("loadedmetadata", () => renderYellowSegments());
-  video.addEventListener("durationchange", () => renderYellowSegments());
-
-  const checkAutoSkip = (currentTime: number) => {
-    if (!checkbox || !checkbox.checked || video.paused || video.seeking) return;
-    const intervals = getSkipIntervals();
-    for (let i = 0; i < intervals.length; i += 1) {
-      const { startSec, endSec } = intervals[i]!;
-      if (currentTime >= startSec && currentTime < endSec - 0.1) {
-        video.currentTime = endSec;
-        syncTimeAnchor();
-        break;
-      }
-    }
   };
 
   const syncTimeAnchor = () => {
@@ -625,14 +516,12 @@ function bindSingleSeekbarPlayer(): void {
     lastWallTime = performance.now();
   };
 
-  let lastRenderedTimeText = "";
-
   const applyRenderUI = (time: number, duration: number, percent: number) => {
     if (timeText) {
-      const nextTimeText = `${formatTime(time)} / ${formatTime(duration)}`;
-      if (nextTimeText !== lastRenderedTimeText) {
-        lastRenderedTimeText = nextTimeText;
-        timeText.textContent = nextTimeText;
+      const next = `${formatTime(time)} / ${formatTime(duration)}`;
+      if (next !== lastRenderedTimeText) {
+        lastRenderedTimeText = next;
+        timeText.textContent = next;
       }
     }
     if (duration > 0) {
@@ -641,8 +530,16 @@ function bindSingleSeekbarPlayer(): void {
     }
   };
 
-  let isDragging = false;
-  let wasPausedBeforeDrag = true;
+  const checkAutoSkip = (currentTime: number) => {
+    if (!checkbox?.checked || video.paused || video.seeking) return;
+    for (const { startSec, endSec } of getSkipIntervals()) {
+      if (currentTime >= startSec && currentTime < endSec - 0.1) {
+        video.currentTime = endSec;
+        syncTimeAnchor();
+        break;
+      }
+    }
+  };
 
   const renderLoop = () => {
     if (
@@ -655,33 +552,25 @@ function bindSingleSeekbarPlayer(): void {
       animFrameId = undefined;
       return;
     }
-
     renderYellowSegments();
-
     const duration = video.duration;
-    const now = performance.now();
     const elapsedSec =
-      ((now - lastWallTime) / 1000) * (video.playbackRate || 1);
+      ((performance.now() - lastWallTime) / 1000) * (video.playbackRate || 1);
     const estimatedTime = Math.min(
       duration,
       Math.max(0, lastVideoTime + elapsedSec)
     );
-    const targetPercent = (estimatedTime / duration) * 100;
-
-    renderedPercent =
-      renderedPercent + 0.25 * (targetPercent - renderedPercent);
-
+    renderedPercent +=
+      0.25 * ((estimatedTime / duration) * 100 - renderedPercent);
     applyRenderUI(estimatedTime, duration, renderedPercent);
     checkAutoSkip(estimatedTime);
-
     animFrameId = requestAnimationFrame(renderLoop);
   };
 
   const startRenderLoop = () => {
     syncTimeAnchor();
-    if (!animFrameId && !isDragging) {
+    if (!animFrameId && !isDragging)
       animFrameId = requestAnimationFrame(renderLoop);
-    }
   };
 
   const stopRenderLoop = () => {
@@ -691,11 +580,24 @@ function bindSingleSeekbarPlayer(): void {
     }
     const duration = video.duration || 0;
     const current = video.currentTime || 0;
-    const percent = duration > 0 ? (current / duration) * 100 : 0;
-    renderedPercent = percent;
-    applyRenderUI(current, duration, percent);
+    renderedPercent = duration > 0 ? (current / duration) * 100 : 0;
+    applyRenderUI(current, duration, renderedPercent);
   };
 
+  const updatePlayState = () => {
+    const paused = video.paused;
+    playIcon?.toggleAttribute("hidden", !paused);
+    pauseIcon?.toggleAttribute("hidden", paused);
+    seekbarThumb?.classList.toggle("is-playing", !paused);
+    if (paused) stopRenderLoop();
+    else startRenderLoop();
+  };
+
+  playBtn?.addEventListener("click", () =>
+    video.paused ? void video.play() : video.pause()
+  );
+  video.addEventListener("loadedmetadata", () => renderYellowSegments());
+  video.addEventListener("durationchange", () => renderYellowSegments());
   video.addEventListener("play", updatePlayState);
   video.addEventListener("pause", updatePlayState);
   video.addEventListener("seeking", () => {
@@ -709,24 +611,21 @@ function bindSingleSeekbarPlayer(): void {
   });
   video.addEventListener("timeupdate", () => {
     syncTimeAnchor();
-    if (video.paused && !isDragging) {
-      stopRenderLoop();
-    }
+    if (video.paused && !isDragging) stopRenderLoop();
   });
-
   updatePlayState();
 
   const updateDragSeek = (e: MouseEvent) => {
     if (!video.duration || !isFinite(video.duration) || !seekbarContainer)
       return;
     const rect = seekbarContainer.getBoundingClientRect();
-    const clickX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
-    const ratio = rect.width > 0 ? clickX / rect.width : 0;
+    const ratio =
+      rect.width > 0
+        ? Math.max(0, Math.min(rect.width, e.clientX - rect.left)) / rect.width
+        : 0;
+    renderedPercent = ratio * 100;
     const seekTime = ratio * video.duration;
-    const percent = ratio * 100;
-
-    renderedPercent = percent;
-    applyRenderUI(seekTime, video.duration, percent);
+    applyRenderUI(seekTime, video.duration, renderedPercent);
     video.currentTime = seekTime;
     syncTimeAnchor();
   };
@@ -745,29 +644,23 @@ function bindSingleSeekbarPlayer(): void {
     window.removeEventListener("mousemove", onPointerMove);
     window.removeEventListener("mouseup", onPointerUp);
     syncTimeAnchor();
-    if (!wasPausedBeforeDrag) {
-      void video.play();
-    }
+    if (!wasPausedBeforeDrag) void video.play();
   };
 
-  if (seekbarContainer) {
-    seekbarContainer.addEventListener("mousedown", (e) => {
-      if (!video.duration || !isFinite(video.duration)) return;
-      isDragging = true;
-      wasPausedBeforeDrag = video.paused;
-      seekbarThumb?.classList.add("is-dragging");
-      seekbarContainer.classList.add("is-dragging");
-      video.pause();
-      updateDragSeek(e);
-      window.addEventListener("mousemove", onPointerMove);
-      window.addEventListener("mouseup", onPointerUp);
-    });
-  }
+  seekbarContainer?.addEventListener("mousedown", (e) => {
+    if (!video.duration || !isFinite(video.duration)) return;
+    isDragging = true;
+    wasPausedBeforeDrag = video.paused;
+    seekbarThumb?.classList.add("is-dragging");
+    seekbarContainer.classList.add("is-dragging");
+    video.pause();
+    updateDragSeek(e);
+    window.addEventListener("mousemove", onPointerMove);
+    window.addEventListener("mouseup", onPointerUp);
+  });
 
   // 视频播放器键盘快捷键控制与 HUD 提示系统
-  const videoContainer = video.closest(
-    ".zen-video-container"
-  ) as HTMLElement | null;
+  const videoContainer = video.closest<HTMLElement>(".zen-video-container");
   if (videoContainer && !videoContainer.hasAttribute("tabindex")) {
     videoContainer.setAttribute("tabindex", "0");
   }
@@ -785,9 +678,7 @@ function bindSingleSeekbarPlayer(): void {
     hudEl.textContent = text;
     hudEl.classList.add("is-visible");
     if (hudTimer) clearTimeout(hudTimer);
-    hudTimer = setTimeout(() => {
-      hudEl?.classList.remove("is-visible");
-    }, 800);
+    hudTimer = setTimeout(() => hudEl?.classList.remove("is-visible"), 800);
   };
 
   const togglePlay = () => {
@@ -800,32 +691,26 @@ function bindSingleSeekbarPlayer(): void {
     }
   };
 
+  const toggleFullscreen = (withHud = false) => {
+    if (!document.fullscreenElement) {
+      void videoContainer?.requestFullscreen().catch(() => undefined);
+      if (withHud) showHud(t("hudFullscreen"));
+    } else {
+      void document.exitFullscreen().catch(() => undefined);
+      if (withHud) showHud(t("hudExitFullscreen"));
+    }
+  };
+
   video.addEventListener("click", () => {
     videoContainer?.focus();
     togglePlay();
   });
+  video.addEventListener("dblclick", () => toggleFullscreen(true));
 
-  video.addEventListener("dblclick", () => {
-    if (!document.fullscreenElement) {
-      void videoContainer?.requestFullscreen().catch(() => undefined);
-      showHud(t("hudFullscreen"));
-    } else {
-      void document.exitFullscreen().catch(() => undefined);
-      showHud(t("hudExitFullscreen"));
-    }
-  });
-
-  // 全屏按钮
-  const fullscreenBtn = document.getElementById(
-    "fullscreen-btn"
-  ) as HTMLButtonElement | null;
-  const fullscreenIcon = document.getElementById(
-    "fullscreen-icon"
-  ) as HTMLElement | null;
-  const fullscreenExitIcon = document.getElementById(
-    "fullscreen-exit-icon"
-  ) as HTMLElement | null;
-
+  const fullscreenBtn = $id<HTMLButtonElement>("fullscreen-btn");
+  const fullscreenIcon = $id("fullscreen-icon");
+  const fullscreenExitIcon = $id("fullscreen-exit-icon");
+  fullscreenBtn?.addEventListener("click", () => toggleFullscreen(false));
   const updateFullscreenUI = () => {
     const isFullscreen = !!document.fullscreenElement;
     if (fullscreenIcon) fullscreenIcon.hidden = isFullscreen;
@@ -836,15 +721,6 @@ function bindSingleSeekbarPlayer(): void {
       isFullscreen ? t("exitFullscreenEsc") : t("enterFullscreenDblclick")
     );
   };
-
-  fullscreenBtn?.addEventListener("click", () => {
-    if (!document.fullscreenElement) {
-      void videoContainer?.requestFullscreen().catch(() => undefined);
-    } else {
-      void document.exitFullscreen().catch(() => undefined);
-    }
-  });
-
   document.addEventListener("fullscreenchange", updateFullscreenUI);
   refreshPlayerI18n = () => {
     renderYellowSegments(true);
@@ -853,42 +729,35 @@ function bindSingleSeekbarPlayer(): void {
 
   window.addEventListener("keydown", (e: KeyboardEvent) => {
     const active = document.activeElement as HTMLElement | null;
-    // 屏蔽在输入框、文本域或富文本编辑区打字时的快捷键
     if (
       active &&
       (active.tagName === "INPUT" ||
         active.tagName === "TEXTAREA" ||
         active.tagName === "SELECT" ||
         active.isContentEditable)
-    ) {
+    )
       return;
-    }
+    if (
+      !videoContainer ||
+      (videoContainer !== active && !videoContainer.contains(active))
+    )
+      return;
 
-    const isVideoFocused = !!(
-      videoContainer &&
-      (videoContainer === active || videoContainer.contains(active))
-    );
-    if (!isVideoFocused) return;
-
-    const code = e.code;
-    if (code === "Space") {
+    if (e.code === "Space") {
       e.preventDefault();
       togglePlay();
-    } else if (code === "ArrowLeft" || code === "ArrowRight") {
+    } else if (e.code === "ArrowLeft" || e.code === "ArrowRight") {
       e.preventDefault();
       const delta = e.shiftKey ? 1 : 5;
-      const step = code === "ArrowLeft" ? -delta : delta;
-      const target = Math.max(
+      const step = e.code === "ArrowLeft" ? -delta : delta;
+      video.currentTime = Math.max(
         0,
         Math.min(video.duration || 0, (video.currentTime || 0) + step)
       );
-      video.currentTime = target;
       syncTimeAnchor();
       showHud(step > 0 ? `» +${delta}s` : `« -${delta}s`);
     }
   });
 }
-
-import { bindShortcutsPanel } from "../../preview/shortcuts-panel.ts";
 
 bindShortcutsPanel();

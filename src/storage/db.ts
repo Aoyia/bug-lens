@@ -6,6 +6,7 @@ import type {
   FrameworkStateEvidence,
   InteractionRecord,
   IssueScene,
+  MediaChunkRecord,
   NetworkEntry,
   RecordingSession,
   SessionOverview,
@@ -24,7 +25,12 @@ import {
   isExpired,
   normalizeStoragePolicy,
 } from "../domain/storage-policy.ts";
-import { buildEvidenceSummary } from "./evidence-summary.ts";
+import {
+  applyIssueSceneEvidenceCountsDelta,
+  applyNetworkEvidenceCountsDelta,
+  buildEvidenceSummary,
+  buildEvidenceSummaryFromCounts,
+} from "./evidence-summary.ts";
 import {
   closeEvidenceDatabase,
   openEvidenceDatabase as openDb,
@@ -32,6 +38,7 @@ import {
 } from "./indexed-db-schema.ts";
 import { deleteSessionAndEvidence } from "./session-deletion.ts";
 import {
+  fastApproximateBytes,
   putWithinSessionBudget,
   type BudgetWriteResult,
 } from "./storage-budget.ts";
@@ -43,14 +50,7 @@ export type CommandRecord = {
   sessionId: string;
   createdAtEpochMs: number;
 };
-export type MediaChunkRecord = {
-  id: string;
-  sessionId: string;
-  sequence: number;
-  recordedAt: number;
-  mimeType: string;
-  chunk: ArrayBuffer;
-};
+export type { MediaChunkRecord };
 export { closeEvidenceDatabase } from "./indexed-db-schema.ts";
 export {
   flushStorageBatchQueue,
@@ -136,6 +136,28 @@ async function list<T>(
   });
 }
 
+async function listByCompositeIndex<T>(
+  storeName: StoreName,
+  indexName: string,
+  sessionId: string
+): Promise<T[]> {
+  // 使用 [sessionId, numericOrderKey] 复合索引范围查询直接有序返回，消除 JS 端 O(N log N) 二次排序
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const range = IDBKeyRange.bound(
+      [sessionId, Number.MIN_SAFE_INTEGER],
+      [sessionId, Number.MAX_SAFE_INTEGER]
+    );
+    const req = db
+      .transaction(storeName)
+      .objectStore(storeName)
+      .index(indexName)
+      .getAll(range);
+    req.onsuccess = () => resolve((req.result ?? []) as T[]);
+    req.onerror = () => reject(req.error);
+  });
+}
+
 async function countByIndex(
   storeName: StoreName,
   indexName: string,
@@ -189,6 +211,57 @@ async function update<T>(
     tx.onerror = () => reject(tx.error);
     tx.onabort = () =>
       reject(tx.error ?? new Error(`更新 ${storeName} 事务已被中止`));
+  });
+}
+
+async function updateNetworkEntryWithCounts(
+  id: IDBValidKey,
+  mutate: (current: NetworkEntry) => NetworkEntry
+): Promise<NetworkEntry | undefined> {
+  const dbInstance = await openDb();
+  return new Promise<NetworkEntry | undefined>((resolve, reject) => {
+    const tx = dbInstance.transaction(
+      ["networkEntries", "sessions"],
+      "readwrite"
+    );
+    const networkStore = tx.objectStore("networkEntries");
+    const sessionsStore = tx.objectStore("sessions");
+    let next: NetworkEntry | undefined;
+    const request = networkStore.get(id);
+    request.onsuccess = () => {
+      const current = request.result as NetworkEntry | undefined;
+      if (!current) return;
+      try {
+        next = mutate(current);
+        networkStore.put(next);
+      } catch (error) {
+        tx.abort();
+        reject(error);
+        return;
+      }
+      if (next.sessionId) {
+        const sessionReq = sessionsStore.get(next.sessionId);
+        sessionReq.onsuccess = () => {
+          const session = sessionReq.result as RecordingSession | undefined;
+          if (session?.evidenceCounts && next) {
+            const nextCounts = applyNetworkEvidenceCountsDelta(
+              session.evidenceCounts,
+              current,
+              next
+            );
+            sessionsStore.put({
+              ...session,
+              evidenceCounts: nextCounts,
+            });
+          }
+        };
+      }
+    };
+    request.onerror = () => reject(request.error);
+    tx.oncomplete = () => resolve(next);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () =>
+      reject(tx.error ?? new Error("更新 networkEntries 事务已被中止"));
   });
 }
 
@@ -321,15 +394,27 @@ async function deleteIssueScene(issueSceneId: string): Promise<void> {
       const session = sessionRequest.result as RecordingSession | undefined;
       if (session) {
         const releasedBytes =
-          estimateBytes(scene) +
-          assets.reduce((total, asset) => total + estimateBytes(asset), 0);
+          fastApproximateBytes("issueScenes", scene) +
+          assets.reduce(
+            (total, asset) =>
+              total + fastApproximateBytes("evidenceAssets", asset),
+            0
+          );
         const usedBytes = Math.max(
           0,
           (session.storage?.usedBytes ?? 0) - releasedBytes
         );
+        const nextEvidenceCounts = session.evidenceCounts
+          ? applyIssueSceneEvidenceCountsDelta(
+              session.evidenceCounts,
+              scene,
+              undefined
+            )
+          : undefined;
         sessions.put({
           ...session,
           storage: { usedBytes, limitReached: false },
+          ...(nextEvidenceCounts ? { evidenceCounts: nextEvidenceCounts } : {}),
         });
       }
       for (const asset of assets) issueAssets.delete(asset.id);
@@ -346,11 +431,34 @@ async function evidenceFor(session: RecordingSession) {
   if (!session?.id || typeof session.id !== "string") {
     return buildEvidenceSummary(session, { count: 0 }, [], [], 0);
   }
+  // 新会话已增量维护 evidenceCounts：0 次读取 networkEntries 与 frameworkStates
+  if (session.evidenceCounts) {
+    const counts = session.evidenceCounts;
+    const needIssueScenesDetail =
+      counts.issueSceneCount > 0 &&
+      (session.quality?.partialIssueSceneCount ?? 0) > 0;
+    const [media, issueScenes] = await Promise.all([
+      getMediaSummary(session.id),
+      needIssueScenesDetail
+        ? listByCompositeIndex<IssueScene>(
+            "issueScenes",
+            "sessionIdObservedAt",
+            session.id
+          )
+        : Promise.resolve(undefined),
+    ]);
+    return buildEvidenceSummaryFromCounts(session, media, counts, issueScenes);
+  }
+  // 旧会话无 evidenceCounts 缓存时安全降级回退查表
   const [media, networkEntries, issueScenes, frameworkStateCount] =
     await Promise.all([
       getMediaSummary(session.id),
       list<NetworkEntry>("networkEntries", "sessionId", session.id),
-      list<IssueScene>("issueScenes", "sessionId", session.id),
+      listByCompositeIndex<IssueScene>(
+        "issueScenes",
+        "sessionIdObservedAt",
+        session.id
+      ),
       countByIndex("frameworkStates", "sessionId", session.id),
     ]);
   return buildEvidenceSummary(
@@ -615,9 +723,11 @@ export const db = {
     putWithinSessionBudget("issueScenes", scene),
   updateIssueScene: (id: string, mutate: (current: IssueScene) => IssueScene) =>
     update<IssueScene>("issueScenes", id, mutate),
-  getIssueScenes: async (sessionId: string) =>
-    (await list<IssueScene>("issueScenes", "sessionId", sessionId)).sort(
-      (left, right) => left.observedAtEpochMs - right.observedAtEpochMs
+  getIssueScenes: (sessionId: string) =>
+    listByCompositeIndex<IssueScene>(
+      "issueScenes",
+      "sessionIdObservedAt",
+      sessionId
     ),
   getEvidenceAsset: (id: string) => get<EvidenceAsset>("evidenceAssets", id),
   saveEvidenceAsset: (asset: EvidenceAsset) => put("evidenceAssets", asset),
@@ -640,7 +750,7 @@ export const db = {
   updateNetworkEntry: (
     id: string,
     mutate: (current: NetworkEntry) => NetworkEntry
-  ) => update<NetworkEntry>("networkEntries", id, mutate),
+  ) => updateNetworkEntryWithCounts(id, mutate),
   updateNetworkEntryWithinBudget: async (
     id: string,
     mutate: (current: NetworkEntry) => NetworkEntry
@@ -658,18 +768,18 @@ export const db = {
     putWithinSessionBudget("mediaChunks", chunk),
   saveFrameworkStateWithinBudget: (state: FrameworkStateEvidence) =>
     putWithinSessionBudget("frameworkStates", state),
-  getFrameworkStates: async (sessionId: string) =>
-    (
-      await list<FrameworkStateEvidence>(
-        "frameworkStates",
-        "sessionId",
-        sessionId
-      )
-    ).sort((left, right) => left.capturedAtEpochMs - right.capturedAtEpochMs),
+  getFrameworkStates: (sessionId: string) =>
+    listByCompositeIndex<FrameworkStateEvidence>(
+      "frameworkStates",
+      "sessionIdCapturedAt",
+      sessionId
+    ),
   getMediaSummary,
-  getMediaChunks: async (sessionId: string) =>
-    (await list<MediaChunkRecord>("mediaChunks", "sessionId", sessionId)).sort(
-      (left, right) => left.sequence - right.sequence
+  getMediaChunks: (sessionId: string) =>
+    listByCompositeIndex<MediaChunkRecord>(
+      "mediaChunks",
+      "sessionIdSequence",
+      sessionId
     ),
   iterateMediaChunks: async (
     sessionId: string,

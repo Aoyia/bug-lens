@@ -3,8 +3,6 @@ import type {
   FrameworkStateEvidence,
   FrameworkStateTrigger,
 } from "../shared/protocol";
-import { captureReactTree } from "../entrypoints/content/react-detector";
-import { captureVueTree } from "../entrypoints/content/vue-detector";
 import {
   redactAndSanitizeState,
   SENSITIVE_STATE_KEY_REGEX as SENSITIVE_KEY_REGEX,
@@ -89,22 +87,22 @@ export function captureWebStorage(
   };
 }
 
-function captureTree(): FrameworkSnapshot | undefined {
-  try {
-    return captureReactTree() ?? captureVueTree();
-  } catch {
-    return undefined;
-  }
-}
-
 export function captureFrameworkState(input: {
   sessionId: string;
   trigger: FrameworkStateTrigger;
   privacyMode: "safe" | "strict" | "raw";
   frameId?: number;
+  captureTree?: () => FrameworkSnapshot | undefined;
 }): FrameworkStateEvidence {
   const now = Date.now();
-  const snapshot = captureTree();
+  let snapshot: FrameworkSnapshot | undefined;
+  if (input.captureTree) {
+    try {
+      snapshot = input.captureTree();
+    } catch {
+      snapshot = undefined;
+    }
+  }
   const globalState = captureGlobalState();
   const webStorage = captureWebStorage(input.privacyMode);
 

@@ -35,10 +35,12 @@ export type BindWorkspaceResizerOptions = {
   minRightPx?: number;
 };
 
+const roundPct = (ratio: number) => Math.round(ratio * 10000) / 100;
+
 /**
  * 计算左右工作区面板的合法分割比例与像素宽度。
  * 常规宽度下保证左侧不低于 minLeftPx、右侧不低于 minRightPx；
- * 容器过窄不足 minLeft + minRight + resizer 时按可用宽度比例降级，避免负值或溢出。
+ * 容器过窄不足 minLeft + minRight + resizer 时按可用宽度比例降级。
  */
 export function computeWorkspaceSplitRatio(
   params: ComputeWorkspaceSplitRatioParams
@@ -51,26 +53,18 @@ export function computeWorkspaceSplitRatio(
     minRightPx = DEFAULT_MIN_RIGHT_PX,
   } = params;
 
-  if (!Number.isFinite(containerWidth) || containerWidth <= 0) {
-    return {
-      ratio: DEFAULT_SPLIT_RATIO,
-      leftPct: Math.round(DEFAULT_SPLIT_RATIO * 10000) / 100,
-      leftPx: 0,
-    };
-  }
+  const fallback = {
+    ratio: DEFAULT_SPLIT_RATIO,
+    leftPct: roundPct(DEFAULT_SPLIT_RATIO),
+    leftPx: 0,
+  };
+  if (!Number.isFinite(containerWidth) || containerWidth <= 0) return fallback;
 
   const safeResizerWidth = Number.isFinite(resizerWidthPx)
     ? Math.max(0, resizerWidthPx)
     : DEFAULT_RESIZER_WIDTH_PX;
   const availableWidth = containerWidth - safeResizerWidth;
-
-  if (availableWidth <= 0) {
-    return {
-      ratio: DEFAULT_SPLIT_RATIO,
-      leftPct: Math.round(DEFAULT_SPLIT_RATIO * 10000) / 100,
-      leftPx: 0,
-    };
-  }
+  if (availableWidth <= 0) return fallback;
 
   const safeMinLeft = Number.isFinite(minLeftPx) ? Math.max(0, minLeftPx) : 0;
   const safeMinRight = Number.isFinite(minRightPx)
@@ -80,35 +74,21 @@ export function computeWorkspaceSplitRatio(
     ? desiredLeftPx
     : availableWidth * DEFAULT_SPLIT_RATIO;
 
-  let effectiveMinLeft: number;
-  let effectiveMaxLeft: number;
+  const [minBound, maxBound] =
+    availableWidth >= safeMinLeft + safeMinRight
+      ? [safeMinLeft, availableWidth - safeMinRight]
+      : [
+          availableWidth * NARROW_FALLBACK_MIN_RATIO,
+          availableWidth * NARROW_FALLBACK_MAX_RATIO,
+        ];
 
-  if (availableWidth >= safeMinLeft + safeMinRight) {
-    effectiveMinLeft = safeMinLeft;
-    effectiveMaxLeft = availableWidth - safeMinRight;
-  } else {
-    effectiveMinLeft = availableWidth * NARROW_FALLBACK_MIN_RATIO;
-    effectiveMaxLeft = availableWidth * NARROW_FALLBACK_MAX_RATIO;
-  }
-
-  const clampedLeftPx = Math.min(
-    effectiveMaxLeft,
-    Math.max(effectiveMinLeft, safeDesired)
-  );
-  const ratio = clampedLeftPx / containerWidth;
-  const leftPct = Math.round(ratio * 10000) / 100;
-
-  return {
-    ratio,
-    leftPct,
-    leftPx: clampedLeftPx,
-  };
+  const leftPx = Math.min(maxBound, Math.max(minBound, safeDesired));
+  const ratio = leftPx / containerWidth;
+  return { ratio, leftPct: roundPct(ratio), leftPx };
 }
 
-function getSafeStorage(explicitStorage?: Storage | null): Storage | null {
-  if (explicitStorage !== undefined) {
-    return explicitStorage;
-  }
+function getSafeStorage(explicit?: Storage | null): Storage | null {
+  if (explicit !== undefined) return explicit;
   try {
     const scope = globalThis as {
       window?: { localStorage?: Storage };
@@ -120,42 +100,27 @@ function getSafeStorage(explicitStorage?: Storage | null): Storage | null {
   }
 }
 
+function safeStorageOp<T>(fn: () => T, fallback: T): T {
+  try {
+    return fn();
+  } catch {
+    return fallback;
+  }
+}
+
 function readStoredRatio(storage: Storage | null): number | null {
   if (!storage || typeof storage.getItem !== "function") return null;
-  try {
+  return safeStorageOp(() => {
     const raw = storage.getItem(WORKSPACE_SPLIT_STORAGE_KEY);
     if (raw == null) return null;
     const parsed = Number.parseFloat(raw);
-    if (!Number.isFinite(parsed) || parsed <= 0 || parsed >= 1) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
+    return Number.isFinite(parsed) && parsed > 0 && parsed < 1 ? parsed : null;
+  }, null);
 }
 
-function writeStoredRatio(storage: Storage | null, ratio: number): void {
-  if (!storage || typeof storage.setItem !== "function") return;
-  try {
-    storage.setItem(WORKSPACE_SPLIT_STORAGE_KEY, ratio.toFixed(4));
-  } catch {
-    // 受限沙盒或 file:// 协议下忽略持久化失败
-  }
-}
-
-function removeStoredRatio(storage: Storage | null): void {
-  if (!storage || typeof storage.removeItem !== "function") return;
-  try {
-    storage.removeItem(WORKSPACE_SPLIT_STORAGE_KEY);
-  } catch {
-    // 受限沙盒或 file:// 协议下忽略持久化清理失败
-  }
-}
-
-function readContainerWidth(el: HTMLElement | null): number {
-  const width = el?.getBoundingClientRect?.().width;
-  return typeof width === "number" && Number.isFinite(width) && width > 0
-    ? width
-    : 0;
+function readWidth(el: HTMLElement | null): number {
+  const w = el?.getBoundingClientRect?.().width;
+  return typeof w === "number" && Number.isFinite(w) && w > 0 ? w : 0;
 }
 
 /**
@@ -172,21 +137,18 @@ export function bindWorkspaceResizer(
   const resizer = root?.querySelector?.(
     "#workspace-resizer"
   ) as HTMLElement | null;
-  if (!workspace || !resizer) {
-    return () => {};
-  }
+  if (!workspace || !resizer) return () => {};
 
-  // 防止同一分隔栏元素被重复绑定（如离线报告入口与 PreviewPageShell 同时初始化）
-  if (typeof resizer === "object") {
-    activeResizerCleanups.get(resizer)?.();
-  }
+  if (typeof resizer === "object") activeResizerCleanups.get(resizer)?.();
 
   const leftPanel = root?.querySelector?.(
     ".zen-left-panel"
   ) as HTMLElement | null;
-  const resizerWidthPx = options.resizerWidthPx ?? DEFAULT_RESIZER_WIDTH_PX;
-  const minLeftPx = options.minLeftPx ?? DEFAULT_MIN_LEFT_PX;
-  const minRightPx = options.minRightPx ?? DEFAULT_MIN_RIGHT_PX;
+  const splitOpts = {
+    resizerWidthPx: options.resizerWidthPx ?? DEFAULT_RESIZER_WIDTH_PX,
+    minLeftPx: options.minLeftPx ?? DEFAULT_MIN_LEFT_PX,
+    minRightPx: options.minRightPx ?? DEFAULT_MIN_RIGHT_PX,
+  };
   const storage = getSafeStorage(options.storage);
 
   let latestRatio: number | null = null;
@@ -204,7 +166,21 @@ export function bindWorkspaceResizer(
     workspace.style?.removeProperty?.("--zen-workspace-left");
     workspace.classList?.remove?.("zen-workspace--resized");
     resizer.setAttribute?.("aria-valuenow", DEFAULT_ARIA_VALUE_NOW);
-    removeStoredRatio(storage);
+    if (storage && typeof storage.removeItem === "function") {
+      safeStorageOp(
+        () => storage.removeItem(WORKSPACE_SPLIT_STORAGE_KEY),
+        undefined
+      );
+    }
+  };
+
+  const persistRatio = (ratio: number) => {
+    if (storage && typeof storage.setItem === "function") {
+      safeStorageOp(
+        () => storage.setItem(WORKSPACE_SPLIT_STORAGE_KEY, ratio.toFixed(4)),
+        undefined
+      );
+    }
   };
 
   const getCurrentRatio = (containerWidth: number): number => {
@@ -214,33 +190,28 @@ export function bindWorkspaceResizer(
     if (Number.isFinite(parsedPct) && parsedPct > 0 && parsedPct < 100) {
       return parsedPct / 100;
     }
-    const leftWidth = readContainerWidth(leftPanel);
-    if (leftWidth > 0 && containerWidth > 0) {
-      return leftWidth / containerWidth;
-    }
+    const leftWidth = readWidth(leftPanel);
+    if (leftWidth > 0 && containerWidth > 0) return leftWidth / containerWidth;
     return latestRatio ?? DEFAULT_SPLIT_RATIO;
   };
 
   // 初始化恢复本地存储的分割比例
   const storedRatio = readStoredRatio(storage);
   if (storedRatio !== null) {
-    const containerWidth = readContainerWidth(workspace);
+    const containerWidth = readWidth(workspace);
     if (containerWidth > 0) {
-      const computed = computeWorkspaceSplitRatio({
+      const c = computeWorkspaceSplitRatio({
         containerWidth,
         desiredLeftPx: storedRatio * containerWidth,
-        resizerWidthPx,
-        minLeftPx,
-        minRightPx,
+        ...splitOpts,
       });
-      applySplit(computed.ratio, computed.leftPct);
+      applySplit(c.ratio, c.leftPct);
     } else {
       const clamped = Math.min(
         STORED_RATIO_MAX,
         Math.max(STORED_RATIO_MIN, storedRatio)
       );
-      const leftPct = Math.round(clamped * 10000) / 100;
-      applySplit(clamped, leftPct);
+      applySplit(clamped, roundPct(clamped));
     }
   }
 
@@ -250,10 +221,10 @@ export function bindWorkspaceResizer(
     pointerId?: number
   ) => {
     if (activeDragCleanup) return;
-    const containerWidth = readContainerWidth(workspace);
+    const containerWidth = readWidth(workspace);
     if (containerWidth <= 0) return;
 
-    const leftWidth = readContainerWidth(leftPanel);
+    const leftWidth = readWidth(leftPanel);
     const startLeftPx =
       leftWidth > 0
         ? leftWidth
@@ -279,31 +250,28 @@ export function bindWorkspaceResizer(
       root.body.appendChild(dragOverlay);
     }
 
+    const captureTarget = resizer as HTMLElement & {
+      setPointerCapture?: (id: number) => void;
+      releasePointerCapture?: (id: number) => void;
+    };
     if (mode === "pointer" && pointerId !== undefined) {
-      try {
-        (
-          resizer as HTMLElement & { setPointerCapture?: (id: number) => void }
-        ).setPointerCapture?.(pointerId);
-      } catch {
-        // 忽略合成事件无活跃 pointerId 时的异常
-      }
+      safeStorageOp(
+        () => captureTarget.setPointerCapture?.(pointerId),
+        undefined
+      );
     }
 
     let dragRatio: number | null = null;
-
     const handleMove = (moveEvent: Event) => {
       const clientX = (moveEvent as Partial<PointerEvent>).clientX;
       if (typeof clientX !== "number") return;
-      const desiredLeftPx = startLeftPx + (clientX - startX);
-      const computed = computeWorkspaceSplitRatio({
+      const c = computeWorkspaceSplitRatio({
         containerWidth,
-        desiredLeftPx,
-        resizerWidthPx,
-        minLeftPx,
-        minRightPx,
+        desiredLeftPx: startLeftPx + (clientX - startX),
+        ...splitOpts,
       });
-      dragRatio = computed.ratio;
-      applySplit(computed.ratio, computed.leftPct);
+      dragRatio = c.ratio;
+      applySplit(c.ratio, c.leftPct);
     };
 
     const finishDrag = (persist: boolean) => {
@@ -311,22 +279,23 @@ export function bindWorkspaceResizer(
       const cleanup = activeDragCleanup;
       activeDragCleanup = null;
       cleanup();
-      if (persist && dragRatio !== null) {
-        writeStoredRatio(storage, dragRatio);
-      }
+      if (persist && dragRatio !== null) persistRatio(dragRatio);
     };
 
     const handleEnd = () => finishDrag(true);
     const handleCancel = () => finishDrag(false);
-
-    if (mode === "pointer") {
-      root.addEventListener?.("pointermove", handleMove);
-      root.addEventListener?.("pointerup", handleEnd);
-      root.addEventListener?.("pointercancel", handleCancel);
-    } else {
-      root.addEventListener?.("mousemove", handleMove);
-      root.addEventListener?.("mouseup", handleEnd);
-    }
+    const bindings: Array<[string, EventListener]> =
+      mode === "pointer"
+        ? [
+            ["pointermove", handleMove],
+            ["pointerup", handleEnd],
+            ["pointercancel", handleCancel],
+          ]
+        : [
+            ["mousemove", handleMove],
+            ["mouseup", handleEnd],
+          ];
+    for (const [ev, fn] of bindings) root.addEventListener?.(ev, fn);
 
     const globalWin = (globalThis as { window?: Window }).window;
     globalWin?.addEventListener?.("blur", handleCancel);
@@ -338,24 +307,12 @@ export function bindWorkspaceResizer(
         bodyStyle.userSelect = prevUserSelect;
       }
       dragOverlay?.remove?.();
-      if (mode === "pointer") {
-        root.removeEventListener?.("pointermove", handleMove);
-        root.removeEventListener?.("pointerup", handleEnd);
-        root.removeEventListener?.("pointercancel", handleCancel);
-        if (pointerId !== undefined) {
-          try {
-            (
-              resizer as HTMLElement & {
-                releasePointerCapture?: (id: number) => void;
-              }
-            ).releasePointerCapture?.(pointerId);
-          } catch {
-            // 忽略未持有捕获时的释放异常
-          }
-        }
-      } else {
-        root.removeEventListener?.("mousemove", handleMove);
-        root.removeEventListener?.("mouseup", handleEnd);
+      for (const [ev, fn] of bindings) root.removeEventListener?.(ev, fn);
+      if (mode === "pointer" && pointerId !== undefined) {
+        safeStorageOp(
+          () => captureTarget.releasePointerCapture?.(pointerId),
+          undefined
+        );
       }
       globalWin?.removeEventListener?.("blur", handleCancel);
     };
@@ -374,10 +331,6 @@ export function bindWorkspaceResizer(
     startDrag(event.clientX, "mouse");
   };
 
-  const onDblClick = () => {
-    resetSplit();
-  };
-
   const onKeyDown = (event: KeyboardEvent) => {
     const key = event.key;
     if (
@@ -385,44 +338,40 @@ export function bindWorkspaceResizer(
       key !== "ArrowRight" &&
       key !== "Home" &&
       key !== "End"
-    ) {
+    )
       return;
-    }
-
-    const containerWidth = readContainerWidth(workspace);
+    const containerWidth = readWidth(workspace);
     if (containerWidth <= 0) return;
-
     event.preventDefault?.();
 
-    let desiredLeftPx: number;
-    if (key === "Home") {
-      desiredLeftPx = 0;
-    } else if (key === "End") {
-      desiredLeftPx = containerWidth;
-    } else {
-      const step = event.shiftKey
-        ? KEYBOARD_SHIFT_STEP_RATIO
-        : KEYBOARD_STEP_RATIO;
-      const delta = key === "ArrowRight" ? step : -step;
-      const currentRatio = getCurrentRatio(containerWidth);
-      desiredLeftPx = (currentRatio + delta) * containerWidth;
-    }
+    const step = event.shiftKey
+      ? KEYBOARD_SHIFT_STEP_RATIO
+      : KEYBOARD_STEP_RATIO;
+    const desiredLeftPx =
+      key === "Home"
+        ? 0
+        : key === "End"
+          ? containerWidth
+          : (getCurrentRatio(containerWidth) +
+              (key === "ArrowRight" ? step : -step)) *
+            containerWidth;
 
-    const computed = computeWorkspaceSplitRatio({
+    const c = computeWorkspaceSplitRatio({
       containerWidth,
       desiredLeftPx,
-      resizerWidthPx,
-      minLeftPx,
-      minRightPx,
+      ...splitOpts,
     });
-    applySplit(computed.ratio, computed.leftPct);
-    writeStoredRatio(storage, computed.ratio);
+    applySplit(c.ratio, c.leftPct);
+    persistRatio(c.ratio);
   };
 
-  resizer.addEventListener?.("pointerdown", onPointerDown as EventListener);
-  resizer.addEventListener?.("mousedown", onMouseDown as EventListener);
-  resizer.addEventListener?.("dblclick", onDblClick as EventListener);
-  resizer.addEventListener?.("keydown", onKeyDown as EventListener);
+  const resizerListeners: Array<[string, EventListener]> = [
+    ["pointerdown", onPointerDown as EventListener],
+    ["mousedown", onMouseDown as EventListener],
+    ["dblclick", resetSplit],
+    ["keydown", onKeyDown as EventListener],
+  ];
+  for (const [ev, fn] of resizerListeners) resizer.addEventListener?.(ev, fn);
 
   const cleanup = () => {
     if (
@@ -431,23 +380,12 @@ export function bindWorkspaceResizer(
     ) {
       activeResizerCleanups.delete(resizer);
     }
-    if (activeDragCleanup) {
-      const dragCleanup = activeDragCleanup;
-      activeDragCleanup = null;
-      dragCleanup();
-    }
-    resizer.removeEventListener?.(
-      "pointerdown",
-      onPointerDown as EventListener
-    );
-    resizer.removeEventListener?.("mousedown", onMouseDown as EventListener);
-    resizer.removeEventListener?.("dblclick", onDblClick as EventListener);
-    resizer.removeEventListener?.("keydown", onKeyDown as EventListener);
+    activeDragCleanup?.();
+    activeDragCleanup = null;
+    for (const [ev, fn] of resizerListeners)
+      resizer.removeEventListener?.(ev, fn);
   };
 
-  if (typeof resizer === "object") {
-    activeResizerCleanups.set(resizer, cleanup);
-  }
-
+  if (typeof resizer === "object") activeResizerCleanups.set(resizer, cleanup);
   return cleanup;
 }

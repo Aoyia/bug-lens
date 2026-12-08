@@ -776,3 +776,75 @@ test("evidence package externalizes i18n dictionary into assets/i18n-data.js wit
   assert.ok(detailsIdx > sessionIdx);
   assert.ok(reportIdx > detailsIdx);
 });
+
+test("evidence package emits compact JSON for session-data.js and network-details.js and preserves bilingual README", async () => {
+  const snapshotWithNet: EvidencePackageSnapshot = {
+    ...snapshot,
+    networkEntries: [
+      {
+        id: "net-compact-1",
+        sessionId: session.id,
+        createdAt: 100,
+        url: "https://example.com/api/items",
+        method: "GET",
+        type: "Fetch",
+        status: 200,
+        requestHeaders: { Accept: "application/json" },
+        response: {
+          mimeType: "application/json",
+          headers: { "content-type": "application/json" },
+          bodyStatus: "captured",
+          body: '{"ok":true}',
+          byteLength: 11,
+        },
+      },
+    ],
+  };
+
+  const files = new Map(
+    buildEvidencePackage(snapshotWithNet, reportAssets).map((f) => [
+      f.name,
+      new TextDecoder().decode(f.data),
+    ])
+  );
+  const sessionJs = files.get("data/session-data.js")!;
+  const detailsJs = files.get("data/network-details.js")!;
+
+  assert.equal(sessionJs.includes("\n  "), false);
+  assert.equal(detailsJs.includes("\n  "), false);
+  assert.ok(sessionJs.startsWith("window.__BUG_LENS_DATA__ = {"));
+  assert.ok(detailsJs.startsWith("window.__BUG_LENS_NETWORK_DETAILS__ = {"));
+
+  const parsedSession = JSON.parse(
+    sessionJs.replace(/^window\.__BUG_LENS_DATA__ = /, "").slice(0, -1)
+  );
+  const parsedDetails = JSON.parse(
+    detailsJs
+      .replace(/^window\.__BUG_LENS_NETWORK_DETAILS__ = /, "")
+      .slice(0, -1)
+  );
+  assert.equal(parsedSession.session.id, session.id);
+  assert.equal(
+    parsedDetails["net-compact-1"].requestHeaders.Accept,
+    "application/json"
+  );
+
+  // 验证英文 README
+  const { setUserLanguagePreference } =
+    await import("../../src/shared/i18n.ts");
+  await setUserLanguagePreference("en-US");
+  try {
+    const enFiles = new Map(
+      buildEvidencePackage(snapshotWithNet, reportAssets).map((f) => [
+        f.name,
+        new TextDecoder().decode(f.data),
+      ])
+    );
+    const enReadme = enFiles.get("README.md")!;
+    assert.match(enReadme, /# Bug Lens Evidence Package/);
+    assert.match(enReadme, /User-deleted Interactions: 2/);
+    assert.match(enReadme, /frameworkStates\[\]/);
+  } finally {
+    await setUserLanguagePreference("auto");
+  }
+});

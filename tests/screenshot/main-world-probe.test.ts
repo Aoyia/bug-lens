@@ -1,5 +1,8 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildSync } from "esbuild";
 import { runMainWorldFrameworkProbe } from "../../src/screenshot/probes/main-world-probe";
 
 const ATTR = "data-bug-lens-probe-id";
@@ -383,5 +386,86 @@ describe("runMainWorldFrameworkProbe", () => {
     } finally {
       (globalThis as any).window = savedWindow;
     }
+  });
+
+  test("Vue3 __vnode 与 __vue_app__ 路径通过统一 walkVue3Chain 正常采集", () => {
+    const elVnode = fakeEl("blp-vnode", {
+      __vnode: {
+        component: {
+          type: { __name: "VNodeCard", __file: "src/components/VNodeCard.vue" },
+          parent: { type: { name: "App" }, parent: null },
+        },
+      },
+    });
+    const elApp = fakeEl("blp-vue-app", {
+      __vue_app__: {
+        _instance: {
+          type: { __name: "MountedRoot", __file: "src/App.vue" },
+          parent: null,
+        },
+      },
+    });
+    withDocument([elVnode, elApp], () => {
+      const results = runMainWorldFrameworkProbe(["blp-vnode", "blp-vue-app"]);
+      assert.equal(results["blp-vnode"]?.componentName, "VNodeCard");
+      assert.deepEqual(results["blp-vnode"]?.componentPath, [
+        "App",
+        "VNodeCard",
+      ]);
+      assert.equal(
+        results["blp-vnode"]?.componentFile,
+        "src/components/VNodeCard.vue"
+      );
+      assert.equal(results["blp-vue-app"]?.componentName, "MountedRoot");
+      assert.equal(results["blp-vue-app"]?.componentFile, "src/App.vue");
+    });
+  });
+
+  test("MV3 自包含校验：esbuild 打包后通过 toString() 脱离模块作用域执行且无外部 __name helper", () => {
+    const __filename = fileURLToPath(import.meta.url);
+    const __dirname = path.dirname(__filename);
+    const probePath = path.resolve(
+      __dirname,
+      "../../src/screenshot/probes/main-world-probe.ts"
+    );
+    const bundle = buildSync({
+      entryPoints: [probePath],
+      bundle: true,
+      minify: true,
+      write: false,
+      format: "iife",
+      globalName: "__mwProbe",
+    });
+    const compiledFn = new Function(
+      `${bundle.outputFiles[0].text}; return __mwProbe.runMainWorldFrameworkProbe;`
+    )();
+    const source = compiledFn.toString();
+    assert.equal(
+      source.includes("__name("),
+      false,
+      "序列化函数体不得引用外部 __name helper"
+    );
+
+    const el = fakeEl("blp-isolated", {
+      __vueParentComponent$: {
+        type: { __name: "IsolatedCard", __file: "src/IsolatedCard.vue" },
+        setupState: { title: "ok", apiToken: "secret-val" },
+        parent: { type: { name: "App" }, parent: null },
+      },
+    });
+    withDocument([el], () => {
+      const isolatedInvoke = new Function(
+        "ids",
+        `return (${source})(ids);`
+      ) as typeof runMainWorldFrameworkProbe;
+      const res = isolatedInvoke(["blp-isolated"])["blp-isolated"];
+      assert.ok(res);
+      assert.equal(res.componentName, "IsolatedCard");
+      assert.equal(res.componentFile, "src/IsolatedCard.vue");
+      assert.deepEqual(res.data, {
+        title: "ok",
+        apiToken: "[REDACTED_SENSITIVE_KEY]",
+      });
+    });
   });
 });

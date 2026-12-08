@@ -1,5 +1,11 @@
 import { getLocale } from "../shared/i18n.ts";
-import { formatTime, formatTimeWithMs } from "../shared/intl-formatter.ts";
+import {
+  formatRecordingTimer,
+  formatTime,
+  formatTimeWithMs,
+} from "../shared/intl-formatter.ts";
+
+export { formatRecordingTimer };
 
 export type NetworkRequestTiming = {
   wallTime?: number;
@@ -72,11 +78,4 @@ export function formatEvidenceTime(
   return options?.withMillisecondsFallback
     ? formatTimeWithMs(epochMs, locale)
     : formatTime(epochMs, undefined, locale);
-}
-
-export function formatRecordingTimer(elapsedMs: number): string {
-  const seconds = Math.max(0, Math.floor(elapsedMs / 1000));
-  const minutes = String(Math.floor(seconds / 60)).padStart(2, "0");
-  const remainSeconds = String(seconds % 60).padStart(2, "0");
-  return `${minutes}:${remainSeconds}`;
 }

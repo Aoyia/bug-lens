@@ -22,6 +22,7 @@ import { flushStorageBatchQueue } from "../storage/storage-budget.ts";
 import { RECORDING_STATUSES } from "../shared/protocol.ts";
 import type {
   CaptureIssue,
+  NetworkEntry,
   RecordingOptions,
   RecordingSession,
 } from "../shared/protocol.ts";
@@ -32,6 +33,17 @@ type SessionEventWriter = (
   sessionId: string,
   event: RecordingSessionEvent
 ) => Promise<RecordingSession>;
+
+type PendingNetworkRecord = {
+  entryId: string;
+  requestId: string;
+  reqKey: string;
+  tabId: number;
+  childSessionId?: string;
+  session: RecordingSession;
+  entry: NetworkEntry;
+  qualityDeltaRecorded?: boolean;
+};
 
 async function settleWithBudget<T>(
   promises: Iterable<Promise<T>>,
@@ -86,6 +98,33 @@ const TEXTUAL_MIME_PATTERNS = [
   /^application\/x-www-form-urlencoded/i,
 ];
 
+const STATIC_RESOURCE_TYPES = new Set([
+  "script",
+  "stylesheet",
+  "image",
+  "media",
+  "font",
+  "other",
+  "manifest",
+]);
+
+export function isStaticResource(
+  resourceType?: string,
+  mimeType?: string
+): boolean {
+  const resType = (resourceType || "").toLowerCase();
+  const mime = (mimeType || "").toLowerCase();
+  return (
+    STATIC_RESOURCE_TYPES.has(resType) ||
+    mime.includes("javascript") ||
+    mime.includes("css") ||
+    mime.startsWith("image/") ||
+    mime.startsWith("font/") ||
+    mime.startsWith("audio/") ||
+    mime.startsWith("video/")
+  );
+}
+
 export function shouldCaptureResponseBody(
   mimeType?: string,
   url?: string
@@ -104,6 +143,26 @@ export function shouldCaptureResponseBody(
     return true;
   }
   return TEXTUAL_MIME_PATTERNS.some((pattern) => pattern.test(mimeType));
+}
+
+function shouldSkipResponseBody(
+  entry: NetworkEntry,
+  options: RecordingOptions
+): boolean {
+  if (!options.captureNetworkBodies) return true;
+  if (entry.method === "HEAD" || entry.status === 204 || entry.status === 304) {
+    return true;
+  }
+  if (!shouldCaptureResponseBody(entry.response?.mimeType, entry.url)) {
+    return true;
+  }
+  if (
+    isStaticResource(entry.type, entry.response?.mimeType) &&
+    !options.captureStaticBodies
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function captureIssue(
@@ -153,6 +212,9 @@ export interface AttachedTargetInfo {
 }
 
 export class CdpEvidenceCollector {
+  private static readonly MAX_CONCURRENT_BODY_FETCHES = 4;
+  private static readonly MAX_PENDING_NETWORK_ENTRIES = 2_000;
+
   private readonly attachedTabs = new Set<number>();
   private readonly pendingBodyCaptures = new Set<Promise<void>>();
   private readonly eventQueues = new Map<string, Promise<void>>();
@@ -166,6 +228,16 @@ export class CdpEvidenceCollector {
   >();
   private readonly requestSessionMap = new Map<string, string>();
   private readonly requestTabMap = new Map<string, number>();
+  private readonly pendingNetworkEntries = new Map<
+    string,
+    PendingNetworkRecord
+  >();
+
+  private cachedActiveSession: RecordingSession | undefined;
+  private inFlightActiveSessionRead:
+    Promise<RecordingSession | undefined> | undefined;
+  private bodyFetchInFlight = 0;
+  private readonly bodyFetchWaiters: Array<() => void> = [];
 
   private readonly repository: EvidenceRepository;
   private readonly writeSessionEvent: SessionEventWriter;
@@ -195,6 +267,138 @@ export class CdpEvidenceCollector {
     ReturnType<typeof setTimeout>
   >();
   private readonly reportedStorageLimits = new Set<string>();
+
+  /** 同步更新内存态活跃会话缓存，消除高频 CDP 事件重复读 IDB。 */
+  setActiveSession(session: RecordingSession | undefined): void {
+    if (
+      session &&
+      RECORDING_STATUSES.includes(session.status) &&
+      !this.isStopping(session.id)
+    ) {
+      this.cachedActiveSession = session;
+    } else {
+      this.cachedActiveSession = undefined;
+    }
+  }
+
+  /** 主动使内存态活跃会话缓存失效，下次事件将回退查 DB。 */
+  invalidateActiveSession(): void {
+    this.cachedActiveSession = undefined;
+  }
+
+  private async resolveActiveSession(): Promise<RecordingSession | undefined> {
+    const cached = this.cachedActiveSession;
+    if (cached) {
+      if (
+        RECORDING_STATUSES.includes(cached.status) &&
+        !this.isStopping(cached.id)
+      ) {
+        return cached;
+      }
+      this.cachedActiveSession = undefined;
+    }
+    if (!this.inFlightActiveSessionRead) {
+      this.inFlightActiveSessionRead = this.repository
+        .getActiveSession()
+        .then((session) => {
+          const resolved = session ?? undefined;
+          if (
+            resolved &&
+            RECORDING_STATUSES.includes(resolved.status) &&
+            !this.isStopping(resolved.id)
+          ) {
+            this.cachedActiveSession = resolved;
+          }
+          return resolved;
+        })
+        .finally(() => {
+          this.inFlightActiveSessionRead = undefined;
+        });
+    }
+    return this.inFlightActiveSessionRead;
+  }
+
+  private async withBodyFetchSlot<T>(work: () => Promise<T>): Promise<T> {
+    if (
+      this.bodyFetchInFlight < CdpEvidenceCollector.MAX_CONCURRENT_BODY_FETCHES
+    ) {
+      this.bodyFetchInFlight += 1;
+    } else {
+      await new Promise<void>((resolve) => {
+        this.bodyFetchWaiters.push(resolve);
+      });
+    }
+    try {
+      return await work();
+    } finally {
+      const next = this.bodyFetchWaiters.shift();
+      if (next) {
+        next();
+      } else {
+        this.bodyFetchInFlight = Math.max(0, this.bodyFetchInFlight - 1);
+      }
+    }
+  }
+
+  private syncSessionFromWriteResult(
+    sessionId: string,
+    updated: RecordingSession | undefined
+  ): void {
+    if (
+      updated &&
+      updated.id === sessionId &&
+      updated.options &&
+      updated.target &&
+      this.cachedActiveSession?.id === sessionId
+    ) {
+      this.setActiveSession(updated);
+    }
+  }
+
+  private cleanupRequestTracking(entryId: string, reqKey?: string): void {
+    this.requestTabMap.delete(entryId);
+    this.requestSessionMap.delete(entryId);
+    if (reqKey) {
+      this.memoryCacheRequests.delete(reqKey);
+    }
+  }
+
+  private async flushPendingNetworkEntry(
+    entryId: string,
+    finalized: boolean,
+    fallbackRecord?: PendingNetworkRecord
+  ): Promise<void> {
+    const record = this.pendingNetworkEntries.get(entryId) ?? fallbackRecord;
+    if (!record) return;
+    this.pendingNetworkEntries.delete(entryId);
+
+    const keepTrackingForFinalize =
+      !finalized && record.entry.response?.bodyStatus === "pending";
+    if (!keepTrackingForFinalize) {
+      this.cleanupRequestTracking(entryId, record.reqKey);
+    }
+
+    const stored = await this.repository.saveNetworkWithinBudget(record.entry);
+    if (stored.stored) {
+      if (!record.qualityDeltaRecorded) {
+        record.qualityDeltaRecorded = true;
+        this.recordNetworkQualityDelta(record.session.id, 1);
+      }
+    } else if (!this.reportedStorageLimits.has(record.session.id)) {
+      this.reportedStorageLimits.add(record.session.id);
+      const updated = await this.writeSessionEvent(record.session.id, {
+        type: "capture-issue",
+        issue: captureIssue(
+          "SESSION_STORAGE_LIMIT_REACHED",
+          record.entry.response?.body
+            ? t("networkBodyStorageLimitReached")
+            : t("networkStorageLimitReached"),
+          "storage"
+        ),
+      });
+      this.syncSessionFromWriteResult(record.session.id, updated);
+    }
+  }
 
   private scheduleOrFlushQualityDelta(sessionId: string): void {
     // If an active flush loop is already running for this session, it will automatically drain new deltas in its next iteration
@@ -287,10 +491,11 @@ export class CdpEvidenceCollector {
 
       const task = (async () => {
         try {
-          await this.writeSessionEvent(sessionId, {
+          const updated = await this.writeSessionEvent(sessionId, {
             type: "quality-delta",
             delta: deltaPayload,
           });
+          this.syncSessionFromWriteResult(sessionId, updated);
         } catch {
           // Ignored: session may be stopping or completed
         }
@@ -341,6 +546,7 @@ export class CdpEvidenceCollector {
       await chrome.debugger.attach({ tabId }, "1.3");
       this.cancelReattach(tabId);
       this.attachedTabs.add(tabId);
+      this.setActiveSession(session);
       if (session.options.captureConsole) {
         await chrome.debugger.sendCommand({ tabId }, "Runtime.enable");
         await chrome.debugger
@@ -392,9 +598,12 @@ export class CdpEvidenceCollector {
       }
       this.consoleDeltaTimers.clear();
       this.executionContexts.clear();
+      this.pendingNetworkEntries.clear();
+      this.memoryCacheRequests.clear();
       this.requestSessionMap.clear();
       this.requestTabMap.clear();
       this.reportedStorageLimits.clear();
+      this.invalidateActiveSession();
     }
     await flushStorageBatchQueue();
     await chrome.debugger.detach({ tabId }).catch(() => undefined);
@@ -524,11 +733,6 @@ export class CdpEvidenceCollector {
         if (result.status === "rejected")
           errors.push(t("debugEventWritePending", String(result.reason)));
     }
-    await this.flushConsoleQualityDelta();
-    if (this.pendingQualityFlushes.size && Date.now() < deadline) {
-      await settleWithBudget(this.pendingQualityFlushes, deadline);
-    }
-    await flushStorageBatchQueue();
     for (
       let round = 0;
       round < 3 && this.eventQueues.size && Date.now() < deadline;
@@ -546,6 +750,30 @@ export class CdpEvidenceCollector {
         if (result.status === "rejected")
           errors.push(t("networkWritePending", String(result.reason)));
     }
+    // 将仍在内存中聚合、尚未收到 loadingFinished/Failed 的在途网络请求统一经 WAL 批刷落盘
+    if (this.pendingNetworkEntries.size > 0 && Date.now() < deadline) {
+      const remainingIds = Array.from(this.pendingNetworkEntries.keys());
+      const { settled, timedOut } = await settleWithBudget(
+        remainingIds.map((entryId) =>
+          this.flushPendingNetworkEntry(entryId, false)
+        ),
+        deadline
+      );
+      if (timedOut) {
+        errors.push(t("networkWritePending", "CDP_DRAIN_TIMEOUT"));
+      } else {
+        for (const result of settled ?? []) {
+          if (result.status === "rejected") {
+            errors.push(t("networkWritePending", String(result.reason)));
+          }
+        }
+      }
+    }
+    await this.flushConsoleQualityDelta();
+    if (this.pendingQualityFlushes.size && Date.now() < deadline) {
+      await settleWithBudget(this.pendingQualityFlushes, deadline);
+    }
+    await flushStorageBatchQueue();
     await this.flushConsoleQualityDelta();
     if (this.pendingQualityFlushes.size && Date.now() < deadline) {
       await settleWithBudget(this.pendingQualityFlushes, deadline);
@@ -652,6 +880,7 @@ export class CdpEvidenceCollector {
               })
             );
           }
+          this.cleanupRequestTracking(p.id);
           if (entry) {
             if (
               entry.response?.bodyStatus === "captured" ||
@@ -715,53 +944,13 @@ export class CdpEvidenceCollector {
     );
   }
 
-  private async captureResponseBody(
+  private async fetchSanitizedResponseBody(
     source: chrome.debugger.DebuggerSession,
     session: RecordingSession,
-    requestId: string
-  ): Promise<void> {
-    const id = `${session.id}:${requestId}`;
-    const current = await this.repository.getNetworkEntry(id);
-    if (!current) return;
-    if (
-      current.method === "HEAD" ||
-      current.status === 204 ||
-      current.status === 304
-    ) {
-      await this.repository.updateNetworkEntry(id, (entry) => ({
-        ...entry,
-        response: { ...entry.response, bodyStatus: "not-present" },
-      }));
-      return;
-    }
-
-    const resType = (current.type || "").toLowerCase();
-    const mime = (current.response?.mimeType || "").toLowerCase();
-    const isStaticResource =
-      [
-        "script",
-        "stylesheet",
-        "image",
-        "media",
-        "font",
-        "other",
-        "manifest",
-      ].includes(resType) ||
-      mime.includes("javascript") ||
-      mime.includes("css") ||
-      mime.startsWith("image/") ||
-      mime.startsWith("font/") ||
-      mime.startsWith("audio/") ||
-      mime.startsWith("video/");
-
-    if (isStaticResource && !session.options.captureStaticBodies) {
-      await this.repository.updateNetworkEntry(id, (entry) => ({
-        ...entry,
-        response: { ...entry.response, bodyStatus: "not-present" },
-      }));
-      return;
-    }
-
+    requestId: string,
+    entry: NetworkEntry
+  ): Promise<NonNullable<NetworkEntry["response"]>> {
+    const id = entry.id;
     const childSessionId = source.sessionId ?? this.requestSessionMap.get(id);
     const target: chrome.debugger.DebuggerSession = {
       tabId: source.tabId ?? session.target.tabId,
@@ -769,51 +958,92 @@ export class CdpEvidenceCollector {
     };
 
     try {
-      const command = chrome.debugger.sendCommand(
-        target,
-        "Network.getResponseBody",
-        { requestId }
-      ) as Promise<{ body?: string; base64Encoded?: boolean }>;
-      const result = await withTimeout(
-        command,
-        3_000,
-        `RESPONSE_BODY_TIMEOUT: ${t("responseBodyTimeout")}`
-      );
+      const result = await this.withBodyFetchSlot(async () => {
+        const command = chrome.debugger.sendCommand(
+          target,
+          "Network.getResponseBody",
+          { requestId }
+        ) as Promise<{ body?: string; base64Encoded?: boolean }>;
+        return withTimeout(
+          command,
+          3_000,
+          `RESPONSE_BODY_TIMEOUT: ${t("responseBodyTimeout")}`
+        );
+      });
       const rawBody = result.body ?? "";
       const base64Encoded = Boolean(result.base64Encoded);
       const sanitized = sanitizeResponseBody({
         body: rawBody,
         base64Encoded,
-        mimeType: current.response?.mimeType,
-        resourceType: current.type,
+        mimeType: entry.response?.mimeType,
+        resourceType: entry.type,
         mode: session.options.privacyMode,
         maxBytes: session.options.maxResponseBodyBytes,
         captureFullResponseBody: session.options.captureFullResponseBody,
       });
-      const stored = await this.repository.updateNetworkEntryWithinBudget(
-        id,
-        (entry) => ({ ...entry, response: { ...entry.response, ...sanitized } })
-      );
-      if (!stored.stored && !this.reportedStorageLimits.has(session.id)) {
-        this.reportedStorageLimits.add(session.id);
-        await this.writeSessionEvent(session.id, {
-          type: "capture-issue",
-          issue: captureIssue(
-            "SESSION_STORAGE_LIMIT_REACHED",
-            t("networkBodyStorageLimitReached"),
-            "storage"
-          ),
-        });
-      }
+      return { ...entry.response, ...sanitized };
     } catch (error) {
+      return {
+        ...entry.response,
+        bodyStatus: "unavailable",
+        error: sanitizeText(String(error), session.options.privacyMode),
+      };
+    }
+  }
+
+  private async captureResponseBody(
+    source: chrome.debugger.DebuggerSession,
+    session: RecordingSession,
+    requestId: string
+  ): Promise<void> {
+    const id = `${session.id}:${requestId}`;
+    const current = await this.repository.getNetworkEntry(id);
+    if (!current) {
+      this.cleanupRequestTracking(id);
+      return;
+    }
+    if (shouldSkipResponseBody(current, session.options)) {
       await this.repository.updateNetworkEntry(id, (entry) => ({
         ...entry,
-        response: {
-          ...entry.response,
-          bodyStatus: "unavailable",
-          error: sanitizeText(String(error), session.options.privacyMode),
-        },
+        response: { ...entry.response, bodyStatus: "not-present" },
       }));
+      this.cleanupRequestTracking(id);
+      return;
+    }
+
+    const nextResponse = await this.fetchSanitizedResponseBody(
+      source,
+      session,
+      requestId,
+      current
+    );
+    if (nextResponse.bodyStatus === "unavailable") {
+      await this.repository.updateNetworkEntry(id, (entry) => ({
+        ...entry,
+        response: nextResponse,
+      }));
+      this.cleanupRequestTracking(id);
+      return;
+    }
+    const stored = await this.repository.updateNetworkEntryWithinBudget(
+      id,
+      (entry) => ({
+        ...entry,
+        response: { ...entry.response, ...nextResponse },
+      })
+    );
+    this.cleanupRequestTracking(id);
+    if (!stored.stored && !this.reportedStorageLimits.has(session.id)) {
+      this.reportedStorageLimits.add(session.id);
+      const updated = await this.writeSessionEvent(session.id, {
+        type: "capture-issue",
+        issue: captureIssue(
+          "SESSION_STORAGE_LIMIT_REACHED",
+          t("networkBodyStorageLimitReached"),
+          "storage"
+        ),
+      });
+      this.syncSessionFromWriteResult(session.id, updated);
     }
   }
 
@@ -823,7 +1053,14 @@ export class CdpEvidenceCollector {
     method: string,
     params?: object
   ): Promise<void> {
-    const session = await this.repository.getActiveSession();
+    let session = this.cachedActiveSession;
+    if (
+      !session ||
+      !RECORDING_STATUSES.includes(session.status) ||
+      this.isStopping(session.id)
+    ) {
+      session = await this.resolveActiveSession();
+    }
     const isTargetTab = isTrackedTab(session, tabId, this.attachedTabs);
     if (
       !session ||
@@ -1174,74 +1411,85 @@ export class CdpEvidenceCollector {
       const documentUrl = value.documentURL ?? childTarget?.url;
 
       const entryId = `${session.id}:${requestId}`;
+      const reqKey = `${tabId}:${childSessionId ?? ""}:${requestId}`;
       this.requestTabMap.set(entryId, tabId);
       if (childSessionId) {
         this.requestSessionMap.set(entryId, childSessionId);
       }
 
-      await this.enqueue(
-        `${tabId}:${source.sessionId ?? ""}:${requestId}`,
-        async () => {
-          const timing = networkRequestTime({
-            timestamp: value.timestamp,
-            wallTime: value.wallTime,
-          });
-          const rawInitiator = value.initiator;
-          const conciseInitiator = sliceInitiator(
-            rawInitiator,
-            session.options.privacyMode
-          );
-          const stored = await this.repository.saveNetworkWithinBudget({
-            id: entryId,
-            sessionId: session.id,
-            createdAt: timing.createdAtEpochMs,
-            startedAtMonotonicMs: timing.startedAtMonotonicMs,
-            url: sanitizeUrl(value.request!.url!, session.options.privacyMode),
-            method: value.request!.method ?? "GET",
-            type: value.type,
-            frameId,
-            documentUrl: documentUrl
-              ? sanitizeUrl(documentUrl, session.options.privacyMode)
-              : undefined,
-            initiator: rawInitiator
-              ? {
-                  type: rawInitiator.type || "other",
-                  url: rawInitiator.url
-                    ? sanitizeUrl(rawInitiator.url, session.options.privacyMode)
-                    : undefined,
-                  lineNumber: rawInitiator.lineNumber,
-                  columnNumber: rawInitiator.columnNumber,
-                  concise: conciseInitiator,
-                }
-              : undefined,
-            requestHeaders: value.request?.headers
-              ? sanitizeHeaders(
-                  value.request.headers,
-                  session.options.privacyMode
-                )
-              : undefined,
-            requestBody: value.request?.postData
-              ? sanitizeRequestBody(
-                  value.request.postData,
-                  session.options.privacyMode
-                )
-              : undefined,
-          });
-          if (stored.stored) {
-            this.recordNetworkQualityDelta(session.id, 1);
-          } else if (!this.reportedStorageLimits.has(session.id)) {
-            this.reportedStorageLimits.add(session.id);
-            await this.writeSessionEvent(session.id, {
-              type: "capture-issue",
-              issue: captureIssue(
-                "SESSION_STORAGE_LIMIT_REACHED",
-                t("networkStorageLimitReached"),
-                "storage"
-              ),
-            });
+      const activeSession = session;
+      await this.enqueue(reqKey, async () => {
+        const timing = networkRequestTime({
+          timestamp: value.timestamp,
+          wallTime: value.wallTime,
+        });
+        const rawInitiator = value.initiator;
+        const conciseInitiator = sliceInitiator(
+          rawInitiator,
+          activeSession.options.privacyMode
+        );
+        const entry: NetworkEntry = {
+          id: entryId,
+          sessionId: activeSession.id,
+          createdAt: timing.createdAtEpochMs,
+          startedAtMonotonicMs: timing.startedAtMonotonicMs,
+          url: sanitizeUrl(
+            value.request!.url!,
+            activeSession.options.privacyMode
+          ),
+          method: value.request!.method ?? "GET",
+          type: value.type,
+          frameId,
+          documentUrl: documentUrl
+            ? sanitizeUrl(documentUrl, activeSession.options.privacyMode)
+            : undefined,
+          initiator: rawInitiator
+            ? {
+                type: rawInitiator.type || "other",
+                url: rawInitiator.url
+                  ? sanitizeUrl(
+                      rawInitiator.url,
+                      activeSession.options.privacyMode
+                    )
+                  : undefined,
+                lineNumber: rawInitiator.lineNumber,
+                columnNumber: rawInitiator.columnNumber,
+                concise: conciseInitiator,
+              }
+            : undefined,
+          requestHeaders: value.request?.headers
+            ? sanitizeHeaders(
+                value.request.headers,
+                activeSession.options.privacyMode
+              )
+            : undefined,
+          requestBody: value.request?.postData
+            ? sanitizeRequestBody(
+                value.request.postData,
+                activeSession.options.privacyMode
+              )
+            : undefined,
+        };
+        // 内存中聚合请求生命周期，待 loadingFinished/Failed 或 drain 时统一 WAL 批刷 1 次
+        this.pendingNetworkEntries.set(entryId, {
+          entryId,
+          requestId,
+          reqKey,
+          tabId,
+          childSessionId,
+          session: activeSession,
+          entry,
+        });
+        if (
+          this.pendingNetworkEntries.size >
+          CdpEvidenceCollector.MAX_PENDING_NETWORK_ENTRIES
+        ) {
+          const oldestId = this.pendingNetworkEntries.keys().next().value;
+          if (oldestId && oldestId !== entryId) {
+            await this.flushPendingNetworkEntry(oldestId, false);
           }
         }
-      );
+      });
       return;
     }
 
@@ -1250,6 +1498,9 @@ export class CdpEvidenceCollector {
     const requestId = (params as { requestId?: string })?.requestId;
     if (!requestId) return;
     const id = `${session.id}:${requestId}`;
+    const reqKey = `${tabId}:${source.sessionId ?? ""}:${requestId}`;
+    const activeSession = session;
+
     if (method === "Network.responseReceived") {
       const value = params as {
         response?: {
@@ -1263,9 +1514,7 @@ export class CdpEvidenceCollector {
           encodedDataLength?: number;
         };
       };
-      const servedFromMemory = this.memoryCacheRequests.has(
-        `${tabId}:${source.sessionId ?? ""}:${requestId}`
-      );
+      const servedFromMemory = this.memoryCacheRequests.has(reqKey);
       const cacheEvidence = deriveCacheEvidence(
         {
           fromDiskCache: value.response?.fromDiskCache,
@@ -1276,107 +1525,171 @@ export class CdpEvidenceCollector {
         },
         servedFromMemory
       );
+      const sanitizedResponse: NonNullable<NetworkEntry["response"]> = {
+        mimeType: value.response?.mimeType,
+        headers: sanitizeHeaders(
+          value.response?.headers,
+          activeSession.options.privacyMode
+        ),
+        bodyStatus: "pending",
+        cache: cacheEvidence,
+        encodedDataLength:
+          typeof value.response?.encodedDataLength === "number"
+            ? value.response.encodedDataLength
+            : undefined,
+      };
 
-      await this.enqueue(
-        `${tabId}:${source.sessionId ?? ""}:${requestId}`,
-        () =>
-          this.repository
-            .updateNetworkEntry(id, (current) => ({
-              ...current,
-              status: value.response?.status,
-              response: {
-                mimeType: value.response?.mimeType,
-                headers: sanitizeHeaders(
-                  value.response?.headers,
-                  session.options.privacyMode
-                ),
-                bodyStatus: "pending",
-                cache: cacheEvidence,
-                encodedDataLength:
-                  typeof value.response?.encodedDataLength === "number"
-                    ? value.response.encodedDataLength
-                    : undefined,
-              },
-            }))
-            .then(() => undefined)
-      );
+      await this.enqueue(reqKey, async () => {
+        const pending = this.pendingNetworkEntries.get(id);
+        if (pending) {
+          pending.entry = {
+            ...pending.entry,
+            status: value.response?.status,
+            response: sanitizedResponse,
+          };
+          return;
+        }
+        // 兜底：若条目已提前刷盘则回退更新 DB
+        await this.repository.updateNetworkEntry(id, (current) => ({
+          ...current,
+          status: value.response?.status,
+          response: sanitizedResponse,
+        }));
+      });
     } else if (method === "Network.loadingFinished") {
       const value = params as {
         timestamp?: number;
         encodedDataLength?: number;
       };
-      this.memoryCacheRequests.delete(
-        `${tabId}:${source.sessionId ?? ""}:${requestId}`
-      );
+      this.memoryCacheRequests.delete(reqKey);
       this.trackBodyCapture(
-        this.enqueue(
-          `${tabId}:${source.sessionId ?? ""}:${requestId}`,
-          async () => {
-            let shouldFetchBody = session.options.captureNetworkBodies;
-            await this.repository.updateNetworkEntry(id, (current) => {
-              const skipBody =
-                !session.options.captureNetworkBodies ||
-                !shouldCaptureResponseBody(
-                  current.response?.mimeType,
-                  current.url
-                );
-              shouldFetchBody = !skipBody;
-              return {
-                ...current,
-                durationMs: networkDurationMs(
-                  current.startedAtMonotonicMs,
-                  value.timestamp
-                ),
-                response: current.response
-                  ? {
-                      ...current.response,
-                      encodedDataLength:
-                        typeof value.encodedDataLength === "number"
-                          ? value.encodedDataLength
-                          : current.response.encodedDataLength,
-                      ...(skipBody
-                        ? { bodyStatus: "not-present" as const }
-                        : {}),
-                    }
-                  : skipBody
-                    ? { bodyStatus: "not-present" as const }
-                    : current.response,
+        this.enqueue(reqKey, async () => {
+          const pending = this.pendingNetworkEntries.get(id);
+          if (pending) {
+            // 立即从 pendingNetworkEntries 摘除以声明独占所有权，避免在 fetchSanitizedResponseBody
+            // 挂起期间被 MAX_PENDING_NETWORK_ENTRIES 淘汰或 drain() 提前刷盘引发竞态；
+            // 同时向 flushPendingNetworkEntry 传入 fallbackRecord 确保终态必然落盘且清理追踪 Map。
+            this.pendingNetworkEntries.delete(id);
+
+            const skipBody = shouldSkipResponseBody(
+              pending.entry,
+              activeSession.options
+            );
+            const baseResponse = pending.entry.response
+              ? {
+                  ...pending.entry.response,
+                  encodedDataLength:
+                    typeof value.encodedDataLength === "number"
+                      ? value.encodedDataLength
+                      : pending.entry.response.encodedDataLength,
+                  ...(skipBody ? { bodyStatus: "not-present" as const } : {}),
+                }
+              : skipBody
+                ? { bodyStatus: "not-present" as const }
+                : pending.entry.response;
+
+            pending.entry = {
+              ...pending.entry,
+              durationMs: networkDurationMs(
+                pending.entry.startedAtMonotonicMs,
+                value.timestamp
+              ),
+              response: baseResponse,
+            };
+
+            // 前置 isStaticResource / 非文本过滤命中时：不发 getResponseBody、不查 IDB，直接单次批刷
+            if (!skipBody) {
+              const bodyResponse = await this.fetchSanitizedResponseBody(
+                source,
+                activeSession,
+                requestId,
+                pending.entry
+              );
+              pending.entry = {
+                ...pending.entry,
+                response: bodyResponse,
               };
-            });
-            if (shouldFetchBody) {
-              await this.captureResponseBody(source, session, requestId);
             }
+            await this.flushPendingNetworkEntry(id, true, pending);
+            return;
           }
-        )
-      );
-    } else if (method === "Network.loadingFailed") {
-      const value = params as { errorText?: string; timestamp?: number };
-      this.memoryCacheRequests.delete(
-        `${tabId}:${source.sessionId ?? ""}:${requestId}`
-      );
-      const safeError = sanitizeText(
-        value.errorText ?? t("requestFailed"),
-        session.options.privacyMode
-      );
-      await this.enqueue(
-        `${tabId}:${source.sessionId ?? ""}:${requestId}`,
-        () =>
-          this.repository
-            .updateNetworkEntry(id, (current) => ({
+
+          // 兜底路径：针对极少数已提前刷盘的条目
+          let shouldFetchBody = false;
+          await this.repository.updateNetworkEntry(id, (current) => {
+            const skipBody = shouldSkipResponseBody(
+              current,
+              activeSession.options
+            );
+            shouldFetchBody = !skipBody;
+            return {
               ...current,
               durationMs: networkDurationMs(
                 current.startedAtMonotonicMs,
                 value.timestamp
               ),
-              error: safeError,
-              response: {
-                ...current.response,
-                bodyStatus: "unavailable",
-                error: safeError,
-              },
-            }))
-            .then(() => undefined)
+              response: current.response
+                ? {
+                    ...current.response,
+                    encodedDataLength:
+                      typeof value.encodedDataLength === "number"
+                        ? value.encodedDataLength
+                        : current.response.encodedDataLength,
+                    ...(skipBody ? { bodyStatus: "not-present" as const } : {}),
+                  }
+                : skipBody
+                  ? { bodyStatus: "not-present" as const }
+                  : current.response,
+            };
+          });
+          if (shouldFetchBody) {
+            await this.captureResponseBody(source, activeSession, requestId);
+          } else {
+            this.cleanupRequestTracking(id, reqKey);
+          }
+        })
       );
+    } else if (method === "Network.loadingFailed") {
+      const value = params as { errorText?: string; timestamp?: number };
+      this.memoryCacheRequests.delete(reqKey);
+      const safeError = sanitizeText(
+        value.errorText ?? t("requestFailed"),
+        activeSession.options.privacyMode
+      );
+      await this.enqueue(reqKey, async () => {
+        const pending = this.pendingNetworkEntries.get(id);
+        if (pending) {
+          pending.entry = {
+            ...pending.entry,
+            durationMs: networkDurationMs(
+              pending.entry.startedAtMonotonicMs,
+              value.timestamp
+            ),
+            error: safeError,
+            response: {
+              ...pending.entry.response,
+              bodyStatus: "unavailable",
+              error: safeError,
+            },
+          };
+          await this.flushPendingNetworkEntry(id, true);
+          return;
+        }
+        await this.repository.updateNetworkEntry(id, (current) => ({
+          ...current,
+          durationMs: networkDurationMs(
+            current.startedAtMonotonicMs,
+            value.timestamp
+          ),
+          error: safeError,
+          response: {
+            ...current.response,
+            bodyStatus: "unavailable",
+            error: safeError,
+          },
+        }));
+        this.cleanupRequestTracking(id, reqKey);
+      });
     }
   }
 }

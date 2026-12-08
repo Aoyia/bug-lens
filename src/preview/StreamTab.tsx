@@ -11,6 +11,12 @@ import {
   resolveSessionOriginEpochMs,
 } from "../domain/evidence-clock";
 import { t } from "../shared/i18n.ts";
+import { Icon } from "../shared/ui/Icon.tsx";
+import {
+  ProgressiveListControls,
+  getRowVisibilityStyle,
+  useProgressiveList,
+} from "./ProgressiveList.tsx";
 
 interface StreamTabProps {
   snapshot: {
@@ -89,6 +95,11 @@ export const StreamTab = memo(function StreamTab({
   ]);
 
   const originEpochMs = resolveSessionOriginEpochMs(snapshot.session);
+  const progressive = useProgressiveList(
+    nodes,
+    `${filterInteractions}|${filterConsole}|${filterNetwork}|${filterErrorOnly}`
+  );
+  const rowStyle = getRowVisibilityStyle(progressive.visibleCount);
 
   const handleNodeClick = useCallback(
     (id: string, timestamp: number) => {
@@ -116,18 +127,7 @@ export const StreamTab = memo(function StreamTab({
               checked={filterInteractions}
               onChange={(e) => setFilterInteractions(e.currentTarget.checked)}
             />
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M3 3l7 18 3-7 7-3L3 3z"></path>
-            </svg>
+            <Icon name="pointer" size={12} />
             {t("filterInteractions")}
           </label>
           <label className="stream-filter-label">
@@ -136,19 +136,7 @@ export const StreamTab = memo(function StreamTab({
               checked={filterConsole}
               onChange={(e) => setFilterConsole(e.currentTarget.checked)}
             />
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="4 17 10 11 4 5"></polyline>
-              <line x1="12" y1="19" x2="20" y2="19"></line>
-            </svg>
+            <Icon name="terminal" size={12} />
             {t("consoleLogs")}
           </label>
           <label className="stream-filter-label">
@@ -157,20 +145,7 @@ export const StreamTab = memo(function StreamTab({
               checked={filterNetwork}
               onChange={(e) => setFilterNetwork(e.currentTarget.checked)}
             />
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="12" cy="12" r="10"></circle>
-              <line x1="2" y1="12" x2="22" y2="12"></line>
-              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
-            </svg>
+            <Icon name="globe" size={12} />
             {t("networkRequests")}
           </label>
           <label className="stream-filter-label error-chip">
@@ -179,20 +154,7 @@ export const StreamTab = memo(function StreamTab({
               checked={filterErrorOnly}
               onChange={(e) => setFilterErrorOnly(e.currentTarget.checked)}
             />
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="12" cy="12" r="10"></circle>
-              <line x1="12" y1="8" x2="12" y2="12"></line>
-              <line x1="12" y1="16" x2="12.01" y2="16"></line>
-            </svg>
+            <Icon name="alert-circle" size={12} />
             {t("errorOnlyFilter")}
           </label>
         </div>
@@ -201,145 +163,112 @@ export const StreamTab = memo(function StreamTab({
         {nodes.length === 0 ? (
           <div className="stream-empty-text">{t("noStreamEvents")}</div>
         ) : (
-          nodes.map((node) => {
-            const relTime = formatEvidenceTime(node.timestamp, originEpochMs);
-            let badgeHtml = null;
-            let contentHtml = null;
+          <>
+            {progressive.visibleItems.map((node) => {
+              const relTime = formatEvidenceTime(node.timestamp, originEpochMs);
+              let badgeHtml = null;
+              let contentHtml = null;
 
-            if (node.type === "interaction") {
-              const data = node.data as InteractionRecord;
-              badgeHtml = (
-                <span className="stream-node-badge kind-interaction">
-                  <svg
-                    width="10"
-                    height="10"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="stream-icon-svg"
-                  >
-                    <path d="M3 3l7 18 3-7 7-3L3 3z"></path>
-                  </svg>
-                  {t("streamKindInteraction")}
-                </span>
-              );
-              contentHtml = (
-                <>
-                  {data.element.text || data.element.tagName}{" "}
-                  <span className="stream-node-meta">{data.page.url}</span>
-                </>
-              );
-            } else if (node.type === "console") {
-              const data = node.data as ConsoleEntry;
-              const badgeClass =
-                data.level === "error"
-                  ? "kind-console-error"
-                  : data.level === "warn" || data.level === "warning"
-                    ? "kind-console-warn"
-                    : "kind-console-log";
-              badgeHtml = (
-                <span className={`stream-node-badge ${badgeClass}`}>
-                  <svg
-                    width="10"
-                    height="10"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="stream-icon-svg"
-                  >
-                    <polyline points="4 17 10 11 4 5"></polyline>
-                    <line x1="12" y1="19" x2="20" y2="19"></line>
-                  </svg>
-                  Console.{data.level}
-                </span>
-              );
-              contentHtml = <>{data.text}</>;
-            } else if (node.type === "network") {
-              const data = node.data as NetworkEntry;
-              const status = data.status ?? 0;
-              const isError = status >= 400 || !!data.error;
-              const badgeClass = isError
-                ? "kind-network-error"
-                : "kind-network-success";
-              const statusText = status || (data.error ? "FAIL" : "...");
-              badgeHtml = (
-                <span className={`stream-node-badge ${badgeClass}`}>
-                  <svg
-                    width="10"
-                    height="10"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="stream-icon-svg"
-                  >
-                    <circle cx="12" cy="12" r="10"></circle>
-                    <line x1="2" y1="12" x2="22" y2="12"></line>
-                    <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
-                  </svg>
-                  Network {statusText}
-                </span>
-              );
-              contentHtml = (
-                <>
-                  <strong>{(data.method || "GET").toUpperCase()}</strong>{" "}
-                  {data.url}
-                </>
-              );
-            }
+              if (node.type === "interaction") {
+                const data = node.data as InteractionRecord;
+                badgeHtml = (
+                  <span className="stream-node-badge kind-interaction">
+                    <Icon
+                      name="pointer"
+                      size={10}
+                      strokeWidth={2.2}
+                      className="stream-icon-svg"
+                    />
+                    {t("streamKindInteraction")}
+                  </span>
+                );
+                contentHtml = (
+                  <>
+                    {data.element.text || data.element.tagName}{" "}
+                    <span className="stream-node-meta">{data.page.url}</span>
+                  </>
+                );
+              } else if (node.type === "console") {
+                const data = node.data as ConsoleEntry;
+                const badgeClass =
+                  data.level === "error"
+                    ? "kind-console-error"
+                    : data.level === "warn" || data.level === "warning"
+                      ? "kind-console-warn"
+                      : "kind-console-log";
+                badgeHtml = (
+                  <span className={`stream-node-badge ${badgeClass}`}>
+                    <Icon
+                      name="terminal"
+                      size={10}
+                      strokeWidth={2.2}
+                      className="stream-icon-svg"
+                    />
+                    Console.{data.level}
+                  </span>
+                );
+                contentHtml = <>{data.text}</>;
+              } else if (node.type === "network") {
+                const data = node.data as NetworkEntry;
+                const status = data.status ?? 0;
+                const isError = status >= 400 || !!data.error;
+                const badgeClass = isError
+                  ? "kind-network-error"
+                  : "kind-network-success";
+                const statusText = status || (data.error ? "FAIL" : "...");
+                badgeHtml = (
+                  <span className={`stream-node-badge ${badgeClass}`}>
+                    <Icon
+                      name="globe"
+                      size={10}
+                      strokeWidth={2.2}
+                      className="stream-icon-svg"
+                    />
+                    Network {statusText}
+                  </span>
+                );
+                contentHtml = (
+                  <>
+                    <strong>{(data.method || "GET").toUpperCase()}</strong>{" "}
+                    {data.url}
+                  </>
+                );
+              }
 
-            const activeClass = selectedId === node.id ? " active" : "";
+              const activeClass = selectedId === node.id ? " active" : "";
 
-            return (
-              <div
-                key={node.id}
-                className={`stream-node${activeClass}`}
-                data-node-id={node.id}
-                data-timestamp={node.timestamp}
-                onClick={() => handleNodeClick(node.id, node.timestamp)}
-              >
-                <span className="stream-node-time">{relTime}</span>
-                {badgeHtml}
-                <div className="stream-node-content">{contentHtml}</div>
-                <button
-                  className="stream-clip-btn"
-                  data-clip-timestamp={node.timestamp}
-                  title={t("clipExportTitle")}
-                  onClick={(e) => handleClipClick(e, node.timestamp)}
+              return (
+                <div
+                  key={node.id}
+                  className={`stream-node${activeClass}`}
+                  style={rowStyle}
+                  data-node-id={node.id}
+                  data-timestamp={node.timestamp}
+                  onClick={() => handleNodeClick(node.id, node.timestamp)}
                 >
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
+                  <span className="stream-node-time">{relTime}</span>
+                  {badgeHtml}
+                  <div className="stream-node-content">{contentHtml}</div>
+                  <button
+                    className="stream-clip-btn"
+                    data-clip-timestamp={node.timestamp}
+                    title={t("clipExportTitle")}
+                    onClick={(e) => handleClipClick(e, node.timestamp)}
                   >
-                    <polygon points="23 7 16 12 23 17 23 7"></polygon>
-                    <rect
-                      x="1"
-                      y="5"
-                      width="15"
-                      height="14"
-                      rx="2"
-                      ry="2"
-                    ></rect>
-                  </svg>
-                  <span>{t("clipShortLabel")}</span>
-                </button>
-              </div>
-            );
-          })
+                    <Icon name="video" size={12} />
+                    <span>{t("clipShortLabel")}</span>
+                  </button>
+                </div>
+              );
+            })}
+            <ProgressiveListControls
+              visibleCount={progressive.visibleCount}
+              totalCount={progressive.totalCount}
+              remaining={progressive.remaining}
+              onShowMore={progressive.showMore}
+              onExpandAll={progressive.expandAll}
+            />
+          </>
         )}
       </div>
     </div>

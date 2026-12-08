@@ -1,6 +1,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import {
+  applyCdpStyleSources,
   computeScaledCropRect,
   drawAnnotationsOnCanvas,
 } from "../../src/screenshot/pipeline/screenshot-processor";
@@ -149,5 +150,28 @@ describe("Screenshot Processor", () => {
     assert.equal(fallback.sy, 45);
     assert.equal(fallback.sWidth, 300);
     assert.equal(fallback.sHeight, 240);
+  });
+
+  test("applyCdpStyleSources 按 selectorText 精确回填源码行号并置 cdpLineInfo=true", () => {
+    const cascadeIndex = {
+      rules: [{ selectorText: ".btn-primary" }, { selectorText: ".unmatched" }],
+      meta: { cdpLineInfo: false },
+    };
+    const applied = applyCdpStyleSources(cascadeIndex, [
+      {
+        selectorText: ".btn-primary",
+        url: "styles/app.css",
+        startLine: 42,
+        startColumn: 4,
+      },
+    ]);
+    assert.equal(applied, true);
+    assert.equal(cascadeIndex.meta.cdpLineInfo, true);
+    assert.deepEqual((cascadeIndex.rules[0] as any).source, {
+      url: "styles/app.css",
+      startLine: 42,
+      startColumn: 4,
+    });
+    assert.equal((cascadeIndex.rules[1] as any).source, undefined);
   });
 });

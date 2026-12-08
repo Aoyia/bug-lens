@@ -232,15 +232,15 @@ describe("ExportTrace & TimeLedger - 导出性能监控与时间账本闭环测�
     assert.ok(dimensions.includes("OS 文件落盘轮询等待开销"));
     assert.ok(dimensions.includes("AI Prompt 提示词渲染效率"));
 
-    // 验证瀑布流覆盖各阶段子任务
+    // 验证瀑布流覆盖各阶段核心子任务
     assert.ok(dashboard.waterfall.length >= 15);
     const waterfallSteps = dashboard.waterfall.map((w) => w.step);
-    assert.ok(waterfallSteps.includes("1.1 Content 响应与 UI 冻结"));
-    assert.ok(waterfallSteps.includes("2.1 MediaRecorder 停止与分片排空"));
-    assert.ok(waterfallSteps.includes("3.1 IndexedDB 批量查询加载"));
-    assert.ok(waterfallSteps.includes("4.1 静态与证据文件 SHA-256 并行计算"));
-    assert.ok(waterfallSteps.includes("5.1 chrome.downloads API 调用"));
-    assert.ok(waterfallSteps.includes("6.1 系统剪贴板 AI Prompt 写入"));
+    assert.ok(waterfallSteps.includes("1.2 UIFreeze"));
+    assert.ok(waterfallSteps.includes("2.1 MediaStop"));
+    assert.ok(waterfallSteps.includes("3.1 IDBRead"));
+    assert.ok(waterfallSteps.includes("4.1 StaticHash"));
+    assert.ok(waterfallSteps.includes("5.1 DownloadCall"));
+    assert.ok(waterfallSteps.includes("6.1 Clipboard"));
   });
 
   test("DevProfiler.printExportDashboard 在启用状态下安全格式化输出且不崩溃", () => {
@@ -452,9 +452,9 @@ describe("ExportTrace & TimeLedger - 导出性能监控与时间账本闭环测�
     };
     const dashboard = buildExportPipelineDashboard(traceCtx, 1050);
     const waterfallSteps = dashboard.waterfall.map((w) => w.step);
-    assert.ok(waterfallSteps.includes("1.1 Content 点击响应与事件调度"));
-    assert.ok(waterfallSteps.includes("1.2 挂件 UI 状态冻结与监视器停止"));
-    assert.ok(waterfallSteps.includes("1.3 向 Background 消息 IPC 分发"));
+    assert.ok(waterfallSteps.includes("1.1 Click"));
+    assert.ok(waterfallSteps.includes("1.2 UIFreeze"));
+    assert.ok(waterfallSteps.includes("1.3 IPCDispatch"));
   });
 
   test("buildExportPipelineDashboard 支持 Stage 2 问题现场收尾指标并呈现 2.4", () => {
@@ -480,8 +480,8 @@ describe("ExportTrace & TimeLedger - 导出性能监控与时间账本闭环测�
     };
     const dashboard = buildExportPipelineDashboard(traceCtx, 1100);
     const waterfallSteps = dashboard.waterfall.map((w) => w.step);
-    assert.ok(waterfallSteps.includes("2.4 未完成问题现场结构化收尾"));
-    assert.ok(waterfallSteps.includes("2.5 质量快照与指标重算"));
+    assert.ok(waterfallSteps.includes("2.4 IssueScene"));
+    assert.ok(waterfallSteps.includes("2.5 QualityReconcile"));
   });
 
   test("buildExportPipelineDashboard 支持 Stage 6 Toast 与卸载独立耗时指标", () => {
@@ -498,11 +498,11 @@ describe("ExportTrace & TimeLedger - 导出性能监控与时间账本闭环测�
     };
     const dashboard = buildExportPipelineDashboard(traceCtx, 1050);
     const toastStep = dashboard.waterfall.find((w) =>
-      w.step.includes("6.2 挂件 Toast 呈现与平滑卸载")
+      w.step.includes("6.2 ToastAndTeardown")
     );
     assert.ok(toastStep);
-    assert.match(toastStep.statusOrNote, /Toast 呈现 8.00 ms/);
-    assert.match(toastStep.statusOrNote, /卸载销毁 12.00 ms/);
+    assert.match(toastStep.statusOrNote, /toast 8\.00ms/);
+    assert.match(toastStep.statusOrNote, /teardown 12\.00ms/);
   });
 
   test("DevProfiler.printExportDashboard 在 console.table 缺失时降级平稳输出且最终清理全局状态", () => {

@@ -6,6 +6,7 @@ import {
 } from "../../shared/protocol";
 import { sanitizeText, sanitizeUrl } from "../../domain/privacy-policy";
 import { normalizeRecordingOptions } from "../../domain/storage-policy";
+import { createEmptyEvidenceCounts } from "../../storage/evidence-summary";
 import { t } from "../../shared/i18n";
 import { ensureOffscreenDocument } from "../../shared/offscreen";
 import type { BackgroundContext } from "./context";
@@ -235,6 +236,7 @@ export function createSessionLifecycle(
       browserEpoch,
       resumedFromSessionId: payload.resumedFromSessionId,
       storage: { usedBytes: 0 },
+      evidenceCounts: createEmptyEvidenceCounts(),
     };
     const claim = await db.claimSession(session);
     if (!claim.claimed) {
@@ -244,6 +246,7 @@ export function createSessionLifecycle(
         `已有活动会话在录制中 (SESSION_ALREADY_ACTIVE:${claim.session.id})`
       );
     }
+    cdpCollector.setActiveSession?.(session);
 
     let mediaStarted = false;
     try {
@@ -328,6 +331,7 @@ export function createSessionLifecycle(
         issues,
       });
       if (["RECORDING", "DEGRADED"].includes(started.status)) {
+        cdpCollector.setActiveSession?.(started);
         interactionCapture.reset?.();
         navigationCapture.attach();
         navigationCapture.setCurrentUrl(tab.url ?? "");
@@ -342,6 +346,7 @@ export function createSessionLifecycle(
         if (options.captureVideo && !mediaStarted)
           streamHealthMonitor.updateStream("media", "disrupted");
       } else if (mediaStarted) {
+        cdpCollector.invalidateActiveSession?.();
         await chrome.runtime
           .sendMessage(
             message(
@@ -378,6 +383,7 @@ export function createSessionLifecycle(
         issue: failure,
       });
       await db.clearActive(session.id);
+      cdpCollector.invalidateActiveSession?.();
       await cdpCollector.detach(payload.tabId);
       await contentScripts.remove(payload.tabId);
       streamHealthMonitor.reset(payload.tabId);
@@ -436,6 +442,7 @@ export function createSessionLifecycle(
     pausedDurationMs?: number,
     exportMode?: "ai" | "ticket"
   ): Promise<RecordingSession | undefined> {
+    cdpCollector.invalidateActiveSession?.();
     return performStopSessionImpl(
       ctx,
       {
@@ -624,6 +631,7 @@ export function createSessionLifecycle(
       atEpochMs,
       pausedDurationMs,
     });
+    cdpCollector.setActiveSession?.(updated);
     if (isPaused) {
       await pauseMediaSession(sessionId);
     } else {

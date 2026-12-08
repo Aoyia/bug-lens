@@ -1,186 +1,74 @@
-/* ==========================================================================
- * 猫猫手账皮肤（Neko Journal）— Preview 工作台 & 离线 HTML 报告共用样式
- * 铁律：全部规则严格限定在 html[data-theme="neko"] 作用域内，绝不影响 Classic / Sunset
- * ========================================================================== */
-
-html[data-theme="neko"] {
-  color-scheme: light;
-  --zen-bg-base: transparent;
-  --zen-bg-surface: var(--bl-surface, #fffefb);
-  --zen-bg-glass: rgba(255, 254, 251, 0.92);
-  --zen-bg-hover: var(--bl-surface-hover, #efe6da);
-
-  --zen-border: var(--bl-border, rgba(74, 56, 48, 0.16));
-  --zen-border-subtle: var(--bl-border-subtle, rgba(74, 56, 48, 0.08));
-  --zen-border-accent: var(--bl-primary-border, rgba(74, 56, 48, 0.2));
-
-  --zen-primary: var(--bl-primary, #4a3830);
-  --zen-primary-hover: var(--bl-primary-hover, #5e483e);
-  --zen-primary-light: var(--bl-primary-light, rgba(74, 56, 48, 0.08));
-
-  --zen-text-main: var(--bl-ink-main, #38312e);
-  --zen-text-sub: var(--bl-ink-sub, #6c615b);
-  --zen-text-muted: var(--bl-ink-muted, #988b84);
-
-  --zen-shadow-glass: var(--bl-shadow-card);
-  --zen-shadow-float: var(--bl-shadow-float);
-
-  --zen-radius-window: 16px;
-  --zen-radius-panel: 14px;
-  --zen-radius-btn: 10px;
-}
-
-@media (min-width: 1440px) {
-  html[data-theme="neko"] {
-    --zen-radius-btn: 10px;
-  }
-}
-
-/* 1. 20px 手账方格暖纸画布背景与透明窗口壳 */
-html[data-theme="neko"],
-html[data-theme="neko"] body {
-  background: var(--bl-canvas-bg);
-  background-size: var(--bl-bg-size, 20px 20px, 20px 20px, 100% 100%);
-  color: var(--bl-ink-main, #38312e);
-}
-
-html[data-theme="neko"] .zen-app-frame {
-  background: transparent;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
-/* 2. 暖纸顶栏与手账圆角矩形工具组 */
+/* 猫猫手账皮肤（Neko Journal）— Preview 工作台差异化装饰（探头猫/胶带/睡眠猫/猫爪/猫耳） */
 html[data-theme="neko"] .zen-titlebar {
   height: clamp(46px, 1vw + 28px, 50px);
   min-height: 46px;
   padding: 0 16px;
-  background: var(--bl-titlebar-bg, rgba(255, 253, 249, 0.9));
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border-bottom: 1px solid var(--bl-border, rgba(74, 56, 48, 0.16));
 }
-
 @media (max-width: 960px) {
   html[data-theme="neko"] .zen-titlebar-right {
     margin-right: clamp(16px, 8vw, 120px);
   }
 }
-
 html[data-theme="neko"] .brand-logo {
   border-radius: 8px;
   opacity: 0.96;
 }
-
-html[data-theme="neko"] .brand-titles h1,
-html[data-theme="neko"] .brand-titles #title {
-  color: var(--bl-ink-main, #38312e);
-  font-weight: 600;
-}
-
-html[data-theme="neko"] .brand-titles #title.editable-title:hover,
-html[data-theme="neko"] .brand-titles #title.editable-title:focus-visible {
-  background: var(--bl-primary-soft, rgba(74, 56, 48, 0.08));
-  color: var(--bl-primary, #4a3830);
-  border-radius: 8px;
-  padding: 2px 8px;
-  margin: -2px -8px;
-}
-
-html[data-theme="neko"] .brand-titles .zen-title-input {
-  border-color: var(--bl-primary, #4a3830);
-  border-radius: 8px;
-  padding: 2px 10px;
-  box-shadow: 0 0 0 2px rgba(74, 56, 48, 0.14);
-}
-
-html[data-theme="neko"] .brand-titles .muted,
-html[data-theme="neko"] .brand-titles truncated-text.muted {
-  color: var(--bl-ink-sub, #6c615b);
-}
-
 html[data-theme="neko"] .privacy-badge {
-  padding: 4px 10px;
-  border-radius: 9999px;
-  background: var(--bl-surface, #fffefb);
-  border: 1px solid var(--bl-border, rgba(74, 56, 48, 0.16));
-  color: var(--bl-ink-sub, #6c615b);
+  background: var(--bl-surface);
 }
-
-html[data-theme="neko"] .privacy-badge.is-safe {
-  background: var(--bl-success-soft, rgba(43, 130, 91, 0.12));
-  border-color: rgba(43, 130, 91, 0.22);
-  color: var(--bl-success, #2b825b);
-}
-
-html[data-theme="neko"] .privacy-badge.is-safe::before {
-  background: var(--bl-success, #2b825b);
-}
-
-html[data-theme="neko"] .privacy-badge.is-raw {
-  background: var(--bl-danger-soft, rgba(217, 83, 79, 0.1));
-  border-color: var(--bl-danger-border, rgba(217, 83, 79, 0.24));
-  color: var(--bl-danger, #d9534f);
-}
-
-html[data-theme="neko"] .privacy-badge.is-raw::before {
-  background: var(--bl-danger, #d9534f);
-  box-shadow: 0 0 0 2px rgba(217, 83, 79, 0.2);
-}
-
 html[data-theme="neko"] .titlebar-action-group {
-  padding: 3px;
-  gap: 4px;
   border-radius: 10px;
-  background: var(--bl-surface, #fffefb);
-  border: 1.5px solid var(--bl-border, rgba(74, 56, 48, 0.16));
-  box-shadow: var(--bl-shadow-card);
+  background: var(--bl-surface);
+  border: 1.5px solid var(--bl-border);
 }
 
-html[data-theme="neko"] button {
-  border-radius: 10px;
-}
-
-/* 主按钮：可可棕 + 3px 深棕厚纸底边 + 悬停微竖起双猫耳 */
-html[data-theme="neko"] button#create-ticket-btn,
-html[data-theme="neko"] .ticket-action-group button#copy-ticket-template,
-html[data-theme="neko"] button.primary,
-html[data-theme="neko"] .quick-export-enable-btn {
+/* 主按钮双猫耳与厚纸按压 */
+html[data-theme="neko"]
+  :is(
+    #create-ticket-btn,
+    #copy-ticket-template,
+    button.primary,
+    .quick-export-enable-btn
+  ) {
   position: relative;
   overflow: visible;
-  background: var(--bl-primary, #4a3830);
-  color: var(--bl-primary-fg, #fffefb);
-  border: 1px solid var(--bl-primary, #4a3830);
+  border: 1px solid var(--bl-primary);
   border-radius: 10px;
   box-shadow:
-    0 3px 0 var(--bl-primary-shadow, #2b1f1a),
+    0 3px 0 var(--bl-primary-shadow),
     0 4px 10px rgba(74, 56, 48, 0.16);
 }
-
-html[data-theme="neko"] button#create-ticket-btn > *,
-html[data-theme="neko"] .ticket-action-group button#copy-ticket-template > *,
-html[data-theme="neko"] button.primary > *,
-html[data-theme="neko"] .quick-export-enable-btn > * {
+html[data-theme="neko"]
+  :is(
+    #create-ticket-btn,
+    #copy-ticket-template,
+    button.primary,
+    .quick-export-enable-btn
+  )
+  > * {
   position: relative;
   z-index: 1;
 }
-
-html[data-theme="neko"] button#create-ticket-btn::before,
-html[data-theme="neko"] button#create-ticket-btn::after,
 html[data-theme="neko"]
-  .ticket-action-group
-  button#copy-ticket-template::before,
-html[data-theme="neko"] .ticket-action-group button#copy-ticket-template::after,
-html[data-theme="neko"] button.primary::before,
-html[data-theme="neko"] button.primary::after,
-html[data-theme="neko"] .quick-export-enable-btn::before,
-html[data-theme="neko"] .quick-export-enable-btn::after {
+  :is(
+    #create-ticket-btn,
+    #copy-ticket-template,
+    button.primary,
+    .quick-export-enable-btn
+  )::before,
+html[data-theme="neko"]
+  :is(
+    #create-ticket-btn,
+    #copy-ticket-template,
+    button.primary,
+    .quick-export-enable-btn
+  )::after {
   content: "";
   position: absolute;
   top: -5px;
   width: 11px;
   height: 8px;
-  background: var(--bl-primary, #4a3830);
+  background: var(--bl-primary);
   border-radius: 3px 6px 0 0;
   pointer-events: none;
   z-index: 0;
@@ -189,252 +77,71 @@ html[data-theme="neko"] .quick-export-enable-btn::after {
     top 0.2s ease,
     background 0.14s ease;
 }
-
-html[data-theme="neko"] button#create-ticket-btn::before,
 html[data-theme="neko"]
-  .ticket-action-group
-  button#copy-ticket-template::before,
-html[data-theme="neko"] button.primary::before,
-html[data-theme="neko"] .quick-export-enable-btn::before {
+  :is(
+    #create-ticket-btn,
+    #copy-ticket-template,
+    button.primary,
+    .quick-export-enable-btn
+  )::before {
   left: 12px;
   clip-path: polygon(8% 100%, 42% 0%, 100% 100%);
   transform: rotate(-8deg);
 }
-
-html[data-theme="neko"] button#create-ticket-btn::after,
-html[data-theme="neko"] .ticket-action-group button#copy-ticket-template::after,
-html[data-theme="neko"] button.primary::after,
-html[data-theme="neko"] .quick-export-enable-btn::after {
+html[data-theme="neko"]
+  :is(
+    #create-ticket-btn,
+    #copy-ticket-template,
+    button.primary,
+    .quick-export-enable-btn
+  )::after {
   right: 12px;
   clip-path: polygon(0% 100%, 58% 0%, 92% 100%);
   transform: rotate(8deg);
 }
-
-html[data-theme="neko"] button#create-ticket-btn:hover:not(:disabled),
 html[data-theme="neko"]
-  .ticket-action-group
-  button#copy-ticket-template:hover:not(:disabled),
-html[data-theme="neko"] button.primary:hover:not(:disabled),
-html[data-theme="neko"] .quick-export-enable-btn:hover:not(:disabled) {
-  background: var(--bl-primary-hover, #5e483e);
-  border-color: var(--bl-primary-hover, #5e483e);
-  color: #fffefb;
-  transform: translateY(-0.5px);
-  box-shadow:
-    0 4px 0 var(--bl-primary-shadow, #2b1f1a),
-    0 6px 14px rgba(74, 56, 48, 0.2);
-}
-
-html[data-theme="neko"] button#create-ticket-btn:hover:not(:disabled)::before,
-html[data-theme="neko"]
-  .ticket-action-group
-  button#copy-ticket-template:hover:not(:disabled)::before,
-html[data-theme="neko"] button.primary:hover:not(:disabled)::before,
-html[data-theme="neko"] .quick-export-enable-btn:hover:not(:disabled)::before {
+  :is(
+    #create-ticket-btn,
+    #copy-ticket-template,
+    button.primary,
+    .quick-export-enable-btn
+  ):hover:not(:disabled)::before {
   top: -6.5px;
-  background: var(--bl-primary-hover, #5e483e);
+  background: var(--bl-primary-hover);
   transform: rotate(-10deg) scale(1.06);
 }
-
-html[data-theme="neko"] button#create-ticket-btn:hover:not(:disabled)::after,
 html[data-theme="neko"]
-  .ticket-action-group
-  button#copy-ticket-template:hover:not(:disabled)::after,
-html[data-theme="neko"] button.primary:hover:not(:disabled)::after,
-html[data-theme="neko"] .quick-export-enable-btn:hover:not(:disabled)::after {
+  :is(
+    #create-ticket-btn,
+    #copy-ticket-template,
+    button.primary,
+    .quick-export-enable-btn
+  ):hover:not(:disabled)::after {
   top: -6.5px;
-  background: var(--bl-primary-hover, #5e483e);
+  background: var(--bl-primary-hover);
   transform: rotate(10deg) scale(1.06);
 }
-
-html[data-theme="neko"] button#create-ticket-btn:active:not(:disabled),
 html[data-theme="neko"]
-  .ticket-action-group
-  button#copy-ticket-template:active:not(:disabled),
-html[data-theme="neko"] button.primary:active:not(:disabled),
-html[data-theme="neko"] .quick-export-enable-btn:active:not(:disabled) {
+  :is(
+    #create-ticket-btn,
+    #copy-ticket-template,
+    button.primary,
+    .quick-export-enable-btn
+  ):active:not(:disabled) {
   transform: translateY(2px);
-  box-shadow: 0 1px 0 var(--bl-primary-shadow, #2b1f1a);
+  box-shadow: 0 1px 0 var(--bl-primary-shadow);
 }
-
-html[data-theme="neko"] button#create-ticket-btn:disabled,
-html[data-theme="neko"]
-  .ticket-action-group
-  button#copy-ticket-template:disabled,
-html[data-theme="neko"] button.primary:disabled,
-html[data-theme="neko"] .quick-export-enable-btn:disabled {
-  background: var(--bl-primary, #4a3830);
-  opacity: 0.52;
-  cursor: not-allowed;
-  box-shadow: none;
-  transform: none;
+html[data-theme="neko"] :is(button#export, button.secondary) {
+  background: var(--bl-surface-elevated);
+  color: var(--bl-ink-main);
+  border: 1.5px solid var(--bl-border);
+  box-shadow: var(--bl-shadow-btn);
 }
-
-html[data-theme="neko"] button#create-ticket-btn:disabled::before,
-html[data-theme="neko"] button#create-ticket-btn:disabled::after,
-html[data-theme="neko"]
-  .ticket-action-group
-  button#copy-ticket-template:disabled::before,
-html[data-theme="neko"]
-  .ticket-action-group
-  button#copy-ticket-template:disabled::after,
-html[data-theme="neko"] button.primary:disabled::before,
-html[data-theme="neko"] button.primary:disabled::after,
-html[data-theme="neko"] .quick-export-enable-btn:disabled::before,
-html[data-theme="neko"] .quick-export-enable-btn:disabled::after {
-  opacity: 0.65;
-}
-
-html[data-theme="neko"] .ticket-action-group button.preview-ticket-btn {
-  background: transparent;
-  color: var(--bl-ink-main, #38312e);
-  border: 1px solid transparent;
-  border-radius: 10px;
-}
-
-html[data-theme="neko"] .ticket-action-group button.preview-ticket-btn:hover {
-  background: var(--bl-surface-subtle, #f7f0e6);
-  border-color: var(--bl-border, rgba(74, 56, 48, 0.16));
-}
-
-html[data-theme="neko"] .export-action-group button#export,
-html[data-theme="neko"] button#export {
-  background: var(--bl-surface-elevated, #ffffff);
-  color: var(--bl-ink-main, #38312e);
-  border: 1.5px solid var(--bl-border, rgba(74, 56, 48, 0.16));
-  border-radius: 10px;
-  box-shadow: 0 2px 0 rgba(74, 56, 48, 0.1);
-}
-
-html[data-theme="neko"] .export-action-group button#export:hover,
-html[data-theme="neko"] button#export:hover {
-  background: var(--bl-surface-subtle, #f7f0e6);
-  border-color: var(--bl-primary-border, rgba(74, 56, 48, 0.26));
-}
-
-html[data-theme="neko"]
-  .export-action-group
-  button#export:active:not(:disabled),
-html[data-theme="neko"] button#export:active:not(:disabled) {
-  transform: translateY(1.5px);
-  box-shadow: none;
-}
-
-html[data-theme="neko"] .export-action-group button#toggle-ai-drawer {
-  background: transparent;
-  color: var(--bl-ink-sub, #6c615b);
-  border: 1px solid transparent;
-  border-radius: 10px;
-}
-
-html[data-theme="neko"] .export-action-group button#toggle-ai-drawer:hover {
-  background: var(--bl-surface-subtle, #f7f0e6);
-  color: var(--bl-ink-main, #38312e);
-}
-
-html[data-theme="neko"] button.secondary {
-  background: var(--bl-surface-elevated, #ffffff);
-  color: var(--bl-ink-main, #38312e);
-  border: 1.5px solid var(--bl-border, rgba(74, 56, 48, 0.16));
-  border-radius: 10px;
-  box-shadow: 0 2px 0 rgba(74, 56, 48, 0.08);
-}
-
-html[data-theme="neko"] button.secondary:hover {
-  background: var(--bl-surface-hover, #efe6da);
-  border-color: var(--bl-primary-border, rgba(74, 56, 48, 0.24));
-}
-
-html[data-theme="neko"] button.secondary:active:not(:disabled) {
-  transform: translateY(1.5px);
-  box-shadow: none;
-}
-
-html[data-theme="neko"] button.ghost {
-  background: rgba(255, 254, 251, 0.82);
-  color: var(--bl-ink-sub, #6c615b);
-  border: 1px solid var(--bl-border, rgba(74, 56, 48, 0.16));
-  border-radius: 10px;
-}
-
-html[data-theme="neko"] button.ghost:hover {
-  background: var(--bl-surface-subtle, #f7f0e6);
-  color: var(--bl-ink-main, #38312e);
-}
-
-html[data-theme="neko"] button.delete {
-  border-radius: 8px;
-  background: var(--bl-danger-soft, rgba(217, 83, 79, 0.1));
-  color: var(--bl-danger, #d9534f);
-  padding: 2px 8px;
-}
-
-html[data-theme="neko"] button.delete:hover {
-  background: rgba(217, 83, 79, 0.18);
-}
-
-html[data-theme="neko"] .export-progress-bar {
-  bottom: -5px;
-  left: 6px;
-  right: 6px;
-  border-radius: 9999px;
-  background: rgba(74, 56, 48, 0.14);
-  z-index: 4;
-}
-
-html[data-theme="neko"] .export-progress-fill {
-  border-radius: 9999px;
-  background: linear-gradient(90deg, #4a3830 0%, #e58b8c 100%);
-}
-
-html[data-theme="neko"] .export-progress-fill.done {
-  background: linear-gradient(90deg, #2b825b 0%, #43aa7d 100%);
-}
-
-/* 悬浮 AI 导引抽屉 */
-html[data-theme="neko"] .zen-ai-drawer {
-  background: var(--bl-surface, #fffefb);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  border: 1.5px solid var(--bl-border, rgba(74, 56, 48, 0.18));
-  border-radius: 14px;
-  box-shadow: var(--bl-shadow-float);
-}
-
-html[data-theme="neko"] .zen-ai-drawer::before {
-  background: var(--bl-surface, #fffefb);
-  border-left-color: var(--bl-border, rgba(74, 56, 48, 0.18));
-  border-top-color: var(--bl-border, rgba(74, 56, 48, 0.18));
-}
-
-html[data-theme="neko"] .ai-path,
-html[data-theme="neko"] .ai-prompt {
-  background: #ffffff;
-  border: 1px solid var(--bl-border, rgba(74, 56, 48, 0.16));
-  border-radius: 8px;
-  color: var(--bl-ink-main, #38312e);
-}
-
-html[data-theme="neko"] .zen-ai-drawer details summary:hover {
-  color: var(--bl-primary, #4a3830);
-}
-
-/* 快捷导出提示横幅 */
 html[data-theme="neko"] .quick-export-upgrade-banner {
-  margin: 10px 12px 0;
-  border-radius: 12px;
-  background: var(--bl-surface, #fffefb);
-  border: 1.5px solid var(--bl-border, rgba(74, 56, 48, 0.16));
-  box-shadow: var(--bl-shadow-card);
+  background: var(--bl-surface);
 }
 
-html[data-theme="neko"] .quick-export-upgrade-badge {
-  border-radius: 9999px;
-  background: var(--bl-accent-soft, rgba(229, 139, 140, 0.18));
-  color: #9e4749;
-}
-
-/* 3. 双栏手账工作区：顶留 66px 给探头猫与和纸胶带，防裁剪 */
+/* 双栏手账工作区：顶留 66px 给探头猫与和纸胶带，严格限定高度以便内层列表滚动 */
 html[data-theme="neko"] .zen-workspace {
   padding: 66px 12px 12px;
   gap: 10px 3px;
@@ -442,7 +149,6 @@ html[data-theme="neko"] .zen-workspace {
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
 }
-
 @media (max-width: 1100px) {
   html[data-theme="neko"] .zen-workspace,
   html[data-theme="neko"] .zen-workspace.zen-workspace--resized {
@@ -451,31 +157,27 @@ html[data-theme="neko"] .zen-workspace {
     grid-template-rows: auto;
   }
 }
-
 @media (max-width: 900px) {
   html[data-theme="neko"] .zen-workspace,
   html[data-theme="neko"] .zen-workspace.zen-workspace--resized {
     padding: 60px 10px 12px;
     gap: 22px;
   }
-
   html[data-theme="neko"] .zen-left-panel::before {
     top: -54px;
     width: 52px;
     height: 66px;
   }
 }
-
 html[data-theme="neko"] .zen-left-panel {
   position: relative;
   overflow: visible !important;
   min-height: 0;
   border-radius: 14px;
-  background: var(--bl-surface, #fffefb);
-  border: 1.5px solid var(--bl-border, rgba(74, 56, 48, 0.16));
+  background: var(--bl-surface);
+  border: 1.5px solid var(--bl-border);
   box-shadow: var(--bl-shadow-card);
 }
-
 html[data-theme="neko"] .zen-left-panel::before {
   content: "";
   position: absolute;
@@ -484,33 +186,26 @@ html[data-theme="neko"] .zen-left-panel::before {
   transform: translateX(-50%);
   width: 58px;
   height: 73px;
-  background-image: var(--bl-neko-peek);
-  background-size: contain;
-  background-repeat: no-repeat;
-  background-position: bottom center;
+  background: var(--bl-neko-peek) bottom center / contain no-repeat;
   pointer-events: none;
   z-index: 5;
   filter: drop-shadow(0 3px 8px rgba(56, 49, 46, 0.16));
   transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
-
 @media (prefers-reduced-motion: no-preference) {
   html[data-theme="neko"] .zen-left-panel:hover::before {
     transform: translateX(-50%) translateY(-3.5px) rotate(-2deg);
   }
 }
-
 html[data-theme="neko"] .zen-right-panel {
   position: relative;
   overflow: visible;
   min-height: 0;
   border-radius: 14px;
-  background: var(--bl-surface, #fffefb);
-  border: 1.5px solid var(--bl-border, rgba(74, 56, 48, 0.16));
+  background: var(--bl-surface);
+  border: 1.5px solid var(--bl-border);
   box-shadow: var(--bl-shadow-card);
 }
-
-/* 右侧面板左上角斜贴肉垫粉条纹和纸胶带 */
 html[data-theme="neko"] .zen-right-panel::after {
   content: "";
   position: absolute;
@@ -530,277 +225,109 @@ html[data-theme="neko"] .zen-right-panel::after {
   pointer-events: none;
   z-index: 6;
 }
-
-html[data-theme="neko"] .zen-workspace-resizer {
-  background: transparent;
-  border-left: none;
-  border-right: none;
-}
-
-html[data-theme="neko"] .zen-workspace-resizer::before {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 3px;
-  height: 36px;
-  border-radius: 9999px;
-  background: rgba(74, 56, 48, 0.18);
-  transition:
-    background 0.15s ease,
-    height 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-html[data-theme="neko"] .zen-workspace-resizer:hover,
-html[data-theme="neko"] .zen-workspace-resizer.dragging,
-html[data-theme="neko"] .zen-workspace-resizer:focus-visible {
-  background: transparent;
-  border-color: transparent;
-}
-
-html[data-theme="neko"] .zen-workspace-resizer:hover::before,
-html[data-theme="neko"] .zen-workspace-resizer.dragging::before,
-html[data-theme="neko"] .zen-workspace-resizer:focus-visible::before {
-  height: 56px;
-  background: var(--bl-accent, #e58b8c);
+html[data-theme="neko"]
+  .zen-workspace-resizer:is(:hover, .dragging, :focus-visible)::before {
   box-shadow: 0 0 10px rgba(229, 139, 140, 0.4);
 }
 
-/* 4. 左侧视频容器（负责内层圆角裁剪）+ 睡眠猫空态 + 猫爪肉垫播放器 */
+/* 睡眠猫空态与猫爪肉垫播放器 */
 html[data-theme="neko"] .zen-video-container {
-  background: transparent;
-  overflow: hidden;
   border-radius: inherit;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
   min-height: 0;
 }
-
-html[data-theme="neko"] .zen-panel-title {
+html[data-theme="neko"] :is(.zen-panel-title, .zen-tab-bar) {
   background: rgba(247, 240, 230, 0.55);
-  border-bottom: 1px solid var(--bl-border-subtle, rgba(74, 56, 48, 0.08));
-  padding: 0 10px;
-  gap: 6px;
-  color: var(--bl-ink-main, #38312e);
+  border-bottom-color: var(--bl-border-subtle);
 }
-
-html[data-theme="neko"] .metrics {
-  min-width: 0;
-  gap: 3px;
-}
-
-html[data-theme="neko"] .skip-annotation-toggle {
-  color: var(--bl-ink-sub, #6c615b);
-  gap: 6px;
-  font-size: 11.5px;
-}
-
-html[data-theme="neko"] .skip-annotation-toggle .toggle-track {
-  border-radius: 9999px;
-  background-color: rgba(74, 56, 48, 0.2);
-}
-
-html[data-theme="neko"]
-  .skip-annotation-toggle:has(input:checked)
-  .toggle-track {
-  background-color: var(--bl-accent, #e58b8c);
-}
-
 html[data-theme="neko"] .skip-annotation-toggle .toggle-track::after {
-  background-color: #ffffff;
-  background-image: var(--bl-neko-paw-svg);
-  background-size: 9px 9px;
-  background-position: center;
-  background-repeat: no-repeat;
+  background: #ffffff var(--bl-neko-paw-svg) center / 9px 9px no-repeat;
 }
-
-html[data-theme="neko"]
-  .skip-annotation-toggle:has(input:focus-visible)
-  .toggle-track {
-  box-shadow: 0 0 0 2px rgba(74, 56, 48, 0.22);
-}
-
 html[data-theme="neko"] .metric {
   border-radius: 9999px;
   padding: 2px 6px;
   font-size: 11px;
   gap: 3px;
 }
-
-@media (max-width: 1360px) {
-  html[data-theme="neko"] .metric {
-    padding: 2px 5px;
-  }
-}
-
 html[data-theme="neko"] .video-viewport {
-  margin: 10px 12px 0;
   border-radius: 10px;
   background: #1c1917;
   border: 1px solid rgba(74, 56, 48, 0.18);
 }
-
-html[data-theme="neko"] .video-viewport:last-child,
-html[data-theme="neko"]
-  .zen-video-container:has(.zen-player-controls[hidden])
-  .video-viewport {
-  margin-bottom: 12px;
-}
-
-/* 无录像时切换为暖米手账卡片 + 睡觉猫贴纸 */
 html[data-theme="neko"] .video-viewport:has(#video-empty:not([hidden])) {
   background: #f6f0e8;
   border: 1.5px dashed rgba(74, 56, 48, 0.22);
 }
-
 html[data-theme="neko"] .video-viewport .empty {
   background: transparent;
   border: none;
-  border-radius: 10px;
-  color: var(--bl-ink-sub, #6c615b);
+  color: var(--bl-ink-sub);
   font-weight: 500;
   padding: 24px 20px;
   max-width: 340px;
 }
-
 html[data-theme="neko"] .video-viewport .empty::before {
   content: "";
   display: block;
   width: clamp(140px, 18vw, 220px);
   height: clamp(92px, 12vw, 144px);
   margin: 0 auto 10px;
-  background: var(--bl-neko-sleep) center/contain no-repeat;
+  background: var(--bl-neko-sleep) center / contain no-repeat;
   filter: drop-shadow(0 4px 10px rgba(56, 49, 46, 0.14));
   pointer-events: none;
 }
-
 @media (max-height: 700px), (max-width: 1100px) {
   html[data-theme="neko"] .video-viewport .empty {
     padding: 14px 16px;
   }
-
   html[data-theme="neko"] .video-viewport .empty::before {
     width: 152px;
     height: 100px;
     margin-bottom: 6px;
   }
 }
-
 html[data-theme="neko"] .zen-player-controls {
-  margin: 10px 12px 12px;
-  height: 46px;
-  padding: 0 12px;
-  gap: 10px;
-  background: var(--bl-surface-elevated, #ffffff);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  border: 1.5px solid var(--bl-border, rgba(74, 56, 48, 0.16));
+  border: 1.5px solid var(--bl-border);
   border-radius: 10px;
-  box-shadow: var(--bl-shadow-pill);
 }
-
 html[data-theme="neko"] #play-pause-btn.player-btn {
-  width: 32px;
-  height: 32px;
   border-radius: 8px;
-  background: var(--bl-primary, #4a3830);
-  color: var(--bl-primary-fg, #fffefb);
-  box-shadow: 0 2px 0 var(--bl-primary-shadow, #2b1f1a);
-  flex-shrink: 0;
+  box-shadow: 0 2px 0 var(--bl-primary-shadow);
 }
-
-html[data-theme="neko"] #play-pause-btn.player-btn:hover {
-  background: var(--bl-primary-hover, #5e483e);
-  color: #fffefb;
-  transform: translateY(-1px);
-}
-
 html[data-theme="neko"] #fullscreen-btn.player-btn {
-  width: 30px;
-  height: 30px;
   border-radius: 8px;
-  color: var(--bl-ink-sub, #6c615b);
-  flex-shrink: 0;
 }
-
 html[data-theme="neko"] #fullscreen-btn.player-btn:not(.active):hover {
   background: var(--bl-primary-light, rgba(74, 56, 48, 0.08));
   color: var(--bl-ink-main, #38312e);
 }
-
 html[data-theme="neko"] #fullscreen-btn.player-btn.active,
 html[data-theme="neko"] #fullscreen-btn.player-btn.active:hover {
   background: var(--bl-primary, #4a3830);
   color: #fffefb;
 }
-
-html[data-theme="neko"] .player-time-text {
-  color: var(--bl-ink-sub, #6c615b);
-  font-weight: 600;
-}
-
-html[data-theme="neko"] .seekbar-track {
-  background: rgba(74, 56, 48, 0.12);
-}
-
-html[data-theme="neko"] .seekbar-fill {
-  background: linear-gradient(90deg, #4a3830 0%, #e58b8c 100%);
-  box-shadow: 0 1px 3px rgba(74, 56, 48, 0.22);
-}
-
 html[data-theme="neko"] .seekbar-thumb,
-html[data-theme="neko"] .seekbar-thumb.is-playing,
-html[data-theme="neko"] .zen-seekbar-container:hover .seekbar-thumb,
-html[data-theme="neko"] .seekbar-thumb.is-dragging {
+html[data-theme="neko"] .zen-seekbar-container:hover .seekbar-thumb {
   width: 20px;
   height: 20px;
-  border-radius: 50%;
-  background-color: #fffefb;
-  background-image: var(--bl-neko-paw-svg);
-  background-size: 13px 13px;
-  background-position: center;
-  background-repeat: no-repeat;
+  background: #fffefb var(--bl-neko-paw-svg) center / 13px 13px no-repeat;
   border: 1.5px solid #4a3830;
   box-shadow: 0 2px 6px rgba(74, 56, 48, 0.22);
 }
-
-html[data-theme="neko"] .zen-seekbar-container:hover .seekbar-thumb,
-html[data-theme="neko"] .seekbar-thumb.is-dragging {
+html[data-theme="neko"]
+  :is(.zen-seekbar-container:hover .seekbar-thumb, .seekbar-thumb.is-dragging) {
   transform: translate(-50%, -50%) scale(1.12);
   box-shadow:
     0 0 0 3px rgba(229, 139, 140, 0.28),
     0 2px 8px rgba(74, 56, 48, 0.25);
 }
-
-html[data-theme="neko"] .zen-video-container:fullscreen .video-viewport {
-  margin: 0;
-  border-radius: 0;
-  border: none;
-}
-
 html[data-theme="neko"] .zen-video-container:fullscreen .zen-player-controls {
-  margin: 0;
-  left: 20px;
-  right: 20px;
-  bottom: 16px;
   background: rgba(28, 25, 23, 0.88);
-  border: 1px solid rgba(255, 254, 251, 0.16);
+  border-color: rgba(255, 254, 251, 0.16);
 }
 
-html[data-theme="neko"] .zen-video-container:fullscreen .player-time-text {
-  color: rgba(255, 254, 251, 0.85);
-}
-
-html[data-theme="neko"]
-  .zen-video-container:fullscreen
-  #fullscreen-btn.player-btn {
-  color: rgba(255, 254, 251, 0.88);
-}
-
-/* 5. 右侧工作区与圆角矩形 Tab 栏 */
+/* 右侧手账 Tab 与问题现场滚动规则 */
 html[data-theme="neko"] .zen-tab-box {
   background: transparent;
   border-radius: inherit;
@@ -808,665 +335,51 @@ html[data-theme="neko"] .zen-tab-box {
   flex: 1;
   min-height: 0;
 }
-
-html[data-theme="neko"] .zen-tab-bar {
-  height: auto;
-  min-height: 44px;
-  padding: 6px 14px;
-  background: rgba(247, 240, 230, 0.55);
-  border-bottom: 1px solid var(--bl-border-subtle, rgba(74, 56, 48, 0.08));
-}
-
-html[data-theme="neko"] .zen-tabs {
-  gap: 4px;
-  flex-wrap: wrap;
-}
-
-html[data-theme="neko"] .zen-tab-btn,
-html[data-theme="neko"] .zen-tab-btn:first-child {
-  height: 28px;
-  line-height: 28px;
-  padding: 0 12px;
-  border-radius: 10px;
-  color: var(--bl-ink-sub, #6c615b);
-  font-weight: 500;
-}
-
 html[data-theme="neko"] .zen-tab-btn:not(.active):hover {
-  background: var(--bl-surface-hover, #efe6da);
+  background: var(--bl-surface-hover);
   color: var(--bl-ink-main, #38312e);
 }
-
 html[data-theme="neko"] .zen-tab-btn.active,
 html[data-theme="neko"] .zen-tab-btn.active:hover {
   background: var(--bl-primary, #4a3830);
   color: var(--bl-primary-fg, #fffefb);
-  font-weight: 600;
-  box-shadow: 0 2px 0 var(--bl-primary-shadow, #2b1f1a);
+  box-shadow: 0 2px 0 var(--bl-primary-shadow);
 }
-
-html[data-theme="neko"] .zen-tab-btn:focus-visible {
-  outline: 2px solid var(--bl-primary, #4a3830);
-  outline-offset: 1px;
-}
-
-html[data-theme="neko"] .zen-tab-pane {
-  padding: 12px 14px;
-}
-
-/* 6. 高对比纯白数据纸张（#ffffff）保障客户端报告清晰度 */
-html[data-theme="neko"] .integrated-card-panel {
-  background: var(--bl-surface-data, #ffffff);
-  border: 1px solid var(--bl-border, rgba(74, 56, 48, 0.16));
-  border-radius: 10px;
-  padding: 12px;
-  box-shadow: 0 2px 8px rgba(74, 56, 48, 0.04);
-}
-
 html[data-theme="neko"] #tab-pane-issues .integrated-card-panel {
   height: auto;
   min-height: auto;
   overflow: visible;
-  background: transparent;
-  border: none;
-  border-radius: 0;
   padding: 0;
-  box-shadow: none;
 }
-
-/* 问题现场卡片 */
-html[data-theme="neko"] .issue-scene-card,
-html[data-theme="neko"] .issue-scenes-empty {
-  background: var(--bl-surface-data, #ffffff);
-  border: 1px solid var(--bl-border, rgba(74, 56, 48, 0.16));
-  border-radius: 10px;
-  box-shadow: 0 2px 8px rgba(74, 56, 48, 0.05);
-}
-
-html[data-theme="neko"] .issue-scenes-empty {
-  border-style: dashed;
-}
-
-html[data-theme="neko"] .issue-scene-card-header {
-  background: #fcfaf7;
-  border-bottom: 1px solid var(--bl-border-subtle, rgba(74, 56, 48, 0.08));
-}
-
-html[data-theme="neko"] .issue-scene-status {
-  border-radius: 9999px;
-  padding: 2px 8px;
-}
-
-html[data-theme="neko"] .issue-scene-image-wrap {
-  border-radius: 8px;
-  border-color: var(--bl-border, rgba(74, 56, 48, 0.16));
-}
-
-html[data-theme="neko"] .issue-scene-details p,
-html[data-theme="neko"] .scene-text-actual {
-  color: #38312e;
-}
-
-html[data-theme="neko"] .scene-text-expected,
-html[data-theme="neko"] .scene-note-text {
-  color: #5b504b;
-}
-
-html[data-theme="neko"] .locator-bar {
-  background: #f7f1e8;
-  border-radius: 8px;
-}
-
-html[data-theme="neko"] .locator-badge {
-  background: rgba(74, 56, 48, 0.09);
-  color: #4a3830;
-  border-radius: 6px;
-}
-
-html[data-theme="neko"] .issue-scene-details pre,
-html[data-theme="neko"] .issue-scene-sequence {
-  background: #fcfaf7;
-  border-color: var(--bl-border, rgba(74, 56, 48, 0.14));
-  border-radius: 8px;
-  color: #38312e;
-}
-
-/* 交互步骤时间轴 */
-html[data-theme="neko"] .item,
-html[data-theme="neko"] .list-item {
-  background: var(--bl-surface-data, #ffffff);
-  border: 1px solid var(--bl-border, rgba(74, 56, 48, 0.16));
-  border-radius: 10px;
-  box-shadow: 0 2px 6px rgba(74, 56, 48, 0.04);
-}
-
-html[data-theme="neko"] .item:hover,
-html[data-theme="neko"] .list-item:hover {
-  background: #ffffff;
-  border-color: rgba(74, 56, 48, 0.28);
-}
-
-html[data-theme="neko"] .item.active,
-html[data-theme="neko"] .list-item.active {
-  background: #ffffff;
-  border-color: var(--bl-primary, #4a3830);
-  box-shadow:
-    0 3px 0 rgba(74, 56, 48, 0.1),
-    0 6px 16px rgba(74, 56, 48, 0.07);
-}
-
-html[data-theme="neko"] .item::before {
-  border-radius: 50%;
-  background: #ffffff;
-  border-color: rgba(74, 56, 48, 0.28);
-  color: var(--bl-ink-sub, #6c615b);
-}
-
-html[data-theme="neko"] .item:hover::before {
-  border-color: var(--bl-primary, #4a3830);
-  color: var(--bl-primary, #4a3830);
-}
-
-html[data-theme="neko"] .item.active::before {
-  background: var(--bl-primary, #4a3830);
-  border-color: var(--bl-primary, #4a3830);
-  color: #fffefb;
-}
-
-html[data-theme="neko"] .item:not(:last-child)::after {
-  background: rgba(74, 56, 48, 0.18);
-}
-
-html[data-theme="neko"] .step-media {
-  background: #f7f0e6;
-  border-color: var(--bl-border, rgba(74, 56, 48, 0.16));
-  border-radius: 8px;
-}
-
-html[data-theme="neko"] .aggregated-summary-bar {
-  background: #fcfaf7;
-  border-color: var(--bl-border-subtle, rgba(74, 56, 48, 0.08));
-  border-radius: 8px;
-}
-
-html[data-theme="neko"] .sub-steps-container {
-  background: #faf6f0;
-  border-left-color: var(--bl-accent, #e58b8c);
-  border-radius: 8px;
-}
-
-html[data-theme="neko"] .accordion-btn {
-  color: var(--bl-primary, #4a3830);
-}
-
-html[data-theme="neko"] .accordion-btn:hover {
-  background: rgba(74, 56, 48, 0.08);
-}
-
-/* 筛选输入控件 */
-html[data-theme="neko"] .panel-filter-select,
-html[data-theme="neko"] .panel-search-input,
-html[data-theme="neko"] .network-search-input {
-  background-color: #ffffff;
-  border: 1px solid var(--bl-border, rgba(74, 56, 48, 0.18));
-  border-radius: 8px;
-  color: #38312e;
-}
-
-html[data-theme="neko"] .panel-search-input,
-html[data-theme="neko"] .network-search-input {
-  padding: 0 12px;
-}
-
-html[data-theme="neko"] .panel-filter-select:focus,
-html[data-theme="neko"] .panel-search-input:focus,
-html[data-theme="neko"] .network-search-input:focus {
-  border-color: var(--bl-primary, #4a3830);
-  box-shadow: 0 0 0 2px rgba(74, 56, 48, 0.12);
-}
-
-/* Console 日志区域 */
-html[data-theme="neko"] .console-view {
-  background: var(--bl-surface-data, #ffffff);
-  border: 1px solid var(--bl-border-subtle, rgba(74, 56, 48, 0.1));
-  border-radius: 8px;
-}
-
-html[data-theme="neko"] .console-row {
-  background: #ffffff;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--bl-border-subtle, rgba(74, 56, 48, 0.08));
-}
-
-html[data-theme="neko"] .console-row:hover {
-  background: rgba(74, 56, 48, 0.035);
-}
-
-html[data-theme="neko"] .console-message {
-  color: #38312e;
-}
-
-html[data-theme="neko"] .console-time {
-  color: #6c615b;
-}
-
-html[data-theme="neko"] .console-row-error {
-  background: #fff4f3;
-  border-left: 3px solid #d9534f;
-  border-bottom-color: rgba(217, 83, 79, 0.15);
-}
-
-html[data-theme="neko"] .console-row-error:hover {
-  background: #ffe9e7;
-}
-
-html[data-theme="neko"] .console-row-error .console-message {
-  color: #9e211e;
-}
-
-html[data-theme="neko"] .console-row-error .console-level-tag {
-  background: rgba(217, 83, 79, 0.14);
-  color: #b52b27;
-}
-
-html[data-theme="neko"] .console-row-warn,
-html[data-theme="neko"] .console-row-warning {
-  background: #fffbeb;
-  border-left: 3px solid #c77b30;
-  border-bottom-color: rgba(199, 123, 48, 0.16);
-}
-
-html[data-theme="neko"] .console-row-warn:hover,
-html[data-theme="neko"] .console-row-warning:hover {
-  background: #fef3c7;
-}
-
-html[data-theme="neko"] .console-row-warn .console-message,
-html[data-theme="neko"] .console-row-warning .console-message {
-  color: #78350f;
-}
-
-html[data-theme="neko"] .console-row-warn .console-level-tag,
-html[data-theme="neko"] .console-row-warning .console-level-tag {
-  background: rgba(199, 123, 48, 0.14);
-  color: #9a5412;
-}
-
-html[data-theme="neko"] .console-row-info {
-  border-left: 3px solid #4a3830;
-}
-
-html[data-theme="neko"] .console-row-info .console-level-tag {
-  background: rgba(74, 56, 48, 0.08);
-  color: #4a3830;
-}
-
-html[data-theme="neko"] .console-row.selected {
-  background: rgba(229, 139, 140, 0.15);
-}
-
-/* Network 请求表格与详情抽屉 */
-html[data-theme="neko"] .network-main-split {
-  background: var(--bl-surface-data, #ffffff);
-  border: 1px solid var(--bl-border-subtle, rgba(74, 56, 48, 0.1));
-  border-radius: 8px;
-}
-
-html[data-theme="neko"] .network-table-view,
-html[data-theme="neko"] .network-detail-panel {
-  background: var(--bl-surface-data, #ffffff);
-}
-
-html[data-theme="neko"] .network-table-header {
-  background: #faf6f0;
-  padding: 6px 8px;
-  color: var(--bl-ink-sub, #6c615b);
-  border-bottom: 1px solid var(--bl-border, rgba(74, 56, 48, 0.14));
-}
-
-html[data-theme="neko"] .network-row {
-  background: #ffffff;
-  padding: 2px 8px;
-  border-bottom: 1px solid var(--bl-border-subtle, rgba(74, 56, 48, 0.08));
-}
-
-html[data-theme="neko"] .network-row:hover {
-  background: rgba(74, 56, 48, 0.035);
-}
-
-html[data-theme="neko"] .network-row.selected {
-  background: rgba(229, 139, 140, 0.16) !important;
-}
-
-html[data-theme="neko"] .col-url {
-  color: #38312e;
-}
-
-html[data-theme="neko"] .col-method {
-  color: #4a3830;
-}
-
-html[data-theme="neko"] .col-time,
-html[data-theme="neko"] .col-size {
-  color: #6c615b;
-}
-
-html[data-theme="neko"] .col-status.status-2xx {
-  color: #1e6e4a;
-}
-
-html[data-theme="neko"] .col-status.status-3xx {
-  color: #4a3830;
-}
-
-html[data-theme="neko"] .col-status.status-error {
-  color: #c93b37;
-}
-
-html[data-theme="neko"] .network-resizer {
-  background: rgba(74, 56, 48, 0.07);
-  border-top: 1px solid var(--bl-border-subtle, rgba(74, 56, 48, 0.08));
-  border-bottom: 1px solid var(--bl-border-subtle, rgba(74, 56, 48, 0.08));
-}
-
-html[data-theme="neko"] .network-resizer:hover,
-html[data-theme="neko"] .network-resizer.dragging {
-  background: var(--bl-accent, #e58b8c);
-}
-
-html[data-theme="neko"] .network-detail-panel {
-  padding: 12px 10px;
-}
-
-html[data-theme="neko"] .network-detail-url {
-  background: #faf6f0;
-  border: 1px solid var(--bl-border-subtle, rgba(74, 56, 48, 0.1));
-  border-radius: 8px;
-  color: #38312e;
-}
-
-html[data-theme="neko"] .network-detail-section summary:hover {
-  color: var(--bl-primary, #4a3830);
-}
-
-html[data-theme="neko"] .code {
-  background: #ffffff;
-  color: #38312e;
-  border-color: var(--bl-border, rgba(74, 56, 48, 0.14));
-  border-radius: 8px;
-}
-
-/* FrameworkState 树 */
-html[data-theme="neko"] .framework-state-list {
-  padding: 4px;
-}
-
-html[data-theme="neko"] .framework-state-card {
-  background: var(--bl-surface-data, #ffffff);
-  border: 1px solid var(--bl-border, rgba(74, 56, 48, 0.16));
-  border-radius: 10px;
-  box-shadow: 0 2px 8px rgba(74, 56, 48, 0.04);
-}
-
-html[data-theme="neko"] .framework-state-trigger {
-  background: rgba(74, 56, 48, 0.08);
-  color: #4a3830;
-}
-
-html[data-theme="neko"] .framework-state-section {
-  background: #fcfaf7;
-  border-color: var(--bl-border-subtle, rgba(74, 56, 48, 0.08));
-}
-
-html[data-theme="neko"] .framework-state-json {
-  background: #ffffff;
-  border: 1px solid var(--bl-border-subtle, rgba(74, 56, 48, 0.08));
-  color: #38312e;
-}
-
-/* Stream 全景瀑布流 */
-html[data-theme="neko"] .stream-header {
-  border-bottom-color: var(--bl-border-subtle, rgba(74, 56, 48, 0.08));
-  padding-bottom: 8px;
-  margin-bottom: 8px;
-}
-
-html[data-theme="neko"] .stream-filter-label {
-  border-radius: 9999px;
-  background: var(--bl-surface-subtle, #f7f0e6);
-  border: 1px solid var(--bl-border, rgba(74, 56, 48, 0.14));
-  color: var(--bl-ink-sub, #6c615b);
-}
-
-html[data-theme="neko"] .stream-filter-label:hover {
-  background: var(--bl-surface-hover, #efe6da);
-  color: var(--bl-ink-main, #38312e);
-}
-
-html[data-theme="neko"] .stream-filter-label:has(input:checked) {
-  background: var(--bl-primary, #4a3830);
-  color: #fffefb;
-  border-color: transparent;
-}
-
-html[data-theme="neko"] .stream-filter-label.error-chip:has(input:checked) {
-  background: var(--bl-danger, #d9534f);
-  color: #ffffff;
-  border-color: transparent;
-}
-
-html[data-theme="neko"] .stream-timeline {
-  background: var(--bl-surface-data, #ffffff);
-  border: 1px solid var(--bl-border-subtle, rgba(74, 56, 48, 0.1));
-  border-radius: 8px;
-  padding: 4px 8px;
-}
-
-html[data-theme="neko"] .stream-node {
-  padding: 6px 4px;
-  border-bottom: 1px solid var(--bl-border-subtle, rgba(74, 56, 48, 0.08));
-}
-
-html[data-theme="neko"] .stream-node:hover {
-  background: rgba(74, 56, 48, 0.03);
-}
-
-html[data-theme="neko"] .stream-node.active {
-  background: rgba(229, 139, 140, 0.14);
-}
-
-html[data-theme="neko"] .stream-clip-btn {
-  border-radius: 8px;
-}
-
-/* 7. Playwright 弹窗 / 工单预览弹窗 / 图片查看器 / 快捷键 / Toast */
-html[data-theme="neko"] .ticket-modal,
-html[data-theme="neko"] .playwright-modal,
-html[data-theme="neko"] .shortcuts-backdrop {
-  background: rgba(43, 31, 26, 0.42);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
-
-html[data-theme="neko"] .ticket-modal-content,
-html[data-theme="neko"] .playwright-modal-content,
-html[data-theme="neko"] .shortcuts-panel {
-  background: #ffffff;
-  border: 1.5px solid var(--bl-border, rgba(74, 56, 48, 0.18));
-  border-radius: 14px;
-  box-shadow: 0 24px 64px rgba(56, 49, 46, 0.24);
-  overflow: hidden;
-}
-
-html[data-theme="neko"] .ticket-modal-header,
-html[data-theme="neko"] .ticket-modal-footer,
-html[data-theme="neko"] .playwright-modal-header,
-html[data-theme="neko"] .playwright-modal-footer {
-  background: var(--bl-surface, #fffefb);
-  border-color: var(--bl-border-subtle, rgba(74, 56, 48, 0.1));
-}
-
-html[data-theme="neko"] .ticket-modal-footer,
-html[data-theme="neko"] .playwright-modal-footer {
+html[data-theme="neko"] :is(.ticket-modal-footer, .playwright-modal-footer) {
   overflow: visible;
   padding-top: 13px;
 }
-
-html[data-theme="neko"] .ticket-modal-body {
-  background: #ffffff;
-}
-
-html[data-theme="neko"] .ticket-modal-tabs {
-  background: var(--bl-surface-subtle, #f7f0e6);
-  border-radius: 10px;
-  padding: 3px;
-}
-
-html[data-theme="neko"] .ticket-tab-btn {
-  border-radius: 8px;
-  color: var(--bl-ink-sub, #6c615b);
-}
-
-html[data-theme="neko"] .ticket-tab-btn.active {
-  background: #ffffff;
-  color: var(--bl-ink-main, #38312e);
-  box-shadow: 0 2px 6px rgba(74, 56, 48, 0.08);
-}
-
-html[data-theme="neko"] .ticket-close-btn {
-  border-radius: 8px;
-}
-
-html[data-theme="neko"] .ticket-plain-view,
-html[data-theme="neko"] .playwright-script-output {
-  background: #fcfaf7;
-  border-color: var(--bl-border, rgba(74, 56, 48, 0.14));
-  color: #38312e;
-  border-radius: 8px;
-}
-
-html[data-theme="neko"] .ticket-modal-actions button,
-html[data-theme="neko"] .playwright-modal-footer button {
-  border-radius: 10px;
-}
-
-html[data-theme="neko"] .ticket-modal-actions button.primary,
-html[data-theme="neko"] .playwright-modal-footer button.primary {
-  background: var(--bl-primary, #4a3830);
-  border: 1px solid var(--bl-primary, #4a3830);
-  color: #fffefb;
-}
-
-html[data-theme="neko"]
-  .ticket-modal-actions
-  button.primary:hover:not(:disabled),
-html[data-theme="neko"]
-  .playwright-modal-footer
-  button.primary:hover:not(:disabled) {
-  background: var(--bl-primary-hover, #5e483e);
-  border-color: var(--bl-primary-hover, #5e483e);
-}
-
-html[data-theme="neko"] .ticket-modal-actions button.secondary,
-html[data-theme="neko"] .playwright-modal-footer button.secondary {
-  background: var(--bl-surface-subtle, #f7f0e6);
-  color: var(--bl-ink-main, #38312e);
-  border: 1.5px solid var(--bl-border, rgba(74, 56, 48, 0.16));
-  box-shadow: 0 2px 0 rgba(74, 56, 48, 0.08);
-}
-
-html[data-theme="neko"] .ticket-modal-actions button.secondary:hover,
-html[data-theme="neko"] .playwright-modal-footer button.secondary:hover {
-  background: var(--bl-surface-hover, #efe6da);
-  border-color: var(--bl-primary-border, rgba(74, 56, 48, 0.24));
-}
-
-html[data-theme="neko"]
-  .ticket-modal-actions
-  button.secondary:active:not(:disabled),
-html[data-theme="neko"]
-  .playwright-modal-footer
-  button.secondary:active:not(:disabled) {
-  transform: translateY(1.5px);
-  box-shadow: none;
-}
-
-html[data-theme="neko"] .ticket-inline-input {
-  border-color: var(--bl-primary, #4a3830);
-  box-shadow: 0 0 0 2.5px rgba(74, 56, 48, 0.14);
-}
-
-html[data-theme="neko"] .ticket-inline-confirm {
-  background: var(--bl-primary, #4a3830);
-}
-
-html[data-theme="neko"] .ticket-inline-confirm:hover {
-  background: var(--bl-primary-hover, #5e483e);
-}
-
-html[data-theme="neko"] .ticket-slot-editable[data-placeholder="true"] {
-  color: var(--bl-ink-main, #38312e);
-  background: rgba(74, 56, 48, 0.04);
-  border-color: rgba(74, 56, 48, 0.28);
-}
-
-html[data-theme="neko"]
-  .ticket-curation-block[data-ticket-block="step"]
-  > p:first-child
-  > strong {
-  background: rgba(74, 56, 48, 0.08);
-  color: var(--bl-ink-main, #38312e);
-}
-
-html[data-theme="neko"] .arco-preview-backdrop {
-  background: rgba(43, 31, 26, 0.28);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
-
-html[data-theme="neko"] .arco-preview-toolbar {
-  background: var(--bl-surface, #fffefb);
-  border: 1.5px solid var(--bl-border, rgba(74, 56, 48, 0.18));
-  border-radius: 12px;
-  box-shadow: var(--bl-shadow-pill);
-}
-
 html[data-theme="neko"] button#modal-close-btn.arco-preview-close-fixed {
   border-radius: 10px !important;
-  background: var(--bl-surface, #fffefb) !important;
-  border: 1.5px solid var(--bl-border, rgba(74, 56, 48, 0.18)) !important;
+  background: var(--bl-surface) !important;
+  border: 1.5px solid var(--bl-border) !important;
   box-shadow: 0 4px 14px rgba(56, 49, 46, 0.14);
 }
-
-html[data-theme="neko"] .toast {
-  background: var(--bl-surface, #fffefb);
-  border: 1.5px solid var(--bl-border, rgba(74, 56, 48, 0.18));
-  border-radius: 12px;
-  box-shadow: var(--bl-shadow-float);
-}
-
-html[data-theme="neko"] :focus-visible,
-html[data-theme="neko"] button:focus-visible {
-  outline: 2px solid var(--bl-primary, #4a3830);
-}
-
 @media print {
-  html[data-theme="neko"] .zen-left-panel::before,
-  html[data-theme="neko"] .zen-left-panel::after,
-  html[data-theme="neko"] .zen-right-panel::before,
-  html[data-theme="neko"] .zen-right-panel::after,
-  html[data-theme="neko"] button#create-ticket-btn::before,
-  html[data-theme="neko"] button#create-ticket-btn::after,
   html[data-theme="neko"]
-    .ticket-action-group
-    button#copy-ticket-template::before,
+    :is(
+      .zen-left-panel,
+      .zen-right-panel,
+      #create-ticket-btn,
+      #copy-ticket-template,
+      button.primary,
+      .quick-export-enable-btn
+    )::before,
   html[data-theme="neko"]
-    .ticket-action-group
-    button#copy-ticket-template::after,
-  html[data-theme="neko"] button.primary::before,
-  html[data-theme="neko"] button.primary::after,
-  html[data-theme="neko"] .quick-export-enable-btn::before,
-  html[data-theme="neko"] .quick-export-enable-btn::after {
+    :is(
+      .zen-left-panel,
+      .zen-right-panel,
+      #create-ticket-btn,
+      #copy-ticket-template,
+      button.primary,
+      .quick-export-enable-btn
+    )::after {
     display: none !important;
   }
 }

@@ -20,12 +20,19 @@ import {
 } from "../domain/api-snippet-generator.ts";
 import { copyTextToClipboard } from "../shared/clipboard.ts";
 import { handleFilterEscape } from "./filter-search.ts";
-import { escapeHtml, renderCodeBlockHtml } from "./rendering.ts";
+import { renderCodeBlockHtml } from "./rendering.ts";
 import { useFilteredList } from "../shared/ui/useFilteredList.ts";
 import { Select } from "../shared/ui/Select.tsx";
+import { Icon } from "../shared/ui/Icon.tsx";
 import { t, getLocale } from "../shared/i18n.ts";
 import { formatDateTime } from "../shared/intl-formatter.ts";
 import { FrameBadge } from "./FrameBadge.tsx";
+import { matchesNetworkEntry } from "./network-filter.ts";
+import {
+  ProgressiveListControls,
+  getRowVisibilityStyle,
+  useProgressiveList,
+} from "./ProgressiveList.tsx";
 
 export interface NetworkTabProps {
   snapshot: {
@@ -185,19 +192,7 @@ const NetworkDetailView = memo(function NetworkDetailView({
           title={t("copyAsCurl")}
           onClick={handleCopySnippet}
         >
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <rect x="9" y="9" width="13" height="13" rx="2"></rect>
-            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-          </svg>
+          <Icon name="copy" size={12} />
           <span className="btn-copy-curl-text">
             {copiedText ?? t("copyCurl")}
           </span>
@@ -286,12 +281,6 @@ const NetworkDetailView = memo(function NetworkDetailView({
   );
 });
 
-import {
-  filterNetworkEntries,
-  matchesNetworkEntry,
-  selectActiveNetworkId,
-} from "./network-filter.ts";
-
 const networkFilterFn = (entry: NetworkEntry, query: string) =>
   matchesNetworkEntry(entry, query);
 
@@ -306,9 +295,12 @@ export const NetworkTab = memo(function NetworkTab({
   const {
     searchQuery,
     setSearchQuery,
+    debouncedQuery,
     filtered: entries,
     countText,
   } = useFilteredList(snapshot.included, networkFilterFn);
+  const reversedEntries = useMemo(() => entries.slice().reverse(), [entries]);
+  const progressive = useProgressiveList(reversedEntries, debouncedQuery);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const splitRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLDivElement>(null);
@@ -420,90 +412,93 @@ export const NetworkTab = memo(function NetworkTab({
                   ? window.__BUG_LENS_NETWORK_DETAILS__
                   : undefined;
 
-              return entries
-                .slice()
-                .reverse()
-                .map((entry) => {
-                  const status = entry.status ?? 0;
-                  const statusClass =
-                    status >= 400 || entry.error
-                      ? "status-error"
-                      : status >= 300
-                        ? "status-3xx"
-                        : "status-2xx";
-                  const size = formatNetworkEntrySize(
-                    entry,
-                    extraDetails?.[entry.id]?.responseHeaders
-                  );
-                  const isSelected = entry.id === activeSelectedId;
+              const rowStyle = getRowVisibilityStyle(progressive.visibleCount);
 
-                  return (
-                    <div
-                      key={entry.id}
-                      className={`network-row ${statusClass} ${isSelected ? "selected" : ""}`}
-                      data-network-id={entry.id}
-                      tabIndex={0}
-                      aria-current={isSelected ? "true" : undefined}
-                      onClick={() => handleRowClick(entry.id, entry.createdAt)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          handleRowClick(entry.id, entry.createdAt);
+              return (
+                <>
+                  {progressive.visibleItems.map((entry) => {
+                    const status = entry.status ?? 0;
+                    const statusClass =
+                      status >= 400 || entry.error
+                        ? "status-error"
+                        : status >= 300
+                          ? "status-3xx"
+                          : "status-2xx";
+                    const size = formatNetworkEntrySize(
+                      entry,
+                      extraDetails?.[entry.id]?.responseHeaders
+                    );
+                    const isSelected = entry.id === activeSelectedId;
+
+                    return (
+                      <div
+                        key={entry.id}
+                        className={`network-row ${statusClass} ${isSelected ? "selected" : ""}`}
+                        style={rowStyle}
+                        data-network-id={entry.id}
+                        tabIndex={0}
+                        aria-current={isSelected ? "true" : undefined}
+                        onClick={() =>
+                          handleRowClick(entry.id, entry.createdAt)
                         }
-                      }}
-                    >
-                      <span
-                        className="col-time"
-                        title={t(
-                          "absoluteTime",
-                          formatDateTime(
-                            entry.createdAt,
-                            undefined,
-                            getLocale()
-                          )
-                        )}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            handleRowClick(entry.id, entry.createdAt);
+                          }
+                        }}
                       >
-                        {networkTime(entry, snapshot.session)}
-                      </span>
-                      <span className={`col-status ${statusClass}`}>
-                        {status || (entry.error ? "FAIL" : "...")}
-                      </span>
-                      <span className="col-method">
-                        {(entry.method || "GET").toUpperCase()}
-                      </span>
-                      <span className="col-url" title={entry.url}>
-                        <FrameBadge
-                          classNamePrefix="network"
-                          frameId={entry.frameId}
-                          frameUrl={entry.documentUrl}
-                        />
-                        {entry.url}
-                      </span>
-                      <span className="col-size">{size}</span>
-                      {editable ? (
-                        <span className="col-actions">
-                          <button
-                            className="item-delete-btn delete"
-                            title={t("deleteRequest")}
-                            onClick={(e) => handleExclude(e, entry.id)}
-                          >
-                            <svg
-                              width="12"
-                              height="12"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2"
-                            >
-                              <polyline points="3 6 5 6 21 6"></polyline>
-                              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                            </svg>
-                          </button>
+                        <span
+                          className="col-time"
+                          title={t(
+                            "absoluteTime",
+                            formatDateTime(
+                              entry.createdAt,
+                              undefined,
+                              getLocale()
+                            )
+                          )}
+                        >
+                          {networkTime(entry, snapshot.session)}
                         </span>
-                      ) : null}
-                    </div>
-                  );
-                });
+                        <span className={`col-status ${statusClass}`}>
+                          {status || (entry.error ? "FAIL" : "...")}
+                        </span>
+                        <span className="col-method">
+                          {(entry.method || "GET").toUpperCase()}
+                        </span>
+                        <span className="col-url" title={entry.url}>
+                          <FrameBadge
+                            classNamePrefix="network"
+                            frameId={entry.frameId}
+                            frameUrl={entry.documentUrl}
+                          />
+                          {entry.url}
+                        </span>
+                        <span className="col-size">{size}</span>
+                        {editable ? (
+                          <span className="col-actions">
+                            <button
+                              className="item-delete-btn delete"
+                              title={t("deleteRequest")}
+                              onClick={(e) => handleExclude(e, entry.id)}
+                            >
+                              <Icon name="trash" size={12} />
+                            </button>
+                          </span>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                  <ProgressiveListControls
+                    visibleCount={progressive.visibleCount}
+                    totalCount={progressive.totalCount}
+                    remaining={progressive.remaining}
+                    onShowMore={progressive.showMore}
+                    onExpandAll={progressive.expandAll}
+                  />
+                </>
+              );
             })()
           ) : (
             <div className="empty">

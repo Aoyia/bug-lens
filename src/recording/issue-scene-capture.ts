@@ -14,13 +14,22 @@ import { ensureOffscreenDocument } from "../shared/offscreen.ts";
 import { t } from "../shared/i18n.ts";
 import {
   message,
-  type CaptureIssue,
   type ConsoleEntry,
+  type EvidenceAsset,
   type IssueScene,
   type IssueSequenceContext,
   type RecordingSession,
   type RuntimeMessage,
 } from "../shared/protocol.ts";
+import {
+  buildCaptureIssue,
+  dataUrlToBytes,
+  toEvidenceImageMimeType,
+} from "../shared/utils.ts";
+import {
+  assertTargetTabIsActive,
+  captureTabScreenshot,
+} from "./tab-screenshot.ts";
 
 type CapturePayload = Extract<
   RuntimeMessage,
@@ -32,33 +41,81 @@ type CommitPayload = Extract<
 >["payload"];
 type Sender = chrome.runtime.MessageSender;
 
-function issue(
-  code: string,
-  messageText: string,
-  recoverable = true
-): CaptureIssue {
-  return {
-    code,
-    message: messageText,
-    source: "issue-scene",
-    recoverable,
-    occurredAt: Date.now(),
-  };
-}
+const issue = (code: string, messageText: string, recoverable = true) =>
+  buildCaptureIssue(code, messageText, "issue-scene", recoverable);
 
-function dataUrlBytes(dataUrl: string): {
-  bytes: ArrayBuffer;
-  mimeType: "image/png";
-} {
-  const comma = dataUrl.indexOf(",");
-  if (comma < 0)
-    throw new Error(`ISSUE_SCREENSHOT_INVALID: ${t("issueScreenshotInvalid")}`);
-  const encoded = dataUrl.slice(comma + 1);
-  const binary = atob(encoded);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1)
-    bytes[index] = binary.charCodeAt(index);
-  return { bytes: bytes.buffer, mimeType: "image/png" };
+function computeViewportCropDimensions(
+  imageW: number,
+  imageH: number,
+  viewport: { width: number; height: number },
+  tabDimensions?: { width?: number; height?: number }
+): { width: number; height: number } | null {
+  if (
+    imageW <= 0 ||
+    imageH <= 0 ||
+    viewport.width <= 0 ||
+    viewport.height <= 0
+  ) {
+    return null;
+  }
+
+  const imageAspect = imageW / imageH;
+  const viewportAspect = viewport.width / viewport.height;
+  const tabW = tabDimensions?.width;
+  const tabH = tabDimensions?.height;
+  const hasTabDimensions =
+    typeof tabW === "number" &&
+    typeof tabH === "number" &&
+    tabW > 0 &&
+    tabH > 0;
+
+  let cropW = imageW;
+  let cropH = imageH;
+  let shouldCrop = false;
+
+  if (hasTabDimensions) {
+    if (tabW <= viewport.width + 2 && tabH <= viewport.height + 2) {
+      return null;
+    }
+    const tabAspect = tabW / tabH;
+    if (Math.abs(imageAspect - tabAspect) < 0.08) {
+      if (
+        Math.abs(imageAspect - viewportAspect) > 0.05 ||
+        tabH > viewport.height + 2
+      ) {
+        const scaleX = imageW / tabW;
+        const scaleY = imageH / tabH;
+        cropW = Math.min(
+          imageW,
+          Math.max(1, Math.round(viewport.width * scaleX))
+        );
+        cropH = Math.min(
+          imageH,
+          Math.max(1, Math.round(viewport.height * scaleY))
+        );
+        shouldCrop = true;
+      }
+    }
+  } else if (Math.abs(imageAspect - viewportAspect) > 0.15) {
+    if (imageAspect > viewportAspect) {
+      const scale = imageH / viewport.height;
+      cropW = Math.min(imageW, Math.max(1, Math.round(viewport.width * scale)));
+      cropH = imageH;
+    } else {
+      const scale = imageW / viewport.width;
+      cropW = imageW;
+      cropH = Math.min(
+        imageH,
+        Math.max(1, Math.round(viewport.height * scale))
+      );
+    }
+    shouldCrop = true;
+  }
+
+  if (!shouldCrop || (cropW === imageW && cropH === imageH)) {
+    return null;
+  }
+  return { width: cropW, height: cropH };
 }
 
 function readUint16BE(bytes: Uint8Array, offset: number): number {
@@ -274,32 +331,6 @@ export class IssueSceneCapture {
     return session;
   }
 
-  private async assertTargetTabIsActive(
-    session: {
-      target: { tabId: number; windowId?: number };
-      targets?: Array<{ tabId: number }>;
-    },
-    targetTabId?: number,
-    windowId?: number
-  ): Promise<void> {
-    const query: chrome.tabs.QueryInfo = { active: true };
-    if (typeof windowId === "number") {
-      query.windowId = windowId;
-    } else if (typeof session.target.windowId === "number") {
-      query.windowId = session.target.windowId;
-    }
-    const tabs = await chrome.tabs.query(query);
-    const expectedTabId = targetTabId ?? session.target.tabId;
-    const isTargetActive = tabs.some(
-      (tab) =>
-        tab.id === expectedTabId ||
-        tab.id === session.target.tabId ||
-        Boolean(session.targets?.some((t) => t.tabId === tab.id))
-    );
-    if (!isTargetActive)
-      throw new Error(`TARGET_TAB_NOT_ACTIVE: ${t("issueTargetTabNotActive")}`);
-  }
-
   /**
    * 以"标记当下"为锚点，冻结窗口内已入库的交互与 Console 报错为时序切片。
    * 数据在入库时已按 privacyMode 脱敏，此处仅做紧凑投影（P1 Sequence 维度）。
@@ -347,98 +378,72 @@ export class IssueSceneCapture {
       return null;
     }
 
+    // 预检 1（零解码）：桌面端物理 Tab 与逻辑视口一致时，直接跳过 fetch + createImageBitmap 整图解码
+    const tabW = tabDimensions?.width;
+    const tabH = tabDimensions?.height;
+    if (
+      typeof tabW === "number" &&
+      typeof tabH === "number" &&
+      tabW > 0 &&
+      tabH > 0 &&
+      tabW <= viewport.width + 2 &&
+      tabH <= viewport.height + 2
+    ) {
+      return null;
+    }
+
+    // 预检 2（仅解析图像字节头，零全图解码）：若字节头已可判定无需裁剪则直接跳过解码
+    try {
+      const parsed = dataUrlToBytes(dataUrl);
+      const headerDims = readImageDimensions(parsed.bytes, parsed.mimeType);
+      if (
+        headerDims &&
+        !computeViewportCropDimensions(
+          headerDims.width,
+          headerDims.height,
+          viewport,
+          tabDimensions
+        )
+      ) {
+        return null;
+      }
+    } catch {
+      // 字节头无法解析或测试桩场景继续走下方位图解码
+    }
+
     try {
       const resp = await fetch(dataUrl);
       const blob = await resp.blob();
       const bitmap = await createImageBitmap(blob);
-      const bitmapW = bitmap.width;
-      const bitmapH = bitmap.height;
-      if (bitmapW <= 0 || bitmapH <= 0) {
+      const crop = computeViewportCropDimensions(
+        bitmap.width,
+        bitmap.height,
+        viewport,
+        tabDimensions
+      );
+      if (!crop) {
         bitmap.close?.();
         return null;
       }
 
-      const imageAspect = bitmapW / bitmapH;
-      const viewportAspect = viewport.width / viewport.height;
-
-      let cropW = bitmapW;
-      let cropH = bitmapH;
-      let shouldCrop = false;
-
-      // 1. 精确主路径：已知物理 Tab 尺寸（例如 Playwright/DevTools 中 tab = 1280×723，bitmap = 3200×1808，viewport = 375×667）
-      const tabW = tabDimensions?.width;
-      const tabH = tabDimensions?.height;
-      const hasTabDimensions =
-        typeof tabW === "number" &&
-        typeof tabH === "number" &&
-        tabW > 0 &&
-        tabH > 0;
-
-      if (hasTabDimensions) {
-        // PC 桌面端：物理 Tab 与逻辑视口一致，直接跳过裁剪，零重编码
-        if (tabW <= viewport.width + 2 && tabH <= viewport.height + 2) {
-          bitmap.close?.();
-          return null;
-        }
-
-        const tabAspect = tabW / tabH;
-        // 位图宽高比与 Tab 物理宽高比基本一致（允许微小整数像素偏差）
-        if (Math.abs(imageAspect - tabAspect) < 0.08) {
-          // 且位图与移动视口比例不一致，或 Tab 高度大于视口导致底部多出窗口边框
-          if (
-            Math.abs(imageAspect - viewportAspect) > 0.05 ||
-            tabH > viewport.height + 2
-          ) {
-            const scaleX = bitmapW / tabW;
-            const scaleY = bitmapH / tabH;
-            cropW = Math.min(
-              bitmapW,
-              Math.max(1, Math.round(viewport.width * scaleX))
-            );
-            cropH = Math.min(
-              bitmapH,
-              Math.max(1, Math.round(viewport.height * scaleY))
-            );
-            shouldCrop = true;
-          }
-        }
-      } else {
-        // 2. 回退路径（仅拿不到 tabWidth/tabHeight 时）：检查图片与视口宽高比偏差是否显著（> 0.15）
-        if (Math.abs(imageAspect - viewportAspect) > 0.15) {
-          if (imageAspect > viewportAspect) {
-            // 宽屏截窄屏视口
-            const scale = bitmapH / viewport.height;
-            cropW = Math.min(
-              bitmapW,
-              Math.max(1, Math.round(viewport.width * scale))
-            );
-            cropH = bitmapH;
-          } else {
-            // 高窗口截宽视口
-            const scale = bitmapW / viewport.width;
-            cropW = bitmapW;
-            cropH = Math.min(
-              bitmapH,
-              Math.max(1, Math.round(viewport.height * scale))
-            );
-          }
-          shouldCrop = true;
-        }
-      }
-
-      if (!shouldCrop || (cropW === bitmapW && cropH === bitmapH)) {
-        bitmap.close?.();
-        return null;
-      }
-
-      const offscreen = new OffscreenCanvas(cropW, cropH);
+      const offscreen = new OffscreenCanvas(crop.width, crop.height);
       const ctx = offscreen.getContext("2d");
       if (!ctx) {
         bitmap.close?.();
         return null;
       }
 
-      ctx.drawImage(bitmap, 0, 0, cropW, cropH, 0, 0, cropW, cropH);
+      ctx.drawImage(
+        bitmap,
+        0,
+        0,
+        crop.width,
+        crop.height,
+        0,
+        0,
+        crop.width,
+        crop.height
+      );
       bitmap.close?.();
 
       const croppedBlob = await offscreen.convertToBlob({
@@ -459,8 +464,8 @@ export class IssueSceneCapture {
 
       return {
         dataUrl: croppedDataUrl,
-        width: cropW,
-        height: cropH,
+        width: crop.width,
+        height: crop.height,
         bytes: arrayBuffer,
       };
     } catch {
@@ -513,61 +518,23 @@ export class IssueSceneCapture {
     const realTabId = sender.tab?.id ?? session.target.tabId;
 
     try {
-      await this.assertTargetTabIsActive(session, realTabId, realWindowId);
-      let dataUrl: string | undefined;
-
-      // 1. 优先尝试 CDP Page.captureScreenshot（在 DevTools / 移动仿真下精确捕获逻辑视口，零右侧空白）
-      if (
-        typeof chrome !== "undefined" &&
-        chrome.debugger &&
-        typeof chrome.debugger.sendCommand === "function" &&
-        typeof realTabId === "number"
-      ) {
-        let timerId: ReturnType<typeof setTimeout> | undefined;
-        try {
-          const cdpTask = Promise.resolve().then(
-            () =>
-              chrome.debugger.sendCommand(
-                { tabId: realTabId },
-                "Page.captureScreenshot",
-                {
-                  format: "jpeg",
-                  quality: 92,
-                  fromSurface: true,
-                  captureBeyondViewport: false,
-                }
-              ) as Promise<{ data?: string }>
-          );
-          const cdpTimeout = new Promise<never>((_, reject) => {
-            timerId = setTimeout(
-              () => reject(new Error("CDP_CAPTURE_TIMEOUT")),
-              2500
-            );
-          });
-          const res = await Promise.race([cdpTask, cdpTimeout]);
-          if (res?.data) {
-            dataUrl = `data:image/jpeg;base64,${res.data}`;
-          }
-        } catch {
-          // CDP 未附着、受限、超时或报错时无缝降级走 captureVisibleTab
-        } finally {
-          if (timerId !== undefined) {
-            clearTimeout(timerId);
-          }
-        }
-      }
-
-      if (!dataUrl) {
-        const capture = chrome.tabs.captureVisibleTab as unknown as (
-          windowId: number,
-          options: { format: "jpeg"; quality: number }
-        ) => Promise<string>;
-        dataUrl = await capture(
-          realWindowId ?? chrome.windows.WINDOW_ID_CURRENT,
-          { format: "jpeg", quality: 92 }
-        );
-      }
-      await this.assertTargetTabIsActive(session, realTabId, realWindowId);
+      const checkActive = () =>
+        assertTargetTabIsActive({
+          session,
+          targetTabId: realTabId,
+          windowId: realWindowId,
+          scopeToWindow: true,
+          errorMessage: t("issueTargetTabNotActive"),
+        });
+      await checkActive();
+      let dataUrl = await captureTabScreenshot({
+        tabId: realTabId,
+        windowId: realWindowId,
+        defaultToCurrentWindow: true,
+        cdpTimeoutMs: 2500,
+        quality: 92,
+      });
+      await checkActive();
 
       let tabDimensions: { width: number; height: number } | undefined;
       if (
@@ -601,6 +568,7 @@ export class IssueSceneCapture {
       let bytes: ArrayBuffer;
       let width: number;
       let height: number;
+      let mimeType: EvidenceAsset["mimeType"] = "image/jpeg";
 
       const cropResult = await this.cropViewportIfAspectMismatch(
         dataUrl,
@@ -613,10 +581,18 @@ export class IssueSceneCapture {
         bytes = cropResult.bytes;
         width = cropResult.width;
         height = cropResult.height;
+        mimeType = "image/jpeg";
       } else {
-        const parsed = dataUrlBytes(dataUrl);
-        bytes = parsed.bytes;
-        const parsedDimensions = readImageDimensions(new Uint8Array(bytes));
+        const parsed = dataUrlToBytes(dataUrl, {
+          defaultMimeType: "image/jpeg",
+          invalidErrorMessage: `ISSUE_SCREENSHOT_INVALID: ${t("issueScreenshotInvalid")}`,
+        });
+        bytes = parsed.buffer;
+        mimeType = toEvidenceImageMimeType(parsed.mimeType, "image/jpeg");
+        const parsedDimensions = readImageDimensions(
+          parsed.bytes,
+          parsed.mimeType
+        );
         const fallbackScale = Math.max(1, payload.page.devicePixelRatio);
         width =
           parsedDimensions?.width ??
@@ -632,7 +608,7 @@ export class IssueSceneCapture {
         sessionId: session.id,
         issueSceneId: sceneId,
         kind: "issue-original",
-        mimeType: "image/jpeg",
+        mimeType,
         bytes,
         width,
         height,

@@ -1,39 +1,57 @@
-import { useState, useMemo } from "preact/hooks";
+import { useState, useMemo, useEffect } from "preact/hooks";
 import { t } from "../i18n.ts";
 
+export interface UseFilteredListOptions {
+  /** 输入防抖延迟（毫秒），默认 150ms；清空查询立即生效 */
+  debounceMs?: number;
+}
+
 /**
- * 可复用的搜索过滤 + 计数文本模式，抽取自
- * ConsoleTab、NetworkTab（未来可能还有 StreamTab）。
+ * 可复用的搜索过滤 + 计数文本模式，抽取自 ConsoleTab 与 NetworkTab。
  *
- * 这些组件此前各自独立实现了同一套逻辑：
- *   const [searchQuery, setSearchQuery] = useState("");
- *   const filtered = list.filter(matchFn);
- *   const countText = query ? `匹配 N / M 条` : `共 M 条`;
- *
- * 本 hook 统一了该模式。
- *
- * @param list     — 待过滤的完整条目列表
- * @param filterFn — 接收 (item, lowercasedQuery) → boolean 的谓词。
- *                   仅在查询词非空时被调用。
+ * - searchQuery 立即更新，保证输入框受控回显零延迟；
+ * - 实际过滤在 debounceMs（默认 150ms）后触发，清空查询时立即刷新；
+ * - 列表或 filterFn 变更（如级别下拉框切换）时立即基于当前查询重算。
  */
 export function useFilteredList<T>(
   list: T[],
-  filterFn: (item: T, query: string) => boolean
+  filterFn: (item: T, query: string) => boolean,
+  options?: UseFilteredListOptions
 ) {
+  const debounceMs = options?.debounceMs ?? (list.length >= 500 ? 150 : 0);
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
 
-  // 查询词转小写后统一传给 filterFn；空查询时 q 为空串，由 filterFn 自行放行全部条目
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed || debounceMs <= 0) {
+      setDebouncedQuery(trimmed);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setDebouncedQuery(trimmed);
+    }, debounceMs);
+    return () => clearTimeout(timer);
+  }, [searchQuery, debounceMs]);
+
+  const effectiveQuery = debounceMs <= 0 ? searchQuery.trim() : debouncedQuery;
+
   const filtered = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = effectiveQuery.toLowerCase();
     return list.filter((item) => filterFn(item, q));
-  }, [list, searchQuery, filterFn]);
+  }, [list, effectiveQuery, filterFn]);
 
-  // 有查询时显示"匹配 N / M 条"（N 为过滤后条数），否则显示"共 M 条"（全量）
   const countText = useMemo(() => {
-    return searchQuery.trim()
+    return effectiveQuery
       ? t("matchingCount", [String(filtered.length), String(list.length)])
       : t("totalCount", String(list.length));
-  }, [filtered.length, list.length, searchQuery]);
+  }, [filtered.length, list.length, effectiveQuery]);
 
-  return { searchQuery, setSearchQuery, filtered, countText };
+  return {
+    searchQuery,
+    setSearchQuery,
+    debouncedQuery: effectiveQuery,
+    filtered,
+    countText,
+  };
 }

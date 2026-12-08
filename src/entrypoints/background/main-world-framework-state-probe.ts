@@ -248,8 +248,8 @@ export function runMainWorldFrameworkStateProbe(): MainWorldFrameworkStateResult
     if (!vnode || out.length >= MAX_CHILDREN || vnodeDepth > MAX_VNODE_DEPTH) {
       return;
     }
-    if (Array.isArray(vnode)) {
-      for (const item of vnode) {
+    function visitList(list: any[]) {
+      for (const item of list) {
         if (out.length >= MAX_CHILDREN) break;
         collectVue3ChildComponents(
           item,
@@ -260,10 +260,12 @@ export function runMainWorldFrameworkStateProbe(): MainWorldFrameworkStateResult
           seenComps
         );
       }
+    }
+    if (Array.isArray(vnode)) {
+      visitList(vnode);
       return;
     }
-    if (typeof vnode !== "object") return;
-    if (visitedVnodes.has(vnode)) return;
+    if (typeof vnode !== "object" || visitedVnodes.has(vnode)) return;
     visitedVnodes.add(vnode);
 
     if (vnode.component && vnode.component !== ownerComp) {
@@ -286,17 +288,7 @@ export function runMainWorldFrameworkStateProbe(): MainWorldFrameworkStateResult
     }
 
     if (Array.isArray(vnode.children)) {
-      for (const child of vnode.children) {
-        if (out.length >= MAX_CHILDREN) break;
-        collectVue3ChildComponents(
-          child,
-          ownerComp,
-          out,
-          vnodeDepth + 1,
-          visitedVnodes,
-          seenComps
-        );
-      }
+      visitList(vnode.children);
     } else if (
       vnode.children &&
       typeof vnode.children === "object" &&
@@ -315,17 +307,7 @@ export function runMainWorldFrameworkStateProbe(): MainWorldFrameworkStateResult
     }
 
     if (Array.isArray(vnode.dynamicChildren)) {
-      for (const child of vnode.dynamicChildren) {
-        if (out.length >= MAX_CHILDREN) break;
-        collectVue3ChildComponents(
-          child,
-          ownerComp,
-          out,
-          vnodeDepth + 1,
-          visitedVnodes,
-          seenComps
-        );
-      }
+      visitList(vnode.dynamicChildren);
     }
   }
 
@@ -527,12 +509,23 @@ export function runMainWorldFrameworkStateProbe(): MainWorldFrameworkStateResult
       typeof document !== "undefined" ? collectDomCandidates() : [];
     const w = typeof window !== "undefined" ? (window as any) : undefined;
 
-    // 收集 Vue 3 / Vue 2 根实例
+    // 收集 Vue 3 / Vue 2 根实例与 Vue App 引用（供组件树与 Pinia/Vuex 检测复用）
+    const vueApps: any[] = [];
     const vue3Roots: any[] = [];
     const vue2Roots: any[] = [];
+    const seenApps = new Set<any>();
     const seenVue3 = new Set<any>();
     const seenVue2 = new Set<any>();
 
+    function addVueApp(entry: any) {
+      if (!entry || typeof entry !== "object") return;
+      const app =
+        entry.app && typeof entry.app === "object" ? entry.app : entry;
+      if (!seenApps.has(app)) {
+        seenApps.add(app);
+        vueApps.push(app);
+      }
+    }
     function addVue3Root(root: any) {
       if (root && typeof root === "object" && !seenVue3.has(root)) {
         seenVue3.add(root);
@@ -545,10 +538,20 @@ export function runMainWorldFrameworkStateProbe(): MainWorldFrameworkStateResult
         vue2Roots.push(root);
       }
     }
+    function climbRoot(node: any, parentKey: "parent" | "$parent"): any {
+      let curr = node;
+      let hops = 0;
+      while (curr && curr[parentKey] && hops < 64) {
+        curr = curr[parentKey];
+        hops += 1;
+      }
+      return curr;
+    }
 
     const hookApps = w?.__VUE_DEVTOOLS_GLOBAL_HOOK__?.apps;
     if (Array.isArray(hookApps)) {
       for (const appEntry of hookApps) {
+        addVueApp(appEntry);
         addVue3Root(unwrapVue3Root(appEntry));
       }
     }
@@ -556,26 +559,15 @@ export function runMainWorldFrameworkStateProbe(): MainWorldFrameworkStateResult
     for (const el of domCandidates) {
       const anyEl = el as any;
       if (anyEl.__vue_app__) {
+        addVueApp(anyEl.__vue_app__);
         addVue3Root(unwrapVue3Root(anyEl.__vue_app__));
       }
       const vnodeComp = anyEl._vnode?.component ?? anyEl.__vnode?.component;
-      if (vnodeComp) {
-        let root = vnodeComp;
-        while (root.parent) root = root.parent;
-        addVue3Root(root);
-      }
+      if (vnodeComp) addVue3Root(climbRoot(vnodeComp, "parent"));
       const parentComp =
         anyEl.__vueParentComponent ?? anyEl.__vueParentComponent$;
-      if (parentComp) {
-        let root = parentComp;
-        while (root.parent) root = root.parent;
-        addVue3Root(root);
-      }
-      if (anyEl.__vue__) {
-        let root = anyEl.__vue__;
-        while (root.$parent) root = root.$parent;
-        addVue2Root(root);
-      }
+      if (parentComp) addVue3Root(climbRoot(parentComp, "parent"));
+      if (anyEl.__vue__) addVue2Root(climbRoot(anyEl.__vue__, "$parent"));
     }
 
     let snapshot: FrameworkSnapshot | undefined;
@@ -606,7 +598,11 @@ export function runMainWorldFrameworkStateProbe(): MainWorldFrameworkStateResult
             const fiber = (el as any)[key];
             if (!fiber || typeof fiber !== "object") continue;
             let curr = fiber;
-            while (curr.return) curr = curr.return;
+            let hops = 0;
+            while (curr.return && hops < 128) {
+              curr = curr.return;
+              hops += 1;
+            }
             const entryFiber = curr.child ?? curr;
             if (entryFiber && !seenReact.has(entryFiber)) {
               seenReact.add(entryFiber);
@@ -642,8 +638,98 @@ export function runMainWorldFrameworkStateProbe(): MainWorldFrameworkStateResult
       }
     }
 
-    // 全局状态采集
+    // ─── 4. Pinia ($pinia) 与 Vuex ($store) 轻量安全摘要采集 ───
+    function extractPiniaSummary(
+      pinia: any
+    ): Record<string, unknown> | undefined {
+      if (!pinia || typeof pinia !== "object") return undefined;
+      try {
+        const direct = pickNonEmptySanitized([pinia.state?.value], 3);
+        if (direct) return direct;
+      } catch {}
+
+      try {
+        const storeMap = pinia._s;
+        if (storeMap && typeof storeMap.forEach === "function") {
+          const summary: Record<string, unknown> = {};
+          let storeCount = 0;
+          storeMap.forEach(function collectStore(store: any, id: any) {
+            if (storeCount >= 10 || typeof id !== "string" || !id) return;
+            try {
+              const cleaned = pickNonEmptySanitized([store?.$state], 3);
+              if (cleaned) {
+                summary[id] = cleaned;
+                storeCount += 1;
+              }
+            } catch {}
+          });
+          if (Object.keys(summary).length > 0) return summary;
+        }
+      } catch {}
+      return undefined;
+    }
+
+    function extractVuexSummary(
+      store: any
+    ): Record<string, unknown> | undefined {
+      if (!store || typeof store !== "object") return undefined;
+      try {
+        return pickNonEmptySanitized([store.state ?? store._state?.data], 3);
+      } catch {
+        return undefined;
+      }
+    }
+
+    function detectVueStores(): {
+      pinia?: Record<string, unknown>;
+      vuex?: Record<string, unknown>;
+    } {
+      const piniaCandidates: any[] = [];
+      const vuexCandidates: any[] = [];
+
+      function pushGlobalProps(gp: any) {
+        if (!gp || typeof gp !== "object") return;
+        try {
+          if (gp.$pinia) piniaCandidates.push(gp.$pinia);
+          if (gp.$store) vuexCandidates.push(gp.$store);
+        } catch {}
+      }
+
+      for (const app of vueApps) {
+        try {
+          pushGlobalProps(app?.config?.globalProperties);
+          pushGlobalProps(app?._context?.config?.globalProperties);
+        } catch {}
+      }
+      for (const root of vue3Roots) {
+        try {
+          pushGlobalProps(root?.appContext?.config?.globalProperties);
+        } catch {}
+      }
+      for (const vm of vue2Roots) pushGlobalProps(vm);
+      if (w) {
+        try {
+          if (w.__pinia) piniaCandidates.push(w.__pinia);
+          pushGlobalProps(w);
+        } catch {}
+      }
+
+      let pinia: Record<string, unknown> | undefined;
+      for (const cand of piniaCandidates) {
+        pinia = extractPiniaSummary(cand);
+        if (pinia) break;
+      }
+      let vuex: Record<string, unknown> | undefined;
+      for (const cand of vuexCandidates) {
+        vuex = extractVuexSummary(cand);
+        if (vuex) break;
+      }
+      return { pinia, vuex };
+    }
+
+    // 全局状态采集（含 window 注入态与 Pinia / Vuex 状态摘要）
     let globalState: Record<string, unknown> | undefined;
+    const collected: Record<string, unknown> = {};
     if (w) {
       const globalKeys = [
         "__NEXT_DATA__",
@@ -655,7 +741,6 @@ export function runMainWorldFrameworkStateProbe(): MainWorldFrameworkStateResult
         "__store__",
         "__data__",
       ];
-      const collected: Record<string, unknown> = {};
       for (const key of globalKeys) {
         try {
           const val = w[key];
@@ -666,9 +751,14 @@ export function runMainWorldFrameworkStateProbe(): MainWorldFrameworkStateResult
           collected[key] = "[UNSERIALIZABLE]";
         }
       }
-      if (Object.keys(collected).length > 0) {
-        globalState = collected;
-      }
+    }
+
+    const detectedStores = detectVueStores();
+    if (detectedStores.pinia) collected.$pinia = detectedStores.pinia;
+    if (detectedStores.vuex) collected.$store = detectedStores.vuex;
+
+    if (Object.keys(collected).length > 0) {
+      globalState = collected;
     }
 
     const res: MainWorldFrameworkStateResult = {};

@@ -29,9 +29,6 @@
   "backToRecord": {
     "message": "返回录制"
   },
-  "refreshList": {
-    "message": "刷新列表"
-  },
   "cleanupExpired": {
     "message": "清空历史记录"
   },
@@ -46,18 +43,6 @@
   },
   "recording": {
     "message": "正在录制"
-  },
-  "recordingOtherTabBanner": {
-    "message": "正在录制其他标签页：【$TAB_TITLE$】 ($DURATION$)",
-    "description": "非录制标签页打开时显示的冲突提示横幅",
-    "placeholders": {
-      "tab_title": {
-        "content": "$1"
-      },
-      "duration": {
-        "content": "$2"
-      }
-    }
   },
   "switchToRecordingTab": {
     "message": "切换至录制标签页"
@@ -320,26 +305,8 @@
   "responseBodiesNeedNetwork": {
     "message": "响应正文需要开启网络录制"
   },
-  "fullResponseBody": {
-    "message": "完整正文（无截断）"
-  },
-  "fullResponseBodyNeedsBodies": {
-    "message": "完整正文需要开启响应正文录制"
-  },
   "frameworkStates": {
     "message": "框架状态"
-  },
-  "videoQuality": {
-    "message": "录像质量"
-  },
-  "videoQualityHigh": {
-    "message": "高清（体积较大）"
-  },
-  "videoQualityBalanced": {
-    "message": "均衡"
-  },
-  "videoQualitySmall": {
-    "message": "省空间（画质较低）"
   },
   "privacyModeLabel": {
     "message": "脱敏模式"
@@ -379,12 +346,6 @@
   },
   "saving": {
     "message": "保存中..."
-  },
-  "stopAndExport": {
-    "message": "结束并导出 AI Prompt"
-  },
-  "stopAndDiscard": {
-    "message": "结束并丢弃"
   },
   "discardRecording": {
     "message": "丢弃"
@@ -437,9 +398,6 @@
   "previewTitle": {
     "message": "Bug Lens 预览分析"
   },
-  "exportPackage": {
-    "message": "导出证据包"
-  },
   "exportReport": {
     "message": "导出离线报告"
   },
@@ -449,17 +407,11 @@
   "renameSession": {
     "message": "重命名会话"
   },
-  "renameSessionPlaceholder": {
-    "message": "输入会话名称…"
-  },
   "clickToRename": {
     "message": "点击修改会话名称"
   },
   "renameFailed": {
     "message": "重命名失败"
-  },
-  "originalPage": {
-    "message": "原网页"
   },
   "save": {
     "message": "保存"
@@ -488,17 +440,8 @@
   "evidenceBatchWriteError": {
     "message": "证据批量写入事务出错"
   },
-  "evidenceSummary": {
-    "message": "证据概览"
-  },
   "markIssue": {
     "message": "标记截图"
-  },
-  "pauseRecording": {
-    "message": "暂停"
-  },
-  "resumeRecording": {
-    "message": "继续"
   },
   "resumeSessionNotFound": {
     "message": "未找到中断会话 (SESSION_NOT_FOUND: $ID$)",
@@ -537,9 +480,6 @@
         "content": "$1"
       }
     }
-  },
-  "widgetToolbarStopTooltipNoKey": {
-    "message": "结束录制并复制 AI Prompt"
   },
   "widgetBubbleGotIt": {
     "message": "开始操作"
@@ -591,9 +531,6 @@
   "shortcut": {
     "message": "快捷键"
   },
-  "popupTitle": {
-    "message": "Bug Lens"
-  },
   "recordingStarting": {
     "message": "正在启动录制…"
   },
@@ -620,12 +557,6 @@
   },
   "delete": {
     "message": "删除"
-  },
-  "deleteSessionConfirm": {
-    "message": "删除会话及其全部本地证据？此操作不可恢复。"
-  },
-  "clearHistoryConfirm": {
-    "message": "确定要清空全部历史记录吗？（已完成的记录将被全量删除，此操作不可恢复）"
   },
   "clearHistoryFailed": {
     "message": "清空历史失败"
@@ -806,9 +737,6 @@
   },
   "generatePlaywrightTitle": {
     "message": "生成 Playwright 自动化测试脚本草稿"
-  },
-  "loadingMedia": {
-    "message": "正在读取媒体分片…"
   },
   "restoreIssues": {
     "message": "恢复已删除现场"
@@ -1055,12 +983,6 @@
   },
   "copyCurl": {
     "message": "复制 cURL"
-  },
-  "curlCopied": {
-    "message": "已复制 cURL"
-  },
-  "curlCopiedNotify": {
-    "message": "已复制 cURL 命令到剪贴板"
   },
   "snippetTargetLabel": {
     "message": "目标格式:"
@@ -1555,15 +1477,6 @@
   "issueRemoveExpected": {
     "message": "移除预期"
   },
-  "issueExpectedPlaceholder": {
-    "message": "预期：例如应显示成功提示"
-  },
-  "issueNoteLabel": {
-    "message": "补充说明 (可选) · 前因、复现步骤、影响范围"
-  },
-  "issueNotePlaceholder": {
-    "message": "补充上下文"
-  },
   "issueSaveContinue": {
     "message": "保存并继续 (Enter)"
   },
@@ -1923,9 +1836,6 @@
   "screenshotStorageLimitReached": {
     "message": "已达到会话存储上限，未保存更多点击截图。"
   },
-  "screenshotMarkFailed": {
-    "message": "截图标记失败"
-  },
   "iframeCaptureUnsupported": {
     "message": "该区域为内嵌页面（iframe），暂不支持点击截图，操作日志已记录"
   },
@@ -2099,14 +2009,6 @@
   "mediaAlreadyRecording": {
     "message": "媒体录制已在进行中 (MEDIA_ALREADY_RECORDING)"
   },
-  "mediaChunkWriteFailed": {
-    "message": "媒体分片写入失败：$REASON$",
-    "placeholders": {
-      "reason": {
-        "content": "$1"
-      }
-    }
-  },
   "mediaDataChunkWriteFailed": {
     "message": "媒体数据块写入失败 (MEDIA_CHUNK_WRITE_FAILED:$reasons$)",
     "placeholders": {
@@ -2128,9 +2030,6 @@
   },
   "mediaStorageLimitReached": {
     "message": "已停止录像以遵守单会话大小限制。"
-  },
-  "mediaTrackEndedUnexpectedly": {
-    "message": "媒体轨道意外结束"
   },
   "clipboardPermissionDenied": {
     "message": "浏览器未授予剪贴板权限"
@@ -2439,9 +2338,6 @@
   "openChromeShortcuts": {
     "message": "前往 Chrome 快捷键设置"
   },
-  "saveSettings": {
-    "message": "保存设置"
-  },
   "resetDefaults": {
     "message": "恢复默认值"
   },
@@ -2450,9 +2346,6 @@
   },
   "savedSuccess": {
     "message": "已自动保存"
-  },
-  "autoSaveActive": {
-    "message": "实时保存中"
   },
   "createTicket": {
     "message": "提工单"

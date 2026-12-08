@@ -2,7 +2,7 @@ import { TraceMap, originalPositionFor } from "@jridgewell/trace-mapping";
 import type { SourceMappedLocation } from "../../shared/protocol.js";
 import {
   normalizeSourcePath,
-  extractSnippetWindow,
+  extractSnippetFromLines,
 } from "./source-snippet-slicer.js";
 
 export interface QueryLocation {
@@ -12,6 +12,8 @@ export interface QueryLocation {
 
 export class TraceMappingEngine {
   private tracer: TraceMap;
+  private sourceIndexByName = new Map<string, number>();
+  private sourceLinesCache = new Map<number, string[]>();
 
   constructor(sourceMapJsonOrString: any) {
     this.tracer = new TraceMap(
@@ -19,6 +21,14 @@ export class TraceMappingEngine {
         ? JSON.parse(sourceMapJsonOrString)
         : sourceMapJsonOrString
     );
+    if (this.tracer.sources) {
+      for (let i = 0; i < this.tracer.sources.length; i++) {
+        const src = this.tracer.sources[i];
+        if (src && !this.sourceIndexByName.has(src)) {
+          this.sourceIndexByName.set(src, i);
+        }
+      }
+    }
   }
 
   public resolve(
@@ -47,22 +57,31 @@ export class TraceMappingEngine {
       const originalColumn = pos.column != null ? pos.column + 1 : undefined;
       const originalFunctionName = pos.name || undefined;
 
-      let sourceContent: string | null = null;
-      if (this.tracer.sources && this.tracer.sourcesContent) {
-        const sourceIndex = this.tracer.sources.indexOf(pos.source);
-        if (sourceIndex !== -1 && this.tracer.sourcesContent[sourceIndex]) {
-          sourceContent = this.tracer.sourcesContent[sourceIndex];
+      let sourceLines: string[] | undefined;
+      if (this.tracer.sourcesContent) {
+        const sourceIndex = this.sourceIndexByName.get(pos.source);
+        if (sourceIndex !== undefined) {
+          sourceLines = this.sourceLinesCache.get(sourceIndex);
+          if (!sourceLines) {
+            const raw = this.tracer.sourcesContent[sourceIndex];
+            if (raw) {
+              sourceLines = raw.split(/\r?\n/);
+              this.sourceLinesCache.set(sourceIndex, sourceLines);
+            }
+          }
         }
       }
 
-      const sourceSnippet = extractSnippetWindow(
-        sourceContent,
-        originalLine,
-        cleanFile,
-        originalColumn,
-        snippetLinesBefore,
-        snippetLinesAfter
-      );
+      const sourceSnippet = sourceLines
+        ? extractSnippetFromLines(
+            sourceLines,
+            originalLine,
+            cleanFile,
+            originalColumn,
+            snippetLinesBefore,
+            snippetLinesAfter
+          )
+        : undefined;
 
       return {
         resolved: true,

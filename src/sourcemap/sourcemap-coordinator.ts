@@ -32,7 +32,7 @@ export interface EnrichOptions {
  */
 function toEpochMs(v: number | undefined): number {
   if (!v) return 0;
-  return v > 1e12 ? v / 1000 : v;
+  return v > 1e14 ? v / 1000 : v;
 }
 
 /**
@@ -359,15 +359,6 @@ export class SourceMapCoordinator {
 
       const initiator = entry.initiator;
       if (!initiator) continue;
-
-      if (initiator.url && initiator.lineNumber !== undefined) {
-        registerItem(
-          `net:${entry.id}:initiator:top`,
-          initiator.url,
-          initiator.lineNumber + 1,
-          (initiator.columnNumber ?? 0) + 1
-        );
-      }
 
       if (
         initiator.concise?.topFrame?.url &&

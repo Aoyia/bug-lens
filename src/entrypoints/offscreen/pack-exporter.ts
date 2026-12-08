@@ -10,12 +10,20 @@ import {
 import { loadStaticReportAssets } from "../../preview/static-report-assets";
 import { buildExportManifest } from "../../export/export-manifest";
 import {
+  createTemporaryArchive,
+  type TemporaryArchive,
+} from "../../export/archive-destination";
+import {
   writeEvidenceArchive,
   type ArchiveFile,
 } from "../../export/export-pipeline";
 import { buildSessionReportFilename } from "../../shared/export-filename";
 import { loadAppSettings } from "../../shared/settings";
-import { DEFAULT_THEME, normalizeTheme, type ThemeId } from "../../shared/theme";
+import {
+  DEFAULT_THEME,
+  normalizeTheme,
+  type ThemeId,
+} from "../../shared/theme";
 import type { PerfReportData } from "../../shared/dev-profiler";
 import type {
   ExportTraceContext,
@@ -23,14 +31,63 @@ import type {
   Stage4Metrics,
 } from "../../export/export-trace";
 
+const EXPORT_AUTO_RELEASE_MS = 60_000;
+
+type ActiveExportHandle = {
+  blobUrl: string;
+  archive: TemporaryArchive;
+  timer: ReturnType<typeof setTimeout>;
+};
+
+const activeExports = new Map<string, ActiveExportHandle>();
+
+/** 释放单次静默导出持有的 Blob URL 与 OPFS 临时归档，防止大包常驻泄漏。 */
+export async function releaseExport(exportId: string): Promise<void> {
+  const handle = activeExports.get(exportId);
+  if (!handle) return;
+  activeExports.delete(exportId);
+  clearTimeout(handle.timer);
+  try {
+    URL.revokeObjectURL(handle.blobUrl);
+  } catch {
+    // 测试或非浏览器上下文下忽略异常
+  }
+  await handle.archive.cleanup().catch(() => undefined);
+}
+
+/** 注册静默导出句柄，支持显式释放与超时安全自动清理。 */
+export function registerTemporaryExportHandle(
+  blobUrl: string,
+  archive: TemporaryArchive,
+  autoReleaseMs = EXPORT_AUTO_RELEASE_MS
+): string {
+  const exportId = crypto.randomUUID();
+  const timer = setTimeout(() => {
+    void releaseExport(exportId);
+  }, autoReleaseMs);
+  (timer as { unref?: () => void }).unref?.();
+  activeExports.set(exportId, { blobUrl, archive, timer });
+  return exportId;
+}
+
+/** 仅供测试查验未释放的导出句柄数。 */
+export function getActiveExportCountForTesting(): number {
+  return activeExports.size;
+}
+
 export async function exportPack(
   payload: {
     sessionId: string;
     traceContext?: ExportTraceContext;
     promptSettings?: ClipboardPromptSettings;
   },
-  precomputedMediaIntegrity?: { byteLength: number; sha256: string }
+  precomputedMediaIntegrity?: { byteLength: number; sha256: string },
+  deps?: {
+    createArchive?: typeof createTemporaryArchive;
+    autoReleaseMs?: number;
+  }
 ): Promise<{
+  exportId: string;
   prompt: string;
   ticketTemplate?: string;
   ticketHtml?: string;
@@ -108,47 +165,50 @@ export async function exportPack(
   const t1 = performance.now();
   const queryTimeMs = t1 - t0;
 
-  const zipChunks: Uint8Array[] = [];
-  const sink = {
-    write: async (chunk: Uint8Array) => {
-      zipChunks.push(chunk);
-    },
-    close: async () => {},
-    abort: async () => {},
-  };
-
+  const createArchive = deps?.createArchive ?? createTemporaryArchive;
+  const archive = await createArchive(filename);
   let collectedPerfReport: PerfReportData | undefined;
 
-  // 4. 流式 ZIP 封包与哈希管线 (Stage 4)
-  const progress = await writeEvidenceArchive({
-    files: packageFiles as ArchiveFile[],
-    sessionId: payload.sessionId,
-    mediaSource: db,
-    sink,
-    precomputedMediaIntegrity,
-    onPerfReport: (report) => {
-      collectedPerfReport = report;
-    },
-    createManifest: (integrity) => ({
-      name: "manifest.json",
-      data: new TextEncoder().encode(
-        JSON.stringify(
-          buildExportManifest(snapshot.session, integrity),
-          null,
-          2
-        )
-      ),
-    }),
-  });
+  let progress: Awaited<ReturnType<typeof writeEvidenceArchive>>;
+  let blobUrl: string;
+  try {
+    // 4. 流式 ZIP 封包与哈希管线 (Stage 4)：直接流式写入 OPFS/临时归档，避免整包驻留内存
+    progress = await writeEvidenceArchive({
+      files: packageFiles as ArchiveFile[],
+      sessionId: payload.sessionId,
+      mediaSource: db,
+      sink: archive.sink,
+      precomputedMediaIntegrity,
+      onPerfReport: (report) => {
+        collectedPerfReport = report;
+      },
+      createManifest: (integrity) => ({
+        name: "manifest.json",
+        data: new TextEncoder().encode(
+          JSON.stringify(
+            buildExportManifest(snapshot.session, integrity),
+            null,
+            2
+          )
+        ),
+      }),
+    });
+    const zipFile = await archive.getFile();
+    // 生成可下载的 Blob URL，交由后台侧触发下载并在完成后立即释放
+    blobUrl = URL.createObjectURL(zipFile);
+  } catch (err) {
+    await archive.cleanup().catch(() => undefined);
+    throw err;
+  }
 
   const t2 = performance.now();
   const packTimeMs = t2 - t1;
 
-  const zipBlob = new Blob(zipChunks as BlobPart[], {
-    type: "application/zip",
-  });
-  // 生成可下载的 Blob URL，交由后台侧触发下载
-  const blobUrl = URL.createObjectURL(zipBlob);
+  const exportId = registerTemporaryExportHandle(
+    blobUrl,
+    archive,
+    deps?.autoReleaseMs ?? EXPORT_AUTO_RELEASE_MS
+  );
 
   const traceContext = payload.traceContext;
   if (traceContext) {
@@ -159,6 +219,7 @@ export async function exportPack(
   }
 
   return {
+    exportId,
     prompt,
     ticketTemplate: ticketBundle.markdown,
     ticketHtml: ticketBundle.html,

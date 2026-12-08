@@ -1,7 +1,9 @@
 import {
   DEFAULT_RECORDING_OPTIONS,
   VIDEO_BITRATE_BY_COMPRESSION,
-} from "../domain/storage-policy";
+} from "./recording-defaults";
+
+export const DIAGNOSTICS_STORAGE_KEY = "bug_lens_diagnostics";
 import type { LanguagePreference } from "./i18n";
 import { getLanguagePreference } from "./i18n";
 import { type ThemeId, DEFAULT_THEME, normalizeTheme } from "./theme";

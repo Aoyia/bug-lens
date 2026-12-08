@@ -463,3 +463,74 @@ test("路由: framework/state 通过 MAIN world 探针补齐 snapshot 与 global
   assert.equal(emptyRes.stored, false);
   assert.equal(savedStates.length, 1);
 });
+
+test("路由: 子帧 interaction/candidate 不重复发 activity-ping，且直接 ping 后 1500ms 内 confirmed 不重复转发", async () => {
+  const { runtime } = createTestRuntime();
+  const { handlers } = installChromeMock();
+  const forwardedPings: Array<{ tabId: number; msg: any }> = [];
+  handlers.tabsSendMessage = async (tabId: number, msg: any) => {
+    if (msg?.type === "content/activity-ping") {
+      forwardedPings.push({ tabId, msg });
+    }
+    return {};
+  };
+
+  const childSender = {
+    tab: { id: 42 },
+    frameId: 3,
+  } as chrome.runtime.MessageSender;
+
+  // 1. 子帧 interaction/candidate 不应发送冗余 activity-ping
+  await runtime.handleMessage(
+    message("interaction/candidate", {
+      interaction: {
+        id: "i-sub-1",
+        sessionId: "sess-1",
+        kind: "click",
+        status: "candidate",
+        target: { selector: ".btn", label: "Btn" },
+        screenshot: { status: "unavailable" },
+      },
+    }),
+    childSender
+  );
+  assert.equal(forwardedPings.length, 0);
+
+  // 2. 子帧无前置直接 ping 时，interaction/confirmed 仍向主帧补发 1 次
+  await runtime.handleMessage(
+    message("interaction/confirmed", {
+      interaction: {
+        id: "i-sub-1",
+        sessionId: "sess-1",
+        kind: "click",
+        status: "confirmed",
+        target: { selector: ".btn", label: "Btn" },
+        screenshot: { status: "unavailable" },
+      },
+    }),
+    childSender
+  );
+  assert.equal(forwardedPings.length, 1);
+
+  // 3. 子帧已通过 IframeActivityReporter 发送 content/activity-ping 后，紧随其后的 confirmed 不再重复转发
+  await runtime.handleMessage(
+    message("content/activity-ping", { timestamp: Date.now() }),
+    childSender
+  );
+  assert.equal(forwardedPings.length, 2);
+
+  await runtime.handleMessage(
+    message("interaction/confirmed", {
+      interaction: {
+        id: "i-sub-2",
+        sessionId: "sess-1",
+        kind: "click",
+        status: "confirmed",
+        target: { selector: ".btn", label: "Btn" },
+        screenshot: { status: "unavailable" },
+      },
+    }),
+    childSender
+  );
+  assert.equal(forwardedPings.length, 2);
+});

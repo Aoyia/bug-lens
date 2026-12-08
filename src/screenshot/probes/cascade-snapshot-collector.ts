@@ -22,140 +22,193 @@ const INHERITABLE_PROPERTIES = new Set([
   "cursor",
 ]);
 
+const MAX_NESTED_RULE_DEPTH = 10;
+
+interface RawRuleEntry {
+  sheetId: string;
+  selectorText: string;
+  rule: CSSStyleRule;
+}
+
 interface RuleIndexBucket {
-  byClass: Map<string, CascadeRuleSource[]>;
-  byId: Map<string, CascadeRuleSource[]>;
-  byTag: Map<string, CascadeRuleSource[]>;
-  universal: CascadeRuleSource[];
-  // 专门用于祖先节点查找的桶（规则中包含 INHERITABLE_PROPERTIES 属性）
-  inheritableByClass: Map<string, CascadeRuleSource[]>;
-  inheritableById: Map<string, CascadeRuleSource[]>;
-  inheritableByTag: Map<string, CascadeRuleSource[]>;
-  inheritableUniversal: CascadeRuleSource[];
+  byClass: Map<string, RawRuleEntry[]>;
+  byId: Map<string, RawRuleEntry[]>;
+  byTag: Map<string, RawRuleEntry[]>;
+  universal: RawRuleEntry[];
 }
 
-function extractKeySelector(selectorText: string): string {
-  // 处理 CSS 选择器组 (逗号分割)，针对每个选择器取 key 选择器
-  const selectors = selectorText.split(",");
-  const keys: string[] = [];
+function addToMap(
+  map: Map<string, RawRuleEntry[]>,
+  key: string,
+  entry: RawRuleEntry
+): void {
+  let list = map.get(key);
+  if (!list) {
+    list = [];
+    map.set(key, list);
+  }
+  list.push(entry);
+}
+
+/** 按逗号拆分子选择器，按最具选择性的 key selector 投入分桶（延迟序列化 styleProps/cssText） */
+function indexRawRule(entry: RawRuleEntry, bucket: RuleIndexBucket): void {
+  const selectors = entry.selectorText.split(",");
   for (let i = 0; i < selectors.length; i++) {
-    const parts = selectors[i].trim().split(/[\s>+~]+/);
-    const lastPart = parts[parts.length - 1] || selectors[i];
-    keys.push(lastPart.split(":")[0]);
-  }
-  return keys.join(" ");
-}
-
-function buildRuleBucket(rules: CascadeRuleSource[]): RuleIndexBucket {
-  const bucket: RuleIndexBucket = {
-    byClass: new Map(),
-    byId: new Map(),
-    byTag: new Map(),
-    universal: [],
-    inheritableByClass: new Map(),
-    inheritableById: new Map(),
-    inheritableByTag: new Map(),
-    inheritableUniversal: [],
-  };
-
-  const addToMap = (
-    map: Map<string, CascadeRuleSource[]>,
-    key: string,
-    rule: CascadeRuleSource
-  ) => {
-    let list = map.get(key);
-    if (!list) {
-      list = [];
-      map.set(key, list);
-    }
-    list.push(rule);
-  };
-
-  for (const rule of rules) {
-    let hasInheritable = false;
-    for (const propName of Object.keys(rule.styleProps)) {
-      if (INHERITABLE_PROPERTIES.has(propName.toLowerCase())) {
-        hasInheritable = true;
-        break;
-      }
+    const rawSel = selectors[i].trim();
+    if (!rawSel) continue;
+    if (rawSel.includes("(")) {
+      bucket.universal.push(entry);
+      continue;
     }
 
-    const keySel = extractKeySelector(rule.selectorText);
-    const idMatch = keySel.match(/#([\w-]+)/);
-    const classMatches = keySel.match(/\.([\w-]+)/g);
-    const tagMatch = keySel.match(/^[a-zA-Z0-9]+/);
-
-    let indexed = false;
+    const parts = rawSel.split(/[\s>+~]+/);
+    const lastPart = (parts[parts.length - 1] || rawSel).split(":")[0];
+    const idMatch = lastPart.match(/#([\w-]+)/);
     if (idMatch) {
-      const id = idMatch[1];
-      addToMap(bucket.byId, id, rule);
-      if (hasInheritable) addToMap(bucket.inheritableById, id, rule);
-      indexed = true;
+      addToMap(bucket.byId, idMatch[1], entry);
+      continue;
     }
-    if (classMatches) {
-      for (const cls of classMatches) {
-        const className = cls.slice(1);
-        addToMap(bucket.byClass, className, rule);
-        if (hasInheritable)
-          addToMap(bucket.inheritableByClass, className, rule);
-      }
-      indexed = true;
+    const classMatch = lastPart.match(/\.([\w-]+)/);
+    if (classMatch) {
+      addToMap(bucket.byClass, classMatch[1], entry);
+      continue;
     }
+    const tagMatch = lastPart.match(/^([a-zA-Z][\w-]*)/);
     if (tagMatch) {
-      const tag = tagMatch[0].toLowerCase();
-      addToMap(bucket.byTag, tag, rule);
-      if (hasInheritable) addToMap(bucket.inheritableByTag, tag, rule);
-      indexed = true;
+      addToMap(bucket.byTag, tagMatch[1].toLowerCase(), entry);
+      continue;
     }
-
-    if (!indexed) {
-      bucket.universal.push(rule);
-      if (hasInheritable) bucket.inheritableUniversal.push(rule);
-    }
+    bucket.universal.push(entry);
   }
-
-  return bucket;
 }
 
 function getCandidateRules(
   el: Element,
-  bucket: RuleIndexBucket,
-  isAncestorOnly: boolean
-): CascadeRuleSource[] {
-  const candidateSet = new Set<CascadeRuleSource>();
-  const byClass = isAncestorOnly ? bucket.inheritableByClass : bucket.byClass;
-  const byId = isAncestorOnly ? bucket.inheritableById : bucket.byId;
-  const byTag = isAncestorOnly ? bucket.inheritableByTag : bucket.byTag;
-  const universal = isAncestorOnly
-    ? bucket.inheritableUniversal
-    : bucket.universal;
-
-  if (el.id && byId.has(el.id)) {
-    const list = byId.get(el.id)!;
+  bucket: RuleIndexBucket
+): RawRuleEntry[] {
+  const candidateSet = new Set<RawRuleEntry>();
+  const addList = (list?: RawRuleEntry[]) => {
+    if (!list) return;
     for (let i = 0; i < list.length; i++) candidateSet.add(list[i]);
-  }
+  };
+
+  if (el.id) addList(bucket.byId.get(el.id));
 
   if (el.classList && el.classList.length > 0) {
     for (let i = 0; i < el.classList.length; i++) {
-      const cls = el.classList[i];
-      if (byClass.has(cls)) {
-        const list = byClass.get(cls)!;
-        for (let j = 0; j < list.length; j++) candidateSet.add(list[j]);
-      }
+      addList(bucket.byClass.get(el.classList[i]));
     }
+  } else if (el.className && typeof el.className === "string") {
+    const classes = el.className.trim().split(/\s+/).filter(Boolean);
+    for (let i = 0; i < classes.length; i++)
+      addList(bucket.byClass.get(classes[i]));
   }
 
   const tagName = el.tagName ? el.tagName.toLowerCase() : "";
-  if (tagName && byTag.has(tagName)) {
-    const list = byTag.get(tagName)!;
-    for (let i = 0; i < list.length; i++) candidateSet.add(list[i]);
-  }
-
-  for (let i = 0; i < universal.length; i++) {
-    candidateSet.add(universal[i]);
-  }
-
+  if (tagName) addList(bucket.byTag.get(tagName));
+  addList(bucket.universal);
   return Array.from(candidateSet);
+}
+
+/** 构造合法的元素 CSS 选择器（清洗多空格 className，避免产出 ..foo 或孤立 .） */
+function buildElementSelector(el: Element): string {
+  if (el.id) return `#${el.id}`;
+  const tagName = el.tagName ? el.tagName.toLowerCase() : "";
+  if (el.className && typeof el.className === "string") {
+    const classes = el.className.trim().split(/\s+/).filter(Boolean);
+    if (classes.length > 0) return `.${classes.join(".")}`;
+  }
+  return tagName;
+}
+
+const isStyleRule = (rule: CSSRule): rule is CSSStyleRule =>
+  (typeof CSSStyleRule !== "undefined" && rule instanceof CSSStyleRule) ||
+  (typeof (rule as any)?.selectorText === "string" &&
+    Boolean((rule as any)?.style) &&
+    (rule as any).type !== 7);
+
+const isKeyframesRule = (rule: CSSRule): boolean =>
+  (typeof CSSKeyframesRule !== "undefined" &&
+    rule instanceof CSSKeyframesRule) ||
+  (rule as any)?.type === 7;
+
+const isMediaRule = (rule: CSSRule): boolean =>
+  (typeof CSSMediaRule !== "undefined" && rule instanceof CSSMediaRule) ||
+  (rule as any)?.type === 4 ||
+  (Boolean((rule as any)?.media) && Boolean((rule as any)?.cssRules));
+
+const isSupportsRule = (rule: CSSRule): boolean =>
+  (typeof CSSSupportsRule !== "undefined" && rule instanceof CSSSupportsRule) ||
+  (rule as any)?.type === 12;
+
+/** 递归展开顶层及 @media / @layer / @supports / @container 嵌套 CSSRuleList */
+function collectRawRulesRecursive(
+  cssRules: ArrayLike<CSSRule>,
+  sheetId: string,
+  bucket: RuleIndexBucket,
+  depth = 0
+): void {
+  if (!cssRules || depth > MAX_NESTED_RULE_DEPTH) return;
+
+  for (let i = 0; i < cssRules.length; i++) {
+    const rule = cssRules[i];
+    if (!rule || isKeyframesRule(rule)) continue;
+
+    if (isStyleRule(rule)) {
+      if (rule.selectorText) {
+        indexRawRule(
+          { sheetId, selectorText: rule.selectorText, rule },
+          bucket
+        );
+      }
+      continue;
+    }
+
+    const nestedRules = (rule as any).cssRules as
+      ArrayLike<CSSRule> | undefined;
+    if (!nestedRules || typeof nestedRules.length !== "number") continue;
+
+    if (isMediaRule(rule)) {
+      const mediaText =
+        (rule as any).conditionText || (rule as any).media?.mediaText;
+      if (
+        mediaText &&
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function"
+      ) {
+        try {
+          if (!window.matchMedia(mediaText).matches) continue;
+        } catch {}
+      }
+    } else if (isSupportsRule(rule)) {
+      const condText = (rule as any).conditionText;
+      if (
+        condText &&
+        typeof CSS !== "undefined" &&
+        typeof CSS.supports === "function"
+      ) {
+        try {
+          if (!CSS.supports(condText)) continue;
+        } catch {}
+      }
+    }
+
+    collectRawRulesRecursive(nestedRules, sheetId, bucket, depth + 1);
+  }
+}
+
+function extractStyleProps(
+  style: CSSStyleDeclaration,
+  inheritableOnly = false
+): Record<string, string> {
+  const props: Record<string, string> = {};
+  for (let j = 0; j < style.length; j++) {
+    const name = style[j];
+    if (!inheritableOnly || INHERITABLE_PROPERTIES.has(name.toLowerCase())) {
+      props[name] = style.getPropertyValue(name);
+    }
+  }
+  return props;
 }
 
 export interface CollectCascadeOptions {
@@ -167,79 +220,96 @@ export interface CollectCascadeOptions {
 export function collectCascadeIndex(
   options: CollectCascadeOptions = {}
 ): CascadeIndex {
-  const sheets: CascadeSheetSource[] = [];
-  const rules: CascadeRuleSource[] = [];
-  const elements: CascadeElementRef[] = [];
-  const perPropertyMap: Record<string, CascadePropertySource[]> = {};
+  const emptyResult = (): CascadeIndex => ({
+    sheets: [],
+    rules: [],
+    elements: [],
+    perProperty: {},
+    meta: {
+      sheetCount: 0,
+      ruleCount: 0,
+      elementCount: 0,
+      capturedAtEpochMs: Date.now(),
+    },
+  });
 
-  if (typeof document === "undefined") {
-    return {
-      sheets: [],
-      rules: [],
-      elements: [],
-      perProperty: {},
-      meta: {
-        sheetCount: 0,
-        ruleCount: 0,
-        elementCount: 0,
-        capturedAtEpochMs: Date.now(),
-      },
-    };
+  if (typeof document === "undefined") return emptyResult();
+
+  // 1. 先确定选区目标元素；无目标时跳过全页 CSSOM 扫描
+  const targetElements: Element[] = [];
+  if (options.elements && options.elements.length > 0) {
+    targetElements.push(...options.elements);
+  } else if (options.domTree) {
+    const uniqueSelectors = new Set([
+      ...options.domTree.anchors.map((a) => a.selector),
+      ...options.domTree.leaves.map((l) => l.selector),
+    ]);
+    for (const sel of uniqueSelectors) {
+      try {
+        const el = document.querySelector(sel);
+        if (el) targetElements.push(el);
+      } catch {}
+    }
   }
+  if (targetElements.length === 0) return emptyResult();
+
+  // 2. 遍历 styleSheets，递归展开嵌套规则并建轻量分桶（零提前序列化）
+  const sheetById = new Map<string, CascadeSheetSource>();
+  const ruleBucket: RuleIndexBucket = {
+    byClass: new Map(),
+    byId: new Map(),
+    byTag: new Map(),
+    universal: [],
+  };
 
   let sheetCounter = 0;
-  let ruleCounter = 0;
-
-  // 1. 遍历所有 styleSheets
-  const styleSheetList = Array.from(document.styleSheets || []);
-  for (const sheet of styleSheetList) {
+  for (const sheet of Array.from(document.styleSheets || [])) {
     const sheetId = `s_${sheetCounter++}`;
     const ownerNode = sheet.ownerNode as HTMLElement | null;
-    const isInline = ownerNode?.tagName?.toLowerCase() === "style";
-    let rulesCount = 0;
     let cssRules: CSSRuleList | null = null;
-
     try {
       cssRules = sheet.cssRules;
-      rulesCount = cssRules ? cssRules.length : 0;
     } catch {
-      // 跨域样式表可能抛出 SecurityError，降级处理
-      rulesCount = 0;
+      cssRules = null;
     }
-
-    sheets.push({
+    sheetById.set(sheetId, {
       id: sheetId,
       href: sheet.href || undefined,
       ownerNodeTag: ownerNode?.tagName?.toLowerCase(),
-      rulesCount,
-      isInline,
+      rulesCount: cssRules ? cssRules.length : 0,
+      isInline: ownerNode?.tagName?.toLowerCase() === "style",
     });
-
-    if (!cssRules) continue;
-
-    for (let i = 0; i < cssRules.length; i++) {
-      const rule = cssRules[i];
-      if (typeof CSSStyleRule !== "undefined" && rule instanceof CSSStyleRule) {
-        const ruleId = `r_${ruleCounter++}`;
-        const styleProps: Record<string, string> = {};
-        for (let j = 0; j < rule.style.length; j++) {
-          const propName = rule.style[j];
-          styleProps[propName] = rule.style.getPropertyValue(propName);
-        }
-
-        rules.push({
-          id: ruleId,
-          sheetId,
-          selectorText: rule.selectorText,
-          cssText: rule.cssText,
-          styleProps,
-        });
-      }
-    }
+    if (cssRules) collectRawRulesRecursive(cssRules, sheetId, ruleBucket, 0);
   }
 
-  // 2. 构建规则快速索引桶 Bucket
-  const ruleBucket = buildRuleBucket(rules);
+  // 3. 仅对实际命中目标元素或祖先可继承属性的规则延迟序列化
+  const matchedRules: CascadeRuleSource[] = [];
+  const materializedMap = new Map<RawRuleEntry, CascadeRuleSource>();
+  const usedSheetIds = new Set<string>();
+  let ruleCounter = 0;
+
+  const materializeRule = (entry: RawRuleEntry): CascadeRuleSource => {
+    const existing = materializedMap.get(entry);
+    if (existing) return existing;
+    const materialized: CascadeRuleSource = {
+      id: `r_${ruleCounter++}`,
+      sheetId: entry.sheetId,
+      selectorText: entry.selectorText,
+      cssText: entry.rule.cssText || "",
+      styleProps: extractStyleProps(entry.rule.style, false),
+    };
+    materializedMap.set(entry, materialized);
+    matchedRules.push(materialized);
+    usedSheetIds.add(entry.sheetId);
+    return materialized;
+  };
+
+  const elements: CascadeElementRef[] = [];
+  const perPropertyMap: Record<string, CascadePropertySource[]> = {};
+  const pushProp = (prop: string, ps: CascadePropertySource) => {
+    (perPropertyMap[prop] ??= []).push(ps);
+  };
+
   const ancestorCache = new WeakMap<
     Element,
     {
@@ -248,63 +318,25 @@ export function collectCascadeIndex(
     }
   >();
 
-  // 3. 收集目标元素
-  let targetElements: Element[] = [];
-  if (options.elements && options.elements.length > 0) {
-    targetElements = options.elements;
-  } else if (options.domTree) {
-    const selectors = [
-      ...options.domTree.anchors.map((a) => a.selector),
-      ...options.domTree.leaves.map((l) => l.selector),
-    ];
-    const uniqueSelectors = Array.from(new Set(selectors));
-    for (const sel of uniqueSelectors) {
-      try {
-        const el = document.querySelector(sel);
-        if (el) targetElements.push(el);
-      } catch {
-        // 忽略非法 selector
-      }
-    }
-  }
-
   let elementCounter = 0;
   for (const el of targetElements) {
     const elId = `e_${elementCounter++}`;
     const matchedRuleIds: string[] = [];
     const tagName = el.tagName ? el.tagName.toLowerCase() : "";
-    const selector = el.id
-      ? `#${el.id}`
-      : el.className && typeof el.className === "string"
-        ? `.${el.className.split(" ").join(".")}`
-        : tagName;
+    const selector = buildElementSelector(el);
 
-    // 1) 匹配该元素的自身直属规则（使用候选规则桶替代全量 rules）
-    const candidateRules = getCandidateRules(el, ruleBucket, false);
-    for (let rIdx = 0; rIdx < candidateRules.length; rIdx++) {
-      const r = candidateRules[rIdx];
+    for (const entry of getCandidateRules(el, ruleBucket)) {
       try {
-        if (el.matches && el.matches(r.selectorText)) {
+        if (el.matches?.(entry.selectorText)) {
+          const r = materializeRule(entry);
           matchedRuleIds.push(r.id);
-
-          // 收集按属性归纳来源
-          for (const [prop, val] of Object.entries(r.styleProps)) {
-            if (!perPropertyMap[prop]) {
-              perPropertyMap[prop] = [];
-            }
-            perPropertyMap[prop].push({
-              property: prop,
-              value: val,
-              sourceRuleId: r.id,
-            });
+          for (const [prop, value] of Object.entries(r.styleProps)) {
+            pushProp(prop, { property: prop, value, sourceRuleId: r.id });
           }
         }
-      } catch {
-        // 遇到伪类或不合法选择器时跳过
-      }
+      } catch {}
     }
 
-    // 2) 向上遍历祖先节点，抓取 Inherited Rules（带 WeakMap 缓存与继承规则桶筛选）
     const inheritedRules: CascadeInheritedRuleRef[] = [];
     let currParent = el.parentElement;
     while (
@@ -312,19 +344,10 @@ export function collectCascadeIndex(
       currParent !== document.body &&
       currParent !== document.documentElement
     ) {
-      // 命中 WeakMap 缓存
-      if (ancestorCache.has(currParent)) {
-        const cached = ancestorCache.get(currParent)!;
-        for (let i = 0; i < cached.inheritedRules.length; i++) {
-          inheritedRules.push(cached.inheritedRules[i]);
-        }
-        for (let i = 0; i < cached.propertySources.length; i++) {
-          const ps = cached.propertySources[i];
-          if (!perPropertyMap[ps.property]) {
-            perPropertyMap[ps.property] = [];
-          }
-          perPropertyMap[ps.property].push(ps);
-        }
+      const cached = ancestorCache.get(currParent);
+      if (cached) {
+        inheritedRules.push(...cached.inheritedRules);
+        for (const ps of cached.propertySources) pushProp(ps.property, ps);
         currParent = currParent.parentElement;
         continue;
       }
@@ -332,44 +355,27 @@ export function collectCascadeIndex(
       const parentTagName = currParent.tagName
         ? currParent.tagName.toLowerCase()
         : "";
-      const parentSelector = currParent.id
-        ? `#${currParent.id}`
-        : currParent.className && typeof currParent.className === "string"
-          ? `.${currParent.className.split(" ").join(".")}`
-          : parentTagName;
-
+      const parentSelector = buildElementSelector(currParent);
       const parentInheritedRules: CascadeInheritedRuleRef[] = [];
       const parentPropertySources: CascadePropertySource[] = [];
 
-      const ancestorCandidates = getCandidateRules(
-        currParent,
-        ruleBucket,
-        true
-      );
-      for (let rIdx = 0; rIdx < ancestorCandidates.length; rIdx++) {
-        const r = ancestorCandidates[rIdx];
+      for (const entry of getCandidateRules(currParent, ruleBucket)) {
         try {
-          if (currParent.matches && currParent.matches(r.selectorText)) {
-            const inheritedProps: Record<string, string> = {};
-            for (const [prop, val] of Object.entries(r.styleProps)) {
-              if (INHERITABLE_PROPERTIES.has(prop.toLowerCase())) {
-                inheritedProps[prop] = val;
-
+          if (currParent.matches?.(entry.selectorText)) {
+            const inheritedProps = extractStyleProps(entry.rule.style, true);
+            const propEntries = Object.entries(inheritedProps);
+            if (propEntries.length > 0) {
+              const r = materializeRule(entry);
+              for (const [prop, value] of propEntries) {
                 const ps: CascadePropertySource = {
                   property: prop,
-                  value: val,
+                  value,
                   sourceRuleId: r.id,
                   inheritedFromSelector: parentSelector,
                 };
                 parentPropertySources.push(ps);
-
-                if (!perPropertyMap[prop]) {
-                  perPropertyMap[prop] = [];
-                }
-                perPropertyMap[prop].push(ps);
+                pushProp(prop, ps);
               }
-            }
-            if (Object.keys(inheritedProps).length > 0) {
               const ruleRef: CascadeInheritedRuleRef = {
                 ancestorSelector: parentSelector,
                 ancestorTagName: parentTagName,
@@ -380,36 +386,26 @@ export function collectCascadeIndex(
               inheritedRules.push(ruleRef);
             }
           }
-        } catch {
-          // 忽略
-        }
+        } catch {}
       }
 
-      // 写入祖先 WeakMap 缓存
       ancestorCache.set(currParent, {
         inheritedRules: parentInheritedRules,
         propertySources: parentPropertySources,
       });
-
       currParent = currParent.parentElement;
     }
 
-    // 检查内联样式 style="..."
     if (
       typeof HTMLElement !== "undefined" &&
       el instanceof HTMLElement &&
-      el.style &&
-      el.style.length > 0
+      el.style?.length > 0
     ) {
       for (let k = 0; k < el.style.length; k++) {
         const prop = el.style[k];
-        const val = el.style.getPropertyValue(prop);
-        if (!perPropertyMap[prop]) {
-          perPropertyMap[prop] = [];
-        }
-        perPropertyMap[prop].push({
+        pushProp(prop, {
           property: prop,
-          value: val,
+          value: el.style.getPropertyValue(prop),
           isInline: true,
         });
       }
@@ -424,14 +420,21 @@ export function collectCascadeIndex(
     });
   }
 
+  // 4. 仅保留被命中规则引用的关联 stylesheet
+  const sheets: CascadeSheetSource[] = [];
+  for (const sheetId of usedSheetIds) {
+    const sheet = sheetById.get(sheetId);
+    if (sheet) sheets.push(sheet);
+  }
+
   return {
     sheets,
-    rules,
+    rules: matchedRules,
     elements,
     perProperty: perPropertyMap,
     meta: {
       sheetCount: sheets.length,
-      ruleCount: rules.length,
+      ruleCount: matchedRules.length,
       elementCount: elements.length,
       capturedAtEpochMs: Date.now(),
     },

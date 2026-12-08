@@ -131,4 +131,58 @@ describe("SourceMapCoordinator 算法性能优化（方案一）", () => {
     } as unknown as NetworkEntry;
     assert.equal(SourceMapCoordinator.shouldResolveNetwork(fetchApi), true);
   });
+
+  test("13 位真实毫秒时间戳时空窗口裁剪精确过滤窗口外条目", async () => {
+    const requestedUrls: string[] = [];
+    const mockClient = {
+      resolveBatch: async (items: any[]) => {
+        for (const it of items) requestedUrls.push(it.scriptUrl);
+        return {};
+      },
+    } as any;
+
+    const coordinator = new SourceMapCoordinator(mockClient);
+    const baseMs = 1733625600000; // 13 位真实毫秒时间戳 (> 1e12, < 1e14)
+
+    const result = await coordinator.enrichEntries(
+      [
+        {
+          id: "c-in",
+          sessionId: "s1",
+          level: "warning",
+          source: "console-api",
+          text: "inside window",
+          createdAt: baseMs - 1000, // 窗口内（scene 5s 窗口）
+          url: "https://example.com/app.js",
+          lineNumber: 1,
+          columnNumber: 1,
+        } as any,
+        {
+          id: "c-out",
+          sessionId: "s1",
+          level: "warning",
+          source: "console-api",
+          text: "outside window",
+          createdAt: baseMs - 60_000, // 窗口外 60 秒，必须过滤
+          url: "https://example.com/other.js",
+          lineNumber: 2,
+          columnNumber: 1,
+        } as any,
+      ],
+      [],
+      {
+        issueScenes: [
+          {
+            id: "scene-1",
+            sessionId: "s1",
+            observedAtEpochMs: baseMs,
+          } as any,
+        ],
+        sceneWindowMs: 5000,
+      }
+    );
+
+    assert.equal(result.consoleEntries.length, 2);
+    assert.deepEqual(requestedUrls, ["https://example.com/app.js"]);
+  });
 });

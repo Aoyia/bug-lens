@@ -506,195 +506,35 @@
               <div id="interactions" class="list large-list"></div>
             </div>
 
-            <!-- Tab 面板 3：Console 日志 (单卡片整合) -->
+            <!-- Tab 面板 3–6：由 Preact 按需挂载 -->
             <div
               id="tab-pane-console"
               class="zen-tab-pane"
               hidden
               role="tabpanel"
               aria-labelledby="tab-btn-console"
-            >
-              <div class="integrated-card-panel">
-                <div class="integrated-panel-header">
-                  <select id="console-level-filter" class="panel-filter-select">
-                    <option value="all" data-i18n="allLevels">全部级别</option>
-                    <option value="error">error</option>
-                    <option value="warning">warning</option>
-                    <option value="info">info</option>
-                    <option value="debug">debug</option>
-                  </select>
-                  <input
-                    type="text"
-                    id="console-search-input"
-                    class="panel-search-input"
-                    placeholder="搜索日志文本"
-                    data-i18n-ph="searchLogText"
-                  />
-                  <span
-                    id="console-filter-count"
-                    class="panel-filter-count"
-                  ></span>
-                </div>
-                <div id="console" class="integrated-panel-body"></div>
-              </div>
-            </div>
-
-            <!-- Tab 面板 4：Network 请求 (单卡片整合) -->
+            ></div>
             <div
               id="tab-pane-network"
               class="zen-tab-pane"
               hidden
               role="tabpanel"
               aria-labelledby="tab-btn-network"
-            >
-              <div class="integrated-card-panel">
-                <div class="integrated-panel-header">
-                  <input
-                    id="network-search-input"
-                    type="text"
-                    placeholder="按 URL 过滤"
-                    class="panel-search-input"
-                    data-i18n-ph="filterByUrl"
-                  />
-                  <span
-                    id="network-filter-count"
-                    class="panel-filter-count"
-                  ></span>
-                </div>
-                <div class="network-main-split">
-                  <div id="network" class="network-table-view"></div>
-                  <div
-                    id="network-resizer"
-                    class="network-resizer"
-                    data-i18n-title="resizerTitle"
-                    title="拖拽调整列表与详情区域高度"
-                  ></div>
-                  <div id="network-detail" class="network-detail-panel"></div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Tab 面板 5：框架状态 -->
+            ></div>
             <div
               id="tab-pane-framework"
               class="zen-tab-pane"
               hidden
               role="tabpanel"
               aria-labelledby="tab-btn-framework"
-            >
-              <div class="integrated-card-panel">
-                <div id="framework-states" class="framework-state-list"></div>
-              </div>
-            </div>
-
-            <!-- Tab 面板 6：全景瀑布流 -->
+            ></div>
             <div
               id="tab-pane-stream"
               class="zen-tab-pane"
               hidden
               role="tabpanel"
               aria-labelledby="tab-btn-stream"
-            >
-              <div class="integrated-card-panel">
-                <div class="stream-header">
-                  <div class="stream-filter-tags">
-                    <label class="stream-filter-label"
-                      ><input
-                        type="checkbox"
-                        id="stream-filter-interactions"
-                        checked
-                      />
-                      <svg
-                        width="12"
-                        height="12"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      >
-                        <path d="M3 3l7 18 3-7 7-3L3 3z"></path>
-                      </svg>
-                      <span data-i18n="filterInteractions"
-                        >交互步骤</span
-                      ></label
-                    >
-                    <label class="stream-filter-label"
-                      ><input
-                        type="checkbox"
-                        id="stream-filter-console"
-                        checked
-                      />
-                      <svg
-                        width="12"
-                        height="12"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      >
-                        <polyline points="4 17 10 11 4 5"></polyline>
-                        <line x1="12" y1="19" x2="20" y2="19"></line>
-                      </svg>
-                      <span data-i18n="consoleLogs">Console 日志</span></label
-                    >
-                    <label class="stream-filter-label"
-                      ><input
-                        type="checkbox"
-                        id="stream-filter-network"
-                        checked
-                      />
-                      <svg
-                        width="12"
-                        height="12"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      >
-                        <circle cx="12" cy="12" r="10"></circle>
-                        <line x1="2" y1="12" x2="22" y2="12"></line>
-                        <path
-                          d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"
-                        ></path>
-                      </svg>
-                      <span data-i18n="networkRequests"
-                        >Network 请求</span
-                      ></label
-                    >
-                    <label class="stream-filter-label error-chip"
-                      ><input type="checkbox" id="stream-filter-error-only" />
-                      <svg
-                        width="12"
-                        height="12"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      >
-                        <circle cx="12" cy="12" r="10"></circle>
-                        <line x1="12" y1="8" x2="12" y2="12"></line>
-                        <line x1="12" y1="16" x2="12.01" y2="16"></line>
-                      </svg>
-                      <span data-i18n="errorOnlyFilter"
-                        >仅看错误与异常</span
-                      ></label
-                    >
-                  </div>
-                </div>
-                <div
-                  id="timeline-stream-container"
-                  class="stream-timeline"
-                ></div>
-              </div>
-            </div>
+            ></div>
           </div>
         </div>
       </main>

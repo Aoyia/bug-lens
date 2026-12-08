@@ -1,15 +1,17 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
+import { performance } from "node:perf_hooks";
 import {
   collectSpatialDomTree,
   calculateNodeSemanticScore,
+  cleanText,
   detectErrorSignal,
   checkElementExposure,
   extractSelectState,
   detectFlexSqueezeRisk,
   detectTextOverflow,
   detectGridOverflow,
-  detectComponentPath,
+  findSmallestCommonAncestor,
 } from "../../src/screenshot/probes/dom-spatial-collector";
 
 function createMockElement(
@@ -457,28 +459,363 @@ describe("dom-spatial-collector 物理遮挡与曝光判定", () => {
     assert.deepEqual(treeNode.data, { useState_0: true });
   });
 
-  test("detectComponentPath 降级容错：混淆小写单字母组件名正常保留，废除误杀", () => {
-    function a() {}
-    function t() {}
+  test("cleanText 对 password 及敏感表单字段强制脱敏，不误伤普通输入框", () => {
+    const pwdInput = createMockElement("INPUT", "", {
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 30,
+    });
+    pwdInput.type = "password";
+    pwdInput.value = "MySecretP@ss123";
+    assert.equal(cleanText(pwdInput), "[REDACTED]");
 
-    const el: any = {
-      __reactFiber$test: {
-        tag: 5,
-        type: "button",
-        return: {
-          tag: 0,
-          type: a,
-          return: {
-            tag: 0,
-            type: t,
-            return: null,
-          },
-        },
+    const emptyPwdInput = createMockElement("INPUT", "", {
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 30,
+    });
+    emptyPwdInput.type = "password";
+    emptyPwdInput.value = "";
+    emptyPwdInput.placeholder = "请输入密码";
+    assert.equal(cleanText(emptyPwdInput), "请输入密码");
+
+    const tokenInput = createMockElement("INPUT", "", {
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 30,
+    });
+    tokenInput.type = "text";
+    tokenInput.name = "api_token";
+    tokenInput.value = "tok_live_987654";
+    assert.equal(cleanText(tokenInput), "[REDACTED]");
+
+    const ccInput = createMockElement("INPUT", "", {
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 30,
+    });
+    ccInput.type = "text";
+    ccInput.value = "4111-1111-1111-1111";
+    ccInput.getAttribute = (attr: string) =>
+      attr === "autocomplete" ? "cc-number" : null;
+    assert.equal(cleanText(ccInput), "[REDACTED]");
+
+    const normalInput = createMockElement("INPUT", "", {
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 30,
+    });
+    normalInput.type = "text";
+    normalInput.name = "username";
+    normalInput.value = "alice";
+    assert.equal(cleanText(normalInput), "alice");
+  });
+
+  test("单次采集 WeakMap 缓存 + 消除强制同步回流：每节点 <= 1 次 rect/style，且 probeFramework 之后 0 次布局读取", async () => {
+    const rectCalls = new Map<any, number>();
+    const styleCalls = new Map<any, number>();
+    let probeStarted = false;
+    let readsAfterProbe = 0;
+
+    const wrapCountedEl = (
+      tagName: string,
+      text: string,
+      bounds: { left: number; top: number; width: number; height: number },
+      parent: any = null,
+      id = ""
+    ) => {
+      const el = createMockElement(tagName, text, bounds, parent);
+      el.id = id;
+      const origRect = el.getBoundingClientRect;
+      el.getBoundingClientRect = () => {
+        rectCalls.set(el, (rectCalls.get(el) || 0) + 1);
+        if (probeStarted) readsAfterProbe += 1;
+        return origRect();
+      };
+      return el;
+    };
+
+    const root = wrapCountedEl(
+      "DIV",
+      "",
+      { left: 0, top: 0, width: 1000, height: 1000 },
+      null,
+      "root"
+    );
+    const panel = wrapCountedEl(
+      "SECTION",
+      "",
+      { left: 10, top: 10, width: 400, height: 300 },
+      root,
+      "panel"
+    );
+    const anchorBtn = wrapCountedEl(
+      "BUTTON",
+      "提交订单",
+      { left: 20, top: 20, width: 100, height: 40 },
+      panel,
+      "submit-btn"
+    );
+    const leafSpan = wrapCountedEl(
+      "SPAN",
+      "价格 99 元",
+      { left: 150, top: 20, width: 80, height: 24 },
+      panel,
+      "price-span"
+    );
+    root.children = [panel];
+    panel.children = [anchorBtn, leafSpan];
+    root.querySelectorAll = () => [panel, anchorBtn, leafSpan];
+
+    const origWin = (globalThis as any).window;
+    const origDoc = (globalThis as any).document;
+    let elementsFromPointCalls = 0;
+
+    (globalThis as any).window = {
+      ...(origWin || {}),
+      innerWidth: 1440,
+      innerHeight: 900,
+      getComputedStyle: (el: any) => {
+        styleCalls.set(el, (styleCalls.get(el) || 0) + 1);
+        if (probeStarted) readsAfterProbe += 1;
+        return {
+          display: "flex",
+          position: "relative",
+          flexDirection: "row",
+          justifyContent: "flex-start",
+          alignItems: "center",
+          gap: "8px",
+          flexGrow: "0",
+          flexShrink: "1",
+          flexBasis: "auto",
+          alignSelf: "auto",
+          overflow: "visible",
+          overflowX: "visible",
+          overflowY: "visible",
+          visibility: "visible",
+          opacity: "1",
+          pointerEvents: "auto",
+          backgroundColor: "transparent",
+          backgroundImage: "none",
+          marginTop: "0px",
+          marginRight: "0px",
+          marginBottom: "0px",
+          marginLeft: "0px",
+          paddingTop: "4px",
+          paddingRight: "8px",
+          paddingBottom: "4px",
+          paddingLeft: "8px",
+          borderTopWidth: "0px",
+          borderRightWidth: "0px",
+          borderBottomWidth: "0px",
+          borderLeftWidth: "0px",
+          boxSizing: "border-box",
+          getPropertyValue: (prop: string) =>
+            prop === "display" ? "flex" : prop === "color" ? "rgb(0,0,0)" : "",
+        };
+      },
+    };
+    (globalThis as any).document = {
+      ...(origDoc || {}),
+      body: root,
+      documentElement: null,
+      elementsFromPoint: () => {
+        elementsFromPointCalls += 1;
+        if (probeStarted) readsAfterProbe += 1;
+        return [anchorBtn, leafSpan, panel];
       },
     };
 
-    const path = detectComponentPath(el);
-    assert.ok(path, "path 不应为 undefined");
-    assert.deepEqual(path, ["<a>", "<t>"]);
+    try {
+      const result = await collectSpatialDomTree({
+        cropBounds: { x: 0, y: 0, width: 500, height: 500 },
+        rootElement: root,
+        annotations: [
+          {
+            id: "a1",
+            type: "rect",
+            bounds: { x: 20, y: 20, width: 100, height: 40 },
+          },
+        ],
+        probeFramework: async (els) => {
+          probeStarted = true;
+          const m = new Map();
+          for (const el of els) {
+            if (el === anchorBtn) {
+              m.set(el, {
+                framework: "react",
+                version: 18,
+                componentName: "SubmitButton",
+                componentPath: ["App", "SubmitButton"],
+                componentFile: "src/SubmitButton.tsx",
+                componentLine: 18,
+              });
+            }
+          }
+          return m;
+        },
+      });
+
+      assert.equal(
+        readsAfterProbe,
+        0,
+        "probeFramework 执行后不得再触发任何布局/样式/命中测试读取"
+      );
+      for (const [el, count] of rectCalls.entries()) {
+        assert.ok(
+          count <= 1,
+          `元素 ${el.id} 的 getBoundingClientRect 调用次数应 <= 1，实际: ${count}`
+        );
+      }
+      for (const [el, count] of styleCalls.entries()) {
+        assert.ok(
+          count <= 1,
+          `元素 ${el.id} 的 getComputedStyle 调用次数应 <= 1，实际: ${count}`
+        );
+      }
+      assert.ok(elementsFromPointCalls > 0);
+      assert.equal(result.anchors[0]?.componentName, "SubmitButton");
+      assert.equal(result.anchors[0]?.componentFile, "src/SubmitButton.tsx");
+    } finally {
+      (globalThis as any).window = origWin;
+      (globalThis as any).document = origDoc;
+    }
+  });
+
+  test("两阶段打分 + 8,000 节点合成 DOM 微基准：elementsFromPoint <= 450 且耗时达标", async () => {
+    const NODE_COUNT = 8000;
+    const INSIDE_COUNT = 2000;
+
+    const root = createMockElement("DIV", "", {
+      left: 0,
+      top: 0,
+      width: 2000,
+      height: 20000,
+    });
+    root.id = "bench-root";
+
+    const allNodes: any[] = [];
+    const containers: any[] = [];
+    for (let g = 0; g < 80; g++) {
+      const inCrop = g < 20;
+      const top = inCrop ? g * 20 : 2000 + g * 20;
+      const section = createMockElement(
+        "DIV",
+        "",
+        { left: 0, top, width: 600, height: 18 },
+        root
+      );
+      section.className = `row-group-${g % 5}`;
+      root.children.push(section);
+      containers.push(section);
+      allNodes.push(section);
+
+      for (let j = 0; j < 99; j++) {
+        const isBtn = j % 10 === 0;
+        const item = createMockElement(
+          isBtn ? "BUTTON" : "SPAN",
+          `Item ${g}-${j}`,
+          { left: (j % 10) * 50, top, width: 45, height: 16 },
+          section
+        );
+        item.className = isBtn ? "action-btn" : "cell-text";
+        section.children.push(item);
+        allNodes.push(item);
+      }
+    }
+    assert.equal(allNodes.length, NODE_COUNT);
+    root.querySelectorAll = () => allNodes;
+
+    // 顺便验证 O(M·D) findSmallestCommonAncestor 在大批量节点下的速度
+    const lcaStart = performance.now();
+    const lca = findSmallestCommonAncestor(allNodes.slice(0, INSIDE_COUNT));
+    const lcaMs = performance.now() - lcaStart;
+    assert.equal(lca, root);
+    assert.ok(
+      lcaMs < 50,
+      `findSmallestCommonAncestor(2000) 应 < 50ms，实际 ${lcaMs.toFixed(2)}ms`
+    );
+
+    const origWin = (globalThis as any).window;
+    const origDoc = (globalThis as any).document;
+    let hitTestCalls = 0;
+    let styleCalls = 0;
+
+    (globalThis as any).window = {
+      ...(origWin || {}),
+      innerWidth: 1440,
+      innerHeight: 900,
+      getComputedStyle: () => {
+        styleCalls += 1;
+        return {
+          display: "block",
+          position: "static",
+          overflow: "visible",
+          overflowX: "visible",
+          overflowY: "visible",
+          visibility: "visible",
+          opacity: "1",
+          pointerEvents: "auto",
+          backgroundColor: "transparent",
+          backgroundImage: "none",
+          marginTop: "0px",
+          marginRight: "0px",
+          marginBottom: "0px",
+          marginLeft: "0px",
+          paddingTop: "0px",
+          paddingRight: "0px",
+          paddingBottom: "0px",
+          paddingLeft: "0px",
+          borderTopWidth: "0px",
+          borderRightWidth: "0px",
+          borderBottomWidth: "0px",
+          borderLeftWidth: "0px",
+          boxSizing: "border-box",
+          getPropertyValue: () => "",
+        };
+      },
+    };
+    (globalThis as any).document = {
+      ...(origDoc || {}),
+      body: root,
+      documentElement: null,
+      elementsFromPoint: () => {
+        hitTestCalls += 1;
+        return [allNodes[1]];
+      },
+    };
+
+    try {
+      const t0 = performance.now();
+      const result = await collectSpatialDomTree({
+        cropBounds: { x: 0, y: 0, width: 800, height: 600 },
+        rootElement: root,
+        disablePruning: false,
+      });
+      const elapsedMs = performance.now() - t0;
+
+      assert.ok(
+        hitTestCalls <= 450,
+        `两阶段打分下 elementsFromPoint 必须 <= 450 次，实际: ${hitTestCalls}`
+      );
+      assert.ok(
+        styleCalls < 200,
+        `8000 节点标准采集下 getComputedStyle 应远低于 200 次，实际: ${styleCalls}`
+      );
+      assert.ok(
+        elapsedMs < 200,
+        `8000 节点合成微基准耗时必须 < 200ms，实际: ${elapsedMs.toFixed(2)}ms`
+      );
+      assert.equal(result.meta.truncated, true);
+      assert.ok(result.leaves.length > 0 && result.leaves.length <= 20);
+    } finally {
+      (globalThis as any).window = origWin;
+      (globalThis as any).document = origDoc;
+    }
   });
 });

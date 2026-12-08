@@ -1,5 +1,6 @@
 import { memo } from "preact/compat";
 import { t } from "../shared/i18n";
+import { Icon } from "../shared/ui/Icon";
 import { Select, type SelectOption } from "../shared/ui/Select";
 import {
   applyRecordingOptionPatch,
@@ -101,18 +102,7 @@ export const OptionsGrid = memo(function OptionsGrid({
           onClick={onToggleAdvanced}
         >
           <span>{t("config")}</span>
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <polyline points="6 9 12 15 18 9"></polyline>
-          </svg>
+          <Icon name="chevron-down" size={12} />
         </button>
       </div>
 
@@ -243,21 +233,7 @@ export const OptionsGrid = memo(function OptionsGrid({
                         aria-label={t("rawModeWarning")}
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <svg
-                          width="12"
-                          height="12"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
-                        >
-                          <circle cx="12" cy="12" r="10" />
-                          <line x1="12" y1="8" x2="12" y2="12" />
-                          <line x1="12" y1="16" x2="12.01" y2="16" />
-                        </svg>
+                        <Icon name="alert-circle" size={12} />
                         <span className="privacy-tooltip-bubble" role="tooltip">
                           {t("rawModeWarning")}
                         </span>

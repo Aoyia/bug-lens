@@ -796,3 +796,194 @@ test("issue-editor: PC 桌面端保持 100% 原样悬浮定位与拖拽钳制", 
     (globalThis as any).requestAnimationFrame = prevRaf;
   }
 });
+
+test("issue-editor: 收敛后的批注引擎精确输出 [0..1] 比例坐标并支持 undo/redo", async () => {
+  const { IssueEditor } =
+    await import("../../src/entrypoints/content/collector/issue-editor.ts");
+  const dom = createEditorDomMock();
+  dom.window.innerWidth = 1000;
+  dom.window.innerHeight = 800;
+
+  const sentMessages: any[] = [];
+  const prevDoc = (globalThis as any).document;
+  const prevWin = (globalThis as any).window;
+  const prevRaf = (globalThis as any).requestAnimationFrame;
+  const prevChrome = (globalThis as any).chrome;
+  (globalThis as any).document = dom.document;
+  (globalThis as any).window = dom.window;
+  (globalThis as any).requestAnimationFrame = (fn: any) => fn();
+  (globalThis as any).chrome = {
+    runtime: {
+      sendMessage: async (msg: any) => {
+        sentMessages.push(msg);
+        return { ok: true };
+      },
+    },
+  };
+
+  try {
+    const editor = new IssueEditor({
+      getSession: () => ({ sessionId: "s-ann", nonce: "n-ann" }),
+      onClose: () => {},
+      onReselect: () => {},
+      onStopAfterCommit: () => {},
+      isMac: true,
+    });
+
+    editor.open({
+      id: "scene-ann",
+      page: { viewport: { width: 1000, height: 800 } },
+      annotation: { point: { xRatio: 0.5, yRatio: 0.5 } } as any,
+    });
+
+    const svg = dom.created.find((el) => "data-issue-svg" in el.attrs);
+    svg.getBoundingClientRect = () => ({
+      left: 0,
+      top: 0,
+      width: 500,
+      height: 400,
+      right: 500,
+      bottom: 400,
+    });
+
+    // 1. 绘制 rect: (50, 40) -> (250, 200) => xRatio=0.1, yRatio=0.1, w=0.4, h=0.4
+    dom.created
+      .find((el) => el.attrs["data-issue-tool"] === "rect")
+      .listeners["click"]?.[0]?.({ stopPropagation() {}, preventDefault() {} });
+    svg.listeners["pointerdown"]?.[0]?.({
+      pointerId: 1,
+      clientX: 50,
+      clientY: 40,
+      target: svg,
+      preventDefault() {},
+    });
+    svg.listeners["pointermove"]?.[0]?.({
+      pointerId: 1,
+      clientX: 250,
+      clientY: 200,
+      target: svg,
+      preventDefault() {},
+    });
+    svg.listeners["pointerup"]?.[0]?.({
+      pointerId: 1,
+      clientX: 250,
+      clientY: 200,
+      target: svg,
+      preventDefault() {},
+    });
+
+    // 2. 绘制 arrow: (100, 100) -> (300, 300) => (0.2, 0.25) -> (0.6, 0.75)
+    dom.created
+      .find((el) => el.attrs["data-issue-tool"] === "arrow")
+      .listeners["click"]?.[0]?.({ stopPropagation() {}, preventDefault() {} });
+    svg.listeners["pointerdown"]?.[0]?.({
+      pointerId: 2,
+      clientX: 100,
+      clientY: 100,
+      target: svg,
+      preventDefault() {},
+    });
+    svg.listeners["pointermove"]?.[0]?.({
+      pointerId: 2,
+      clientX: 300,
+      clientY: 300,
+      target: svg,
+      preventDefault() {},
+    });
+    svg.listeners["pointerup"]?.[0]?.({
+      pointerId: 2,
+      clientX: 300,
+      clientY: 300,
+      target: svg,
+      preventDefault() {},
+    });
+
+    // 3. 添加 text 批注
+    dom.created
+      .find((el) => el.attrs["data-issue-tool"] === "text")
+      .listeners["click"]?.[0]?.({ stopPropagation() {}, preventDefault() {} });
+    svg.listeners["pointerdown"]?.[0]?.({
+      pointerId: 3,
+      clientX: 250,
+      clientY: 200,
+      target: svg,
+      preventDefault() {},
+    });
+    const textInput = dom.created.find(
+      (el) =>
+        el.tagName === "INPUT" &&
+        !("data-issue-actual" in el.attrs) &&
+        !("data-expected-input" in el.attrs)
+    );
+    assert.ok(textInput);
+    textInput.value = "按钮错位";
+    for (const fn of textInput.listeners["keydown"] || []) {
+      fn({
+        key: "Enter",
+        isComposing: false,
+        preventDefault() {},
+        stopPropagation() {},
+      });
+    }
+    assert.ok(
+      svg.innerHTML.includes("按钮错位"),
+      "Enter 提交后 SVG 应渲染文本批注"
+    );
+
+    // 验证 undo / redo（先撤销 text，再恢复 text）
+    const undoBtn = dom.created.find(
+      (el) => "data-issue-tool-undo" in el.attrs
+    );
+    const redoBtn = dom.created.find(
+      (el) => "data-issue-tool-redo" in el.attrs
+    );
+    assert.equal(undoBtn.disabled, false);
+    assert.equal(redoBtn.disabled, true);
+    undoBtn.listeners["click"]?.[0]?.({
+      stopPropagation() {},
+      preventDefault() {},
+    });
+    assert.equal(redoBtn.disabled, false);
+    assert.ok(!svg.innerHTML.includes("按钮错位"));
+    redoBtn.listeners["click"]?.[0]?.({
+      stopPropagation() {},
+      preventDefault() {},
+    });
+    assert.ok(svg.innerHTML.includes("按钮错位"));
+
+    // 填写实际现象并提交
+    const actualInput = dom.created.find(
+      (el) => "data-issue-actual" in el.attrs
+    );
+    actualInput.value = "样式重叠";
+    const saveBtn = dom.created.find((el) => "data-issue-save" in el.attrs);
+    await saveBtn.listeners["click"]?.[0]?.({
+      stopPropagation() {},
+      preventDefault() {},
+    });
+
+    const commitMsg = sentMessages.find((m) => m.type === "issue-scene/commit");
+    assert.ok(commitMsg, "应发送 issue-scene/commit 消息");
+    const anns = commitMsg.payload.annotation.userAnnotations;
+    assert.equal(anns.length, 3);
+    assert.equal(anns[0].type, "rect");
+    assert.equal(Number(anns[0].xRatio.toFixed(3)), 0.1);
+    assert.equal(Number(anns[0].yRatio.toFixed(3)), 0.1);
+    assert.equal(Number(anns[0].widthRatio.toFixed(3)), 0.4);
+    assert.equal(Number(anns[0].heightRatio.toFixed(3)), 0.4);
+    assert.equal(anns[1].type, "arrow");
+    assert.equal(Number(anns[1].startXRatio.toFixed(3)), 0.2);
+    assert.equal(Number(anns[1].startYRatio.toFixed(3)), 0.25);
+    assert.equal(Number(anns[1].endXRatio.toFixed(3)), 0.6);
+    assert.equal(Number(anns[1].endYRatio.toFixed(3)), 0.75);
+    assert.equal(anns[2].type, "text");
+    assert.equal(anns[2].text, "按钮错位");
+    assert.equal(Number(anns[2].xRatio.toFixed(3)), 0.5);
+    assert.equal(Number(anns[2].yRatio.toFixed(3)), 0.5);
+  } finally {
+    (globalThis as any).document = prevDoc;
+    (globalThis as any).window = prevWin;
+    (globalThis as any).requestAnimationFrame = prevRaf;
+    (globalThis as any).chrome = prevChrome;
+  }
+});

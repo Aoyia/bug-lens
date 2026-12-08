@@ -7,13 +7,14 @@ import type {
   ExportTraceContext,
   Stage3Metrics,
   Stage4Metrics,
-} from "../export/export-trace";
+} from "../shared/export-trace-types";
 
 /**
  * offscreen/export-pack 消息的响应结构。
  */
 export type SilentExportPackResult = {
   ok?: boolean;
+  exportId?: string;
   prompt?: string;
   blobUrl?: string;
   filename?: string;

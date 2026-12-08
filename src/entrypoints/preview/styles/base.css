@@ -1,47 +1,16 @@
 :root {
-  /* 禅意纸感色盘 Zen Porcelain Color System -> 挂载至全局 Design Tokens */
-  --zen-bg-base: var(--bl-bg-surface, #f5f6f9);
-  --zen-bg-surface: rgba(255, 255, 255, 0.75);
-  --zen-bg-glass: var(--bl-bg-glass, rgba(255, 255, 255, 0.55));
-  --zen-bg-hover: rgba(255, 255, 255, 0.95);
-  --zen-bg-dark: #12151c;
-
-  --zen-border: var(--bl-border, rgba(0, 0, 0, 0.06));
-  --zen-border-subtle: var(--bl-border-subtle, rgba(0, 0, 0, 0.03));
-  --zen-border-accent: var(--bl-primary-border, rgba(22, 93, 255, 0.35));
-
-  --zen-primary: var(--bl-primary, #165dff);
-  --zen-primary-hover: var(--bl-primary-hover, #3676ff);
-  --zen-primary-light: var(--bl-primary-light, rgba(22, 93, 255, 0.08));
-
-  --zen-text-main: var(--bl-text-main, #1d2129);
-  --zen-text-sub: var(--bl-text-sub, #5f6b7c);
-  --zen-text-muted: var(--bl-text-muted, #8c97a8);
-
-  --zen-shadow-glass: none;
-  --zen-shadow-float: none;
-
-  --zen-radius-window: var(--bl-radius-sm, 2px);
-  --zen-radius-panel: var(--bl-radius-sm, 2px);
-  --zen-radius-btn: var(--bl-radius-sm, 2px);
-
-  /* 屏幕尺寸响应式变量 (Fluid Typography & Dynamic Scale) */
-  --font-xs: var(--bl-font-xs, clamp(10px, 0.3vw + 3px, 11.5px));
-  --font-sm: var(--bl-font-sm, clamp(11px, 0.35vw + 3px, 12.5px));
-  --font-base: var(--bl-font-base, clamp(12px, 0.4vw + 4px, 14px));
-  --font-md: var(--bl-font-md, clamp(13.5px, 0.45vw + 4px, 16px));
-
+  --bl-text-sub: #5f6b7c;
+  --bl-text-muted: #8c97a8;
+  --bl-canvas-bg: radial-gradient(
+    120% 120% at 50% 0%,
+    #ffffff 0%,
+    #f0f2f6 100%
+  );
+  --bl-radius-btn: 2px;
+  --bl-radius-card: 6px;
   --btn-height: clamp(24px, 0.7vw + 8px, 30px);
   --btn-padding: 3px clamp(8px, 0.4vw + 2px, 12px);
   --titlebar-height: clamp(34px, 0.9vw + 10px, 40px);
-}
-
-* {
-  box-sizing: border-box;
-}
-
-[hidden] {
-  display: none !important;
 }
 
 html,
@@ -51,17 +20,14 @@ body {
   width: 100vw;
   height: 100vh;
   overflow: hidden;
-  background: radial-gradient(120% 120% at 50% 0%, #ffffff 0%, #f0f2f6 100%);
-  color: var(--zen-text-main);
-  font-family:
-    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
-    "PingFang SC", "Hiragino Sans GB", sans-serif;
-  font-size: var(--font-base);
+  background: var(--bl-canvas-bg);
+  background-size: var(--bl-bg-size);
+  color: var(--bl-ink-main);
+  font-family: var(--bl-font-sans);
+  font-size: var(--bl-font-base);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
-
-/* 桌面级 APP 主窗口 Desktop Window Shell */
 .zen-app-frame {
   display: flex;
   flex-direction: column;
@@ -74,38 +40,36 @@ body {
   -webkit-backdrop-filter: blur(24px);
 }
 
-/* macOS 视窗一体控制顶栏 Zen Window Titlebar (极致淡出) */
+/* 顶栏与标题 */
 .zen-titlebar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   height: var(--titlebar-height);
   padding: 0 14px;
-  background: rgba(255, 255, 255, 0.4);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border-bottom: 1px solid var(--zen-border);
+  background: var(--bl-titlebar-bg);
+  backdrop-filter: blur(var(--bl-blur));
+  -webkit-backdrop-filter: blur(var(--bl-blur));
+  border-bottom: 1px solid var(--bl-border);
   user-select: none;
   flex-shrink: 0;
   z-index: 100;
 }
-
-.zen-titlebar-left {
+.zen-titlebar-left,
+.brand-info,
+.brand-titles {
   display: flex;
   align-items: center;
-  gap: 10px;
   min-width: 0;
   flex: 1 1 auto;
   overflow: hidden;
 }
-
-.brand-info {
-  display: flex;
-  align-items: center;
+.zen-titlebar-left {
+  gap: 10px;
+}
+.brand-info,
+.brand-titles {
   gap: 8px;
-  min-width: 0;
-  flex: 1 1 auto;
-  overflow: hidden;
 }
 .brand-logo {
   width: clamp(16px, 0.8vw + 8px, 22px);
@@ -114,20 +78,12 @@ body {
   opacity: 0.85;
   flex-shrink: 0;
 }
-.brand-titles {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex: 1 1 auto;
-  overflow: hidden;
-}
 .brand-titles h1,
 .brand-titles #title {
   margin: 0;
-  font-size: var(--font-sm);
+  font-size: var(--bl-font-sm);
   font-weight: 500;
-  color: var(--zen-text-sub);
+  color: var(--bl-ink-sub);
   letter-spacing: -0.2px;
   max-width: 240px;
   flex-shrink: 0;
@@ -137,58 +93,51 @@ body {
 }
 .brand-titles #title.editable-title {
   cursor: pointer;
-  border-radius: var(--zen-radius-btn);
+  border-radius: var(--bl-radius-btn);
   padding: 1px 4px;
   margin: -1px -4px;
   transition: all 0.15s ease;
 }
 .brand-titles #title.editable-title:hover,
 .brand-titles #title.editable-title:focus-visible {
-  background: var(--zen-primary-light);
-  color: var(--zen-primary);
+  background: var(--bl-primary-light);
+  color: var(--bl-primary);
   outline: none;
 }
 .brand-titles .zen-title-input {
-  font-size: var(--font-sm);
+  font-size: var(--bl-font-sm);
   font-weight: 500;
-  color: var(--zen-text-main);
+  color: var(--bl-ink-main);
   background: #ffffff;
-  border: 1px solid var(--zen-primary);
-  border-radius: var(--zen-radius-btn);
+  border: 1px solid var(--bl-primary);
+  border-radius: var(--bl-radius-btn);
   padding: 1px 4px;
   margin: -1px -4px;
   max-width: 240px;
   outline: none;
-  box-shadow: 0 0 0 2px rgba(22, 93, 255, 0.15);
+  box-shadow: 0 0 0 2px var(--bl-focus-ring);
 }
 .brand-titles .muted,
 .brand-titles truncated-text.muted {
-  font-size: var(--font-xs);
-  color: var(--zen-text-muted);
-  font-weight: 400;
+  font-size: var(--bl-font-xs);
+  color: var(--bl-ink-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
   flex: 1 1 auto;
-  max-width: 100%;
 }
 
-/* 常驻隐私模式内联元信息 Privacy Mode Inline Meta */
 .privacy-badge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
-  font-size: var(--font-xs);
+  font-size: var(--bl-font-xs);
   font-weight: 500;
   line-height: 1;
-  padding: 0;
-  border-radius: 0;
-  border: none;
-  background: transparent;
   white-space: nowrap;
-  color: var(--zen-text-muted);
+  color: var(--bl-ink-muted);
   cursor: help;
 }
 .privacy-badge::before {
@@ -199,19 +148,16 @@ body {
   border-radius: 50%;
   flex-shrink: 0;
 }
-.privacy-badge.is-safe {
-  color: var(--zen-text-muted);
-}
 .privacy-badge.is-safe::before {
   background: #10b981;
 }
 .privacy-badge.is-raw {
-  color: var(--zen-danger, #d5484c);
+  color: var(--bl-danger);
   font-weight: 600;
 }
 .privacy-badge.is-raw::before {
-  background: var(--zen-danger, #d5484c);
-  box-shadow: 0 0 0 2px rgba(213, 72, 76, 0.2);
+  background: var(--bl-danger);
+  box-shadow: 0 0 0 2px var(--bl-danger-soft);
 }
 
 .zen-titlebar-right {
@@ -222,23 +168,22 @@ body {
   margin-left: 12px;
   margin-right: clamp(160px, 22vw, 320px);
 }
-
 .titlebar-action-group {
   position: relative;
   display: inline-flex;
   align-items: center;
 }
 
-/* 顶级控制按钮 Control Buttons */
+/* 控制按钮 */
 button {
   border: none;
   outline: none;
   font-family: inherit;
-  font-size: var(--font-sm);
+  font-size: var(--bl-font-sm);
   font-weight: 500;
   padding: var(--btn-padding);
   height: var(--btn-height);
-  border-radius: var(--zen-radius-btn);
+  border-radius: var(--bl-radius-btn);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -247,22 +192,26 @@ button {
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 button#create-ticket-btn,
-.ticket-action-group button#copy-ticket-template {
-  background: linear-gradient(135deg, #165dff 0%, #0e42d2 100%);
-  color: #ffffff;
+.ticket-action-group button#copy-ticket-template,
+button.primary,
+.quick-export-enable-btn {
+  background: var(--bl-primary-grad);
+  color: var(--bl-primary-fg);
 }
 button#create-ticket-btn:hover,
-.ticket-action-group button#copy-ticket-template:hover {
-  background: linear-gradient(135deg, #3676ff 0%, #165dff 100%);
+.ticket-action-group button#copy-ticket-template:hover,
+button.primary:hover,
+.quick-export-enable-btn:hover {
+  background: var(--bl-primary-grad-hover);
 }
 .ticket-action-group button#copy-ticket-template {
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
 }
 button#export {
-  background: rgba(22, 93, 255, 0.08);
-  color: var(--zen-primary);
-  border: 1px solid rgba(22, 93, 255, 0.2);
+  background: var(--bl-primary-light);
+  color: var(--bl-primary);
+  border: 1px solid var(--bl-primary-border);
 }
 button#export:hover {
   background: rgba(22, 93, 255, 0.15);
@@ -275,45 +224,41 @@ button#export:hover {
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
   border-left: none;
-  border-color: rgba(22, 93, 255, 0.2);
+  border-color: var(--bl-primary-border);
   background: rgba(22, 93, 255, 0.03);
 }
 .export-action-group button#toggle-ai-drawer:hover {
   background: rgba(22, 93, 255, 0.12);
-  color: var(--zen-primary);
+  color: var(--bl-primary);
 }
-
 button.secondary {
-  background: rgba(22, 93, 255, 0.08);
-  color: var(--zen-primary);
+  background: var(--bl-primary-light);
+  color: var(--bl-primary);
 }
 button.secondary:hover {
   background: rgba(22, 93, 255, 0.15);
   transform: translateY(-1px);
 }
-
 button.ghost {
   background: rgba(0, 0, 0, 0.03);
-  color: var(--zen-text-sub);
-  border: 1px solid var(--zen-border);
+  color: var(--bl-ink-sub);
+  border: 1px solid var(--bl-border);
 }
 button.ghost:hover {
   background: rgba(0, 0, 0, 0.06);
-  color: var(--zen-text-main);
+  color: var(--bl-ink-main);
 }
-
 button.delete {
   padding: 2px 6px;
   height: 20px;
   font-size: 10.5px;
-  background: rgba(245, 63, 63, 0.08);
-  color: #f53f3f;
+  background: var(--bl-danger-soft);
+  color: var(--bl-danger);
   border-radius: 0;
 }
 button.delete:hover {
   background: rgba(245, 63, 63, 0.16);
 }
-
 button:disabled {
   opacity: 0.4;
   cursor: not-allowed;
@@ -321,20 +266,7 @@ button:disabled {
   box-shadow: none !important;
 }
 
-.zen-ai-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  cursor: pointer;
-}
-.zen-ai-header h2 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
+/* AI 导引抽屉内容与导出进度条 */
 .ai-status {
   font-size: inherit;
   color: inherit;
@@ -343,13 +275,13 @@ button:disabled {
 .ai-path {
   margin: 8px 0;
   padding: 8px 12px;
-  border-radius: 2px;
-  background: rgba(0, 0, 0, 0.03);
-  color: var(--zen-text-sub);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  border-radius: var(--bl-radius-sm);
+  background: var(--bl-surface-code);
+  color: var(--bl-ink-sub);
+  font-family: var(--bl-font-mono);
   font-size: 11px;
   word-break: break-all;
-  border: 1px solid var(--zen-border-subtle);
+  border: 1px solid var(--bl-border-subtle);
 }
 .ai-actions {
   display: flex;
@@ -363,156 +295,122 @@ button:disabled {
   padding: 12px 14px;
   white-space: pre-wrap;
   overflow: auto;
-  border-radius: 0;
-  background: #f8f9fa;
-  border: 1px solid var(--zen-border);
-  color: #1d2129;
-  font:
-    var(--font-sm)/1.6 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    Monaco,
-    Consolas,
-    monospace;
+  background: var(--bl-surface-code);
+  border: 1px solid var(--bl-border);
+  border-radius: var(--bl-radius-sm);
+  color: var(--bl-ink-main);
+  font: var(--bl-font-sm)/1.6 var(--bl-font-mono);
 }
 details {
   margin-top: 6px;
 }
 details summary {
   font-size: 11px;
-  color: var(--zen-text-muted);
+  color: var(--bl-ink-muted);
   cursor: pointer;
   user-select: none;
 }
 details summary:hover {
-  color: var(--zen-primary);
+  color: var(--bl-primary);
 }
 
-/* =====================================================
-       导出进度条 Export Progress Bar
-       ===================================================== */
 .export-btn-wrapper {
   position: relative;
   display: inline-flex;
   flex-direction: column;
   align-items: stretch;
 }
-
 .export-progress-bar {
   position: absolute;
   bottom: -3px;
   left: 0;
   right: 0;
   height: 3px;
-  background: rgba(22, 93, 255, 0.15);
+  background: var(--bl-primary-light);
   border-radius: 0 0 2px 2px;
   overflow: hidden;
 }
-
 .export-progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, #165dff, #3676ff);
+  background: var(--bl-player-fill);
   border-radius: 0 0 2px 2px;
   transition: width 0.35s cubic-bezier(0.16, 1, 0.3, 1);
 }
-
 .export-progress-fill.done {
-  background: linear-gradient(90deg, #00b42a, #27c240);
+  background: linear-gradient(90deg, var(--bl-success), #27c240);
   transition: width 0.2s ease;
 }
 
-/* =====================================================
-       快捷键速查面板 Keyboard Shortcuts Panel
-       ===================================================== */
-.shortcuts-backdrop {
-  position: fixed;
-  inset: 0;
+/* 模态层级与快捷键面板 */
+.shortcuts-backdrop,
+.playwright-modal {
   z-index: 2000;
-  background: rgba(18, 21, 28, 0.45);
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
-
-/* Author 样式 display:flex 会覆盖 UA [hidden]{display:none}，必须显式声明 */
-.shortcuts-backdrop[hidden] {
-  display: none;
+.ticket-modal {
+  z-index: 2050;
 }
-
+.shortcuts-panel,
+.playwright-modal-content,
+.ticket-modal-content {
+  overflow: hidden;
+}
 .shortcuts-panel {
-  background: rgba(255, 255, 255, 0.96);
-  border: 1px solid var(--zen-border);
-  border-radius: 8px;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.14);
   padding: 20px 24px;
   width: clamp(320px, 40vw, 480px);
   max-height: 80vh;
   overflow-y: auto;
 }
-
 .shortcuts-panel h2 {
   margin: 0 0 16px;
   font-size: 14px;
   font-weight: 600;
-  color: var(--zen-text-main);
+  color: var(--bl-ink-main);
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
-
 .shortcuts-panel h2 button {
   background: none;
-  border: none;
   padding: 2px 6px;
   height: auto;
   font-size: 18px;
-  color: var(--zen-text-muted);
-  cursor: pointer;
+  color: var(--bl-ink-muted);
   border-radius: 4px;
 }
-
 .shortcuts-panel h2 button:hover {
   background: rgba(0, 0, 0, 0.06);
-  color: var(--zen-text-main);
+  color: var(--bl-ink-main);
 }
-
 .shortcuts-section {
   margin-bottom: 14px;
 }
-
 .shortcuts-section-title {
   font-size: 11px;
   font-weight: 600;
-  color: var(--zen-text-muted);
+  color: var(--bl-ink-muted);
   text-transform: uppercase;
   letter-spacing: 0.6px;
   margin-bottom: 8px;
 }
-
 .shortcut-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 5px 0;
-  border-bottom: 1px solid var(--zen-border-subtle);
+  border-bottom: 1px solid var(--bl-border-subtle);
 }
-
 .shortcut-row:last-child {
   border-bottom: none;
 }
-
 .shortcut-desc {
   font-size: 12px;
-  color: var(--zen-text-sub);
+  color: var(--bl-ink-sub);
 }
-
 .shortcut-keys {
   display: flex;
   align-items: center;
   gap: 4px;
 }
-
 .shortcut-key {
   display: inline-flex;
   align-items: center;
@@ -522,36 +420,25 @@ details summary:hover {
   padding: 0 5px;
   font-size: 11px;
   font-weight: 600;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  color: var(--zen-text-sub);
-  background: rgba(0, 0, 0, 0.05);
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  border-radius: 4px;
+  font-family: var(--bl-font-mono);
+  color: var(--bl-ink-sub);
+  background: var(--bl-surface-subtle);
+  border: 1px solid var(--bl-border);
+  border-radius: var(--bl-radius-sm);
   border-bottom-width: 2px;
 }
 
-/* =====================================================
-       焦点可见性增强 Focus Visibility
-       ===================================================== */
-:focus-visible {
-  outline: 2px solid var(--zen-primary);
-  outline-offset: 2px;
-}
-
+/* 焦点可见性与快捷导出推荐横幅 */
+:focus-visible,
 button:focus-visible {
-  outline: 2px solid var(--zen-primary);
+  outline: 2px solid var(--bl-primary);
   outline-offset: 2px;
 }
-
-/* Tab 按钮焦点 */
 .zen-tab-btn:focus-visible {
-  outline: 2px solid var(--zen-primary);
+  outline: 2px solid var(--bl-primary);
   outline-offset: -2px;
 }
 
-/* =====================================================
-       渐进式快捷导出推荐横幅 Quick Export Upgrade Banner
-       ===================================================== */
 .quick-export-upgrade-banner {
   display: flex;
   align-items: center;
@@ -560,11 +447,10 @@ button:focus-visible {
   flex-wrap: wrap;
   flex-shrink: 0;
   padding: 7px 14px;
-  background: var(--zen-primary-light);
-  border-bottom: 1px solid var(--zen-border-accent);
-  font-size: var(--font-sm);
+  background: var(--bl-primary-light);
+  border-bottom: 1px solid var(--bl-primary-border);
+  font-size: var(--bl-font-sm);
 }
-
 .quick-export-upgrade-content {
   display: flex;
   align-items: center;
@@ -572,56 +458,213 @@ button:focus-visible {
   min-width: 0;
   flex: 1 1 320px;
 }
-
 .quick-export-upgrade-badge {
   display: inline-flex;
   align-items: center;
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(22, 93, 255, 0.14);
-  color: var(--zen-primary);
-  font-size: var(--font-xs);
+  background: var(--bl-accent-soft);
+  color: var(--bl-accent-text);
+  font-size: var(--bl-font-xs);
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
 }
-
 .quick-export-upgrade-text {
-  color: var(--zen-text-main);
+  color: var(--bl-ink-main);
   line-height: 1.4;
 }
-
 .quick-export-upgrade-actions {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
 }
-
-.quick-export-enable-btn {
-  background: linear-gradient(135deg, #165dff 0%, #0e42d2 100%);
-  color: #ffffff;
-  font-size: var(--font-xs);
-  height: 26px;
-  padding: 0 10px;
-  white-space: nowrap;
-}
-
-.quick-export-enable-btn:hover {
-  background: linear-gradient(135deg, #3676ff 0%, #165dff 100%);
-}
-
+.quick-export-enable-btn,
 .quick-export-keep-btn {
-  font-size: var(--font-xs);
+  font-size: var(--bl-font-xs);
   height: 26px;
   padding: 0 10px;
   white-space: nowrap;
 }
-
 .quick-export-close-btn {
   width: 24px;
   height: 24px;
   padding: 0;
   font-size: 14px;
   line-height: 1;
+}
+
+/* Sunset / Neko 共享工作台结构（Classic 无 data-theme 属性，零影响） */
+html[data-theme] .zen-app-frame {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html[data-theme] .brand-titles h1,
+html[data-theme] .brand-titles #title {
+  color: var(--bl-ink-main);
+  font-weight: 600;
+}
+html[data-theme] .privacy-badge {
+  padding: 4px 10px;
+  border-radius: 9999px;
+  border: 1px solid var(--bl-border-highlight);
+}
+html[data-theme] .privacy-badge.is-safe {
+  background: var(--bl-success-soft);
+  border-color: var(--bl-success-border);
+  color: var(--bl-success);
+}
+html[data-theme] .privacy-badge.is-safe::before {
+  background: var(--bl-success);
+}
+html[data-theme] .privacy-badge.is-raw {
+  background: var(--bl-danger-soft);
+  border-color: var(--bl-danger-border);
+}
+html[data-theme] .titlebar-action-group {
+  padding: 3px;
+  gap: 4px;
+  box-shadow: var(--bl-shadow-card);
+}
+html[data-theme] .ticket-action-group button.preview-ticket-btn,
+html[data-theme] .export-action-group button#toggle-ai-drawer {
+  background: transparent;
+  border-color: transparent;
+  border-radius: var(--bl-radius-btn);
+  color: var(--bl-ink-main);
+}
+html[data-theme] .ticket-action-group button#copy-ticket-template,
+html[data-theme] .export-action-group button#export {
+  border-radius: var(--bl-radius-btn);
+}
+html[data-theme] .quick-export-upgrade-banner {
+  margin: 10px 12px 0;
+  border-radius: var(--bl-radius-card);
+  border: var(--bl-card-border-w) solid var(--bl-border-highlight);
+  box-shadow: var(--bl-shadow-card);
+}
+html[data-theme] .zen-workspace-resizer {
+  background: transparent;
+  border: none;
+}
+html[data-theme] .zen-workspace-resizer::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 3px;
+  height: 36px;
+  border-radius: 9999px;
+  background: var(--bl-border-strong);
+  transition:
+    background 0.15s ease,
+    height 0.15s ease,
+    box-shadow 0.15s ease;
+}
+html[data-theme] .zen-workspace-resizer:hover,
+html[data-theme] .zen-workspace-resizer.dragging,
+html[data-theme] .zen-workspace-resizer:focus-visible {
+  background: transparent;
+}
+html[data-theme] .zen-workspace-resizer:hover::before,
+html[data-theme] .zen-workspace-resizer.dragging::before,
+html[data-theme] .zen-workspace-resizer:focus-visible::before {
+  height: 56px;
+  background: var(--bl-accent);
+}
+html[data-theme] .video-viewport {
+  margin: 10px 12px 0;
+}
+html[data-theme] .video-viewport:last-child,
+html[data-theme]
+  .zen-video-container:has(.zen-player-controls[hidden])
+  .video-viewport {
+  margin-bottom: 12px;
+}
+html[data-theme] .zen-player-controls {
+  margin: 10px 12px 12px;
+  height: 46px;
+  padding: 0 12px;
+  gap: 10px;
+  box-shadow: var(--bl-shadow-pill);
+}
+html[data-theme] #play-pause-btn.player-btn {
+  width: 32px;
+  height: 32px;
+  background: var(--bl-player-play-bg);
+  color: var(--bl-player-play-fg);
+  flex-shrink: 0;
+}
+html[data-theme] #fullscreen-btn.player-btn {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+}
+html[data-theme] #fullscreen-btn.player-btn.active,
+html[data-theme] #fullscreen-btn.player-btn.active:hover {
+  background: var(--bl-primary);
+  color: var(--bl-primary-fg);
+}
+html[data-theme] .zen-video-container:fullscreen .zen-player-controls {
+  margin: 0;
+  left: 20px;
+  right: 20px;
+  bottom: 16px;
+}
+html[data-theme] .zen-tab-bar {
+  height: auto;
+  min-height: 44px;
+  padding: 6px 14px;
+}
+html[data-theme] .zen-tabs {
+  flex-wrap: wrap;
+}
+html[data-theme] .zen-tab-btn,
+html[data-theme] .zen-tab-btn:first-child {
+  height: 28px;
+  line-height: 28px;
+  padding: 0 12px;
+  border-radius: var(--bl-radius-btn);
+}
+html[data-theme] .zen-tab-btn.active,
+html[data-theme] .zen-tab-btn.active:hover {
+  background: var(--bl-primary);
+  color: var(--bl-primary-fg);
+}
+html[data-theme] .zen-tab-pane {
+  padding: 12px 14px;
+}
+html[data-theme] .integrated-card-panel {
+  background: var(--bl-surface-data);
+  border: 1px solid var(--bl-border);
+  border-radius: var(--bl-radius-card);
+  padding: 12px;
+}
+html[data-theme] .item::before {
+  border-radius: 50%;
+}
+html[data-theme] .console-view,
+html[data-theme] .network-main-split,
+html[data-theme] .stream-timeline {
+  border: 1px solid var(--bl-border-subtle);
+  border-radius: 8px;
+}
+html[data-theme] .console-row,
+html[data-theme] .network-row {
+  padding-inline: 8px;
+}
+html[data-theme] .stream-timeline {
+  background: var(--bl-surface-data);
+  padding: 4px 8px;
+}
+html[data-theme] .stream-filter-label:has(input:checked) {
+  background: var(--bl-primary);
+  color: var(--bl-primary-fg);
+}
+html[data-theme] .stream-filter-label.error-chip:has(input:checked) {
+  background: var(--bl-danger);
+  color: #ffffff;
 }

@@ -213,6 +213,19 @@ export async function performSilentExport(
     }
   } catch (err) {
     caughtError = err;
+  } finally {
+    if (packResult?.exportId) {
+      void chrome.runtime
+        .sendMessage(
+          message(
+            "offscreen/release-export",
+            { exportId: packResult.exportId },
+            undefined,
+            "offscreen"
+          )
+        )
+        .catch(() => undefined);
+    }
   }
 
   if (traceContext && packResult?.stage3Metrics) {

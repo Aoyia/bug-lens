@@ -39,6 +39,13 @@ export type PreviewStorage = Pick<
 
 export type MediaPreviewResult = { source?: string; error?: string };
 
+const nowMs = () =>
+  typeof performance !== "undefined" ? performance.now() : Date.now();
+const toObjectUrl = (asset?: EvidenceAsset) =>
+  asset
+    ? URL.createObjectURL(new Blob([asset.bytes], { type: asset.mimeType }))
+    : undefined;
+
 export class PreviewSessionRuntime {
   private sessionId?: string;
   private session?: RecordingSession;
@@ -78,9 +85,7 @@ export class PreviewSessionRuntime {
     this.sessionId = sessionId;
     const forExport = Boolean(options?.forExport);
 
-    // 并行读取所有 IDB 基础数据，大幅降低总 I/O 等待耗时
-    const tIdb0 =
-      typeof performance !== "undefined" ? performance.now() : Date.now();
+    const tIdb0 = nowMs();
     const [
       rawSession,
       allAssetsRaw,
@@ -103,19 +108,12 @@ export class PreviewSessionRuntime {
       this.storage.getFrameworkStates(sessionId),
       this.storage.getMediaSummary(sessionId),
     ]);
-    this.lastIdbReadDurationMs =
-      (typeof performance !== "undefined" ? performance.now() : Date.now()) -
-      tIdb0;
-
+    this.lastIdbReadDurationMs = nowMs() - tIdb0;
     if (!rawSession) return;
 
-    let session = rawSession;
-    const migrated = migrateSessionForExport(session);
-    if (migrated !== session) {
-      session = migrated;
-      await this.storage.saveSession(migrated);
-    }
-    this.session = session;
+    const migrated = migrateSessionForExport(rawSession);
+    if (migrated !== rawSession) await this.storage.saveSession(migrated);
+    this.session = migrated;
 
     const allAssets = allAssetsRaw ?? [];
     this.issueAssets = allAssets.filter(
@@ -141,53 +139,45 @@ export class PreviewSessionRuntime {
 
     this.interactions = rawInteractions
       .filter((item) => item.status !== "cancelled")
-      .sort((left, right) => left.createdAt - right.createdAt)
+      .sort((a, b) => a.createdAt - b.createdAt)
       .map((item) => {
-        const isPending = item.screenshot?.status === "pending";
-        const normalizedItem: InteractionRecord = isPending
-          ? {
-              ...item,
-              screenshot: {
-                ...item.screenshot,
-                status: "unavailable",
-                issue: item.screenshot?.issue ?? t("screenshotUnavailable"),
-              },
-            }
-          : item;
-        // 导出场景无需为截图生成用于 UI 渲染的 Blob URL，避免多余内存分配与泄露
-        if (!forExport && normalizedItem.screenshot?.status === "captured") {
+        const normalized: InteractionRecord =
+          item.screenshot?.status === "pending"
+            ? {
+                ...item,
+                screenshot: {
+                  ...item.screenshot,
+                  status: "unavailable",
+                  issue: item.screenshot?.issue ?? t("screenshotUnavailable"),
+                },
+              }
+            : item;
+        if (!forExport && normalized.screenshot?.status === "captured") {
           const asset =
-            (normalizedItem.screenshot.assetId
-              ? assetById.get(normalizedItem.screenshot.assetId)
-              : undefined) ?? assetByInteractionId.get(normalizedItem.id);
-          if (asset) {
-            const objectUrl = URL.createObjectURL(
-              new Blob([asset.bytes], { type: asset.mimeType })
-            );
+            (normalized.screenshot.assetId
+              ? assetById.get(normalized.screenshot.assetId)
+              : undefined) ?? assetByInteractionId.get(normalized.id);
+          const objectUrl = toObjectUrl(asset);
+          if (objectUrl) {
             this.interactionObjectUrls.push(objectUrl);
             return {
-              ...normalizedItem,
-              screenshot: { ...normalizedItem.screenshot, dataUrl: objectUrl },
+              ...normalized,
+              screenshot: { ...normalized.screenshot, dataUrl: objectUrl },
             };
           }
         }
-        return normalizedItem;
+        return normalized;
       });
 
     this.selection.loadSelection(exportSelection);
-    const sortedConsole = rawConsole.sort(
-      (left, right) => left.createdAt - right.createdAt
-    );
-    this.consoleEntries = sortedConsole;
+    this.consoleEntries = rawConsole.sort((a, b) => a.createdAt - b.createdAt);
     this.networkEntries = networkEntries;
-
     this.issueScenes = rawIssueScenes.map((scene) =>
       scene.narrative
         ? {
             ...scene,
             narrative: {
               ...scene.narrative,
-              // 兼容旧版 string 形态的期望陈述，避免预览/导出时静默丢失
               expected: normalizeExpected(scene.narrative.expected),
             },
           }
@@ -209,79 +199,56 @@ export class PreviewSessionRuntime {
       ? []
       : this.issueScenes.map((scene) => {
           const assets = this.issueAssets.filter(
-            (asset) => asset.issueSceneId === scene.id
-          );
-          const original = assets.find(
-            (asset) => asset.kind === "issue-original"
-          );
-          const annotated = assets.find(
-            (asset) => asset.kind === "issue-annotated"
+            (a) => a.issueSceneId === scene.id
           );
           return {
             scene,
-            originalSource: original
-              ? URL.createObjectURL(
-                  new Blob([original.bytes], { type: original.mimeType })
-                )
-              : undefined,
-            annotatedSource: annotated
-              ? URL.createObjectURL(
-                  new Blob([annotated.bytes], { type: annotated.mimeType })
-                )
-              : undefined,
+            originalSource: toObjectUrl(
+              assets.find((a) => a.kind === "issue-original")
+            ),
+            annotatedSource: toObjectUrl(
+              assets.find((a) => a.kind === "issue-annotated")
+            ),
           };
         });
 
     await this.finalizePendingNetworkBodies();
-
     this.mediaChunkCount = mediaSummary.count;
     this.mediaMimeType = mediaSummary.mimeType || "video/webm";
     this.snapshotVersion += 1;
 
-    // 导出场景同步等待 SourceMap 还原以确保离线包与Stage3Metrics完整；UI 预览场景异步执行不阻塞首屏渲染
     this.sourceMapPromise = this.enrichSourceMaps(rawIssueScenes);
-    if (forExport) {
-      await this.sourceMapPromise;
-    }
+    if (forExport) await this.sourceMapPromise;
   }
 
   private async enrichSourceMaps(
     rawIssueScenes: IssueScene[]
   ): Promise<boolean> {
-    const tSm0 =
-      typeof performance !== "undefined" ? performance.now() : Date.now();
+    const tSm0 = nowMs();
     const coordinator = SourceMapCoordinator.getShared();
     try {
       const enriched = await coordinator.enrichEntries(
         this.consoleEntries,
         this.networkEntries,
-        {
-          interactions: this.interactions,
-          issueScenes: rawIssueScenes,
-        }
+        { interactions: this.interactions, issueScenes: rawIssueScenes }
       );
       const changed =
         enriched.consoleEntries !== this.consoleEntries ||
         enriched.networkEntries !== this.networkEntries;
       this.consoleEntries = enriched.consoleEntries;
       this.networkEntries = enriched.networkEntries;
-      if (changed) {
-        this.snapshotVersion += 1;
-      }
+      if (changed) this.snapshotVersion += 1;
       return changed;
     } catch {
       return false;
     } finally {
       coordinator.scheduleIdleCleanup();
-      this.lastSourceMapDurationMs =
-        (typeof performance !== "undefined" ? performance.now() : Date.now()) -
-        tSm0;
+      this.lastSourceMapDurationMs = nowMs() - tSm0;
     }
   }
 
   async waitForSourceMaps(): Promise<boolean> {
-    if (!this.sourceMapPromise) return false;
-    return this.sourceMapPromise;
+    return this.sourceMapPromise ? this.sourceMapPromise : false;
   }
 
   async loadMediaPreview(): Promise<MediaPreviewResult> {
@@ -303,14 +270,10 @@ export class PreviewSessionRuntime {
         chunks.map((entry) => entry.chunk),
         { type: mimeType }
       );
-
-      // 计算真实媒体切片的时间跨度，防止将跨 Tab 后的过长会话总时长写入 WebM 头部引发解码越界或卡死
-      const firstRecordedAt = chunks[0].recordedAt;
-      const lastRecordedAt = chunks[chunks.length - 1].recordedAt;
-      const recordedSpanMs =
-        lastRecordedAt >= firstRecordedAt
-          ? lastRecordedAt - firstRecordedAt
-          : 0;
+      const recordedSpanMs = Math.max(
+        0,
+        chunks[chunks.length - 1].recordedAt - chunks[0].recordedAt
+      );
       const estimatedDurationMs = Math.max(
         recordedSpanMs + 1000,
         chunks.length * 500
@@ -332,7 +295,6 @@ export class PreviewSessionRuntime {
             "[Bug Lens Preview] fixWebmDuration 降级使用 rawBlob:",
             fixErr
           );
-          finalBlob = rawBlob;
         }
       }
 
@@ -368,10 +330,7 @@ export class PreviewSessionRuntime {
       );
     this.cachedReportSnapshot = {
       session: this.session,
-      interactions: {
-        all: this.interactions,
-        included: includedInteractions,
-      },
+      interactions: { all: this.interactions, included: includedInteractions },
       consoleEntries: {
         all: this.consoleEntries,
         included: this.selection.includedConsoleEntries(this.consoleEntries),
@@ -401,11 +360,9 @@ export class PreviewSessionRuntime {
     const includedIssueScenes = this.selection.includedIssueScenes(
       this.issueScenes
     );
-    const includedSceneIds = new Set(
-      includedIssueScenes.map((scene) => scene.id)
-    );
+    const includedSceneIds = new Set(includedIssueScenes.map((s) => s.id));
     const includedInteractionIds = new Set(
-      includedInteractions.map((item) => item.id)
+      includedInteractions.map((i) => i.id)
     );
     return {
       session: this.session,
@@ -420,29 +377,28 @@ export class PreviewSessionRuntime {
       frameworkStates: this.frameworkStates,
       issueAssets: this.issueAssets
         .filter(
-          (asset) =>
-            Boolean(asset.issueSceneId) &&
-            includedSceneIds.has(asset.issueSceneId!)
+          (a) =>
+            Boolean(a.issueSceneId) && includedSceneIds.has(a.issueSceneId!)
         )
-        .map((asset) => ({
-          sceneId: asset.issueSceneId!,
-          kind: asset.kind as "issue-original" | "issue-annotated",
-          bytes: new Uint8Array(asset.bytes),
-          mimeType: asset.mimeType,
+        .map((a) => ({
+          sceneId: a.issueSceneId!,
+          kind: a.kind as "issue-original" | "issue-annotated",
+          bytes: new Uint8Array(a.bytes),
+          mimeType: a.mimeType,
         })),
       interactionAssets: this.interactionAssets
         .filter(
-          (asset) =>
-            Boolean(asset.interactionId) &&
-            includedInteractionIds.has(asset.interactionId!) &&
-            !this.selection.isScreenshotExcluded(asset.interactionId!)
+          (a) =>
+            Boolean(a.interactionId) &&
+            includedInteractionIds.has(a.interactionId!) &&
+            !this.selection.isScreenshotExcluded(a.interactionId!)
         )
-        .map((asset) => ({
-          interactionId: asset.interactionId!,
-          bytes: new Uint8Array(asset.bytes),
-          mimeType: asset.mimeType,
-          width: asset.width,
-          height: asset.height,
+        .map((a) => ({
+          interactionId: a.interactionId!,
+          bytes: new Uint8Array(a.bytes),
+          mimeType: a.mimeType,
+          width: a.width,
+          height: a.height,
         })),
       excluded: {
         interaction: this.selection.excludedCount("interaction"),
@@ -455,48 +411,41 @@ export class PreviewSessionRuntime {
     };
   }
 
-  async excludeInteraction(id: string): Promise<void> {
-    this.selection.exclude("interaction", id);
+  private async commitSelection(): Promise<void> {
     this.snapshotVersion += 1;
-    await this.saveSelection();
+    if (this.sessionId) {
+      await this.storage.saveExportSelection(
+        this.selection.toSelection(this.sessionId)
+      );
+    }
   }
 
+  async excludeInteraction(id: string): Promise<void> {
+    this.selection.exclude("interaction", id);
+    await this.commitSelection();
+  }
   async excludeDiagnostic(
     kind: "console" | "network",
     id: string
   ): Promise<void> {
     this.selection.exclude(kind, id);
-    this.snapshotVersion += 1;
-    await this.saveSelection();
+    await this.commitSelection();
   }
-
   async excludeIssueScene(id: string): Promise<void> {
     this.selection.exclude("issueScene", id);
-    this.snapshotVersion += 1;
-    await this.saveSelection();
+    await this.commitSelection();
   }
-
-  // ---------- 工单草稿定制（删除 / 改写 / 撤回） ----------
-
-  private async commitSelection(): Promise<void> {
-    this.snapshotVersion += 1;
-    await this.saveSelection();
-  }
-
   async excludeInteractions(ids: string[]): Promise<void> {
     this.selection.excludeMany("interaction", ids);
     await this.commitSelection();
   }
-
   async excludeStepScreenshot(interactionId: string): Promise<void> {
     await this.excludeStepScreenshots([interactionId]);
   }
-
   async excludeStepScreenshots(ids: string[]): Promise<void> {
     this.selection.excludeScreenshots(ids);
     await this.commitSelection();
   }
-
   async setStepDescription(
     interactionId: string,
     desc: string | undefined
@@ -504,7 +453,6 @@ export class PreviewSessionRuntime {
     this.selection.setStepDescription(interactionId, desc);
     await this.commitSelection();
   }
-
   async setTicketNarrative(
     patch: CustomTicketNarrative,
     defaults?: { actual?: string; expected?: string }
@@ -512,29 +460,28 @@ export class PreviewSessionRuntime {
     this.selection.setTicketNarrative(patch, defaults);
     await this.commitSelection();
   }
-
   async undoSelection(): Promise<boolean> {
     if (!this.selection.undo()) return false;
     await this.commitSelection();
     return true;
   }
-
   async redoSelection(): Promise<boolean> {
     if (!this.selection.redo()) return false;
     await this.commitSelection();
     return true;
   }
-
   async resetTicketCuration(): Promise<void> {
     this.selection.resetTicketCuration();
     await this.commitSelection();
   }
+  async restore(
+    kind: "interaction" | "console" | "network" | "issueScene"
+  ): Promise<void> {
+    this.selection.restore(kind);
+    await this.commitSelection();
+  }
 
-  get selectionHistory(): {
-    canUndo: boolean;
-    canRedo: boolean;
-    hasAnyCuration: boolean;
-  } {
+  get selectionHistory() {
     return {
       canUndo: this.selection.canUndo,
       canRedo: this.selection.canRedo,
@@ -544,21 +491,9 @@ export class PreviewSessionRuntime {
 
   async renameSession(title: string): Promise<void> {
     if (!this.session) return;
-    const sanitized = title.trim();
-    this.session = {
-      ...this.session,
-      customTitle: sanitized || undefined,
-    };
+    this.session = { ...this.session, customTitle: title.trim() || undefined };
     this.snapshotVersion += 1;
     await this.storage.saveSession(this.session);
-  }
-
-  async restore(
-    kind: "interaction" | "console" | "network" | "issueScene"
-  ): Promise<void> {
-    this.selection.restore(kind);
-    this.snapshotVersion += 1;
-    await this.saveSelection();
   }
 
   dispose(): void {
@@ -569,19 +504,10 @@ export class PreviewSessionRuntime {
       if (preview.annotatedSource) URL.revokeObjectURL(preview.annotatedSource);
     }
     this.issueScenePreviews = [];
-    for (const url of this.interactionObjectUrls) {
-      URL.revokeObjectURL(url);
-    }
+    for (const url of this.interactionObjectUrls) URL.revokeObjectURL(url);
     this.interactionObjectUrls = [];
     this.cachedReportSnapshot = undefined;
     this.snapshotVersion += 1;
-  }
-
-  private async saveSelection(): Promise<void> {
-    if (this.sessionId)
-      await this.storage.saveExportSelection(
-        this.selection.toSelection(this.sessionId)
-      );
   }
 
   private async finalizePendingNetworkBodies(): Promise<void> {
@@ -592,8 +518,8 @@ export class PreviewSessionRuntime {
       return;
     const staleIds = new Set(
       this.networkEntries
-        .filter((entry) => entry.response?.bodyStatus === "pending")
-        .map((entry) => entry.id)
+        .filter((e) => e.response?.bodyStatus === "pending")
+        .map((e) => e.id)
     );
     if (!staleIds.size) return;
     this.networkEntries = this.networkEntries.map((entry) =>

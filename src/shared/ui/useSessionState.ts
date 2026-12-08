@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from "preact/hooks";
 import { ACTIVE_STATUSES } from "../protocol.ts";
 import type { RecordingSession } from "../protocol.ts";
-import { formatRecordingTimer as formatDuration } from "../../domain/evidence-clock.ts";
+import { formatRecordingTimer as formatDuration } from "../intl-formatter.ts";
 
 const PREVIEW_STATUSES: readonly string[] = ["PREVIEW_READY", "EXPORTED"];
 

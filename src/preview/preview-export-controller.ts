@@ -5,7 +5,11 @@ import { buildSessionReportFilename } from "../shared/export-filename.ts";
 import { t } from "../shared/i18n.ts";
 import type { ExportArtifact } from "../shared/protocol.ts";
 import { loadAppSettings } from "../shared/settings.ts";
-import { DEFAULT_THEME, normalizeTheme, type ThemeId } from "../shared/theme.ts";
+import {
+  DEFAULT_THEME,
+  normalizeTheme,
+  type ThemeId,
+} from "../shared/theme.ts";
 import type { db } from "../storage/db.ts";
 import {
   buildEvidencePackage,
@@ -158,6 +162,7 @@ export class PreviewExportController {
         sessionId,
         mediaSource: storage,
         sink: temporaryArchive.sink,
+        precomputedMediaIntegrity: snapshot.session.mediaIntegrity,
         createManifest: (integrity) => ({
           name: "manifest.json",
           data: new TextEncoder().encode(

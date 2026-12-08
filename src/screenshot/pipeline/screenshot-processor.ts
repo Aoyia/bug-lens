@@ -189,6 +189,51 @@ async function writeTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
+/** 将 CDP 返回的样式源码位置回填到 CascadeIndex 规则中。 */
+export function applyCdpStyleSources(
+  cascadeIndex: {
+    rules: Array<{
+      selectorText: string;
+      source?: { url?: string; startLine?: number; startColumn?: number };
+    }>;
+    meta?: { cdpLineInfo?: boolean };
+  },
+  sources: Array<{
+    selectorText: string;
+    url?: string;
+    startLine?: number;
+    startColumn?: number;
+  }>
+): boolean {
+  if (!sources.length || !cascadeIndex.rules.length) return false;
+  const sourceMap = new Map<
+    string,
+    { url?: string; startLine?: number; startColumn?: number }
+  >();
+  for (const s of sources) {
+    if (!s.selectorText) continue;
+    if (!sourceMap.has(s.selectorText)) {
+      sourceMap.set(s.selectorText, {
+        ...(s.url ? { url: s.url } : {}),
+        ...(s.startLine !== undefined ? { startLine: s.startLine } : {}),
+        ...(s.startColumn !== undefined ? { startColumn: s.startColumn } : {}),
+      });
+    }
+  }
+  let matchedAny = false;
+  for (const rule of cascadeIndex.rules) {
+    const match = sourceMap.get(rule.selectorText);
+    if (match && (match.startLine !== undefined || match.url)) {
+      rule.source = match;
+      matchedAny = true;
+    }
+  }
+  if (matchedAny && cascadeIndex.meta) {
+    cascadeIndex.meta.cdpLineInfo = true;
+  }
+  return matchedAny;
+}
+
 /** 核心处理器：物理裁剪图片、提取 DOM 上下文、写入多 MIME 剪切板 */
 export async function processScreenshot(
   options: ProcessScreenshotOptions
@@ -441,19 +486,15 @@ export async function processScreenshot(
             message("screenshot/style-source", { selectors })
           )) as unknown as {
             ok: boolean;
-            sources?: Array<{ selector: string; source: any }>;
+            sources?: Array<{
+              selectorText: string;
+              url?: string;
+              startLine?: number;
+              startColumn?: number;
+            }>;
           };
-          if (res && res.ok && res.sources && res.sources.length > 0) {
-            const sourceMap = new Map(
-              res.sources.map((s: any) => [s.selector, s])
-            );
-            for (const rule of cascadeIndex.rules) {
-              const match = sourceMap.get(rule.selectorText);
-              if (match && match.source) {
-                rule.source = match.source;
-                cascadeIndex.meta.cdpLineInfo = true;
-              }
-            }
+          if (res?.ok && res.sources?.length) {
+            applyCdpStyleSources(cascadeIndex, res.sources);
           }
         }
       } catch (err) {
@@ -539,27 +580,60 @@ export async function processScreenshot(
   const tZipStart = performance.now();
   try {
     const zipPack = buildScreenshotZipPackage(payload);
-    zipBytes = zipPack.blob.size;
-    zipFilename = zipPack.filename;
-    triggerZipDownload(zipPack.blobUrl, zipPack.filename);
+    try {
+      zipBytes = zipPack.blob.size;
+      zipFilename = zipPack.filename;
+      triggerZipDownload(zipPack.blobUrl, zipPack.filename);
 
-    if (typeof chrome !== "undefined" && chrome.runtime?.id) {
-      try {
-        const dataUrl = await blobToDataUrl(zipPack.blob);
-        const response = (await chrome.runtime.sendMessage(
-          message("screenshot/download", {
-            dataUrl,
-            filename: zipPack.filename,
-          })
-        )) as
-          | { ok?: boolean; downloadId?: number; absolutePath?: string }
-          | undefined;
-        if (response?.ok && response.absolutePath) {
-          zipPath = response.absolutePath;
+      if (typeof chrome !== "undefined" && chrome.runtime?.id) {
+        try {
+          let response = (await chrome.runtime.sendMessage(
+            message("screenshot/download", {
+              filename: zipPack.filename,
+            })
+          )) as
+            | {
+                ok?: boolean;
+                downloadId?: number;
+                absolutePath?: string;
+                needsFallback?: boolean;
+              }
+            | undefined;
+          if (!response?.ok && response?.needsFallback) {
+            const dataUrl = await blobToDataUrl(zipPack.blob);
+            response = (await chrome.runtime.sendMessage(
+              message("screenshot/download", {
+                dataUrl,
+                filename: zipPack.filename,
+              })
+            )) as
+              | {
+                  ok?: boolean;
+                  downloadId?: number;
+                  absolutePath?: string;
+                  needsFallback?: boolean;
+                }
+              | undefined;
+          }
+          if (response?.ok && response.absolutePath) {
+            zipPath = response.absolutePath;
+          }
+        } catch (bgErr) {
+          console.warn(
+            "Bug Lens: 经由 background 解析截图 ZIP 下载失败",
+            bgErr
+          );
         }
-      } catch (bgErr) {
-        console.warn("Bug Lens: 经由 background 解析截图 ZIP 下载失败", bgErr);
       }
+    } finally {
+      const revokeTimer = setTimeout(() => {
+        try {
+          URL.revokeObjectURL(zipPack.blobUrl);
+        } catch {
+          // 忽略已释放或测试环境未实现 revokeObjectURL 的情况
+        }
+      }, 10_000);
+      (revokeTimer as { unref?: () => void }).unref?.();
     }
   } catch (zipErr) {
     console.warn("Bug Lens: 截图 ZIP 打包下载异常", zipErr);
