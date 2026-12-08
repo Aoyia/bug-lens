@@ -335,13 +335,13 @@ ${fileListEn}
       ? `powershell -Command "New-Item -ItemType Directory -Force -Path $env:TEMP\\bug-lens-workspace; Expand-Archive -Force -Path ${targetZipPathPs} -DestinationPath $env:TEMP\\bug-lens-workspace"`
       : `mkdir -p /tmp/bug-lens-workspace && unzip -o -q ${targetZipPathEn} -d /tmp/bug-lens-workspace`;
 
-    // 配套原生 Rust CLI 可执行路径及首次安装引导
+    // 配套原生 Rust CLI 可执行路径及跨工具发现/首次安装引导
     const cliBinCmdEn = isWindows
       ? `"<skillDir>\\bin\\bug-lens-cli.exe"`
       : `"<skillDir>/bin/bug-lens-cli"`;
     const cliInstallHintEn = isWindows
-      ? `if missing, run \`powershell -ExecutionPolicy Bypass -File "<skillDir>\\scripts\\install.ps1"\` once`
-      : `if missing, run \`bash "<skillDir>/scripts/install.sh"\` once`;
+      ? `or run \`bug-lens-cli\` directly if on PATH, or probe \`%USERPROFILE%\\.agents\\skills\\bug-lens-triage\\bin\\bug-lens-cli.exe\`, \`%USERPROFILE%\\.claude\\skills\\...\`, or \`%LOCALAPPDATA%\\bug-lens\\bin\\bug-lens-cli.exe\`; if missing, run \`powershell -ExecutionPolicy Bypass -File "<skillDir>\\scripts\\install.ps1"\` once`
+      : `or run \`bug-lens-cli\` directly if on PATH / \`~/.local/bin/bug-lens-cli\`, or probe \`~/.agents/skills/bug-lens-triage/bin/bug-lens-cli\`, \`~/.claude/skills/...\`, and \`~/.gemini/config/skills/...\`; if missing, run \`bash "<skillDir>/scripts/install.sh"\` once`;
 
     return `Please act as a Senior Frontend/Fullstack Debugging Expert and analyze the following local Bug Lens screenshot evidence package (Note: always inspect the screenshot image \`screenshot.jpg\` alongside code and DOM logic):
 
@@ -449,13 +449,13 @@ Please follow the Dual-Track Intent Analysis Framework:
     ? `powershell -Command "New-Item -ItemType Directory -Force -Path $env:TEMP\\bug-lens-workspace; Expand-Archive -Force -Path ${targetZipPathPs} -DestinationPath $env:TEMP\\bug-lens-workspace"`
     : `mkdir -p /tmp/bug-lens-workspace && unzip -o -q ${targetZipPathZh} -d /tmp/bug-lens-workspace`;
 
-  // 配套原生 Rust CLI 可执行路径及首次安装引导
+  // 配套原生 Rust CLI 可执行路径及跨工具发现/首次安装引导
   const cliBinCmdZh = isWindows
     ? `"<skillDir>\\bin\\bug-lens-cli.exe"`
     : `"<skillDir>/bin/bug-lens-cli"`;
   const cliInstallHintZh = isWindows
-    ? `若二进制尚未安装，先一次性执行 \`powershell -ExecutionPolicy Bypass -File "<skillDir>\\scripts\\install.ps1"\``
-    : `若二进制尚未安装，先一次性执行 \`bash "<skillDir>/scripts/install.sh"\``;
+    ? `若 PATH 中已有 \`bug-lens-cli\` 可直接执行，或依次探测 \`%USERPROFILE%\\.agents\\skills\\bug-lens-triage\\bin\\bug-lens-cli.exe\`、\`%USERPROFILE%\\.claude\\skills\\...\` 与 \`%LOCALAPPDATA%\\bug-lens\\bin\\bug-lens-cli.exe\`；若二进制尚未安装，先一次性执行 \`powershell -ExecutionPolicy Bypass -File "<skillDir>\\scripts\\install.ps1"\``
+    : `若 PATH 或 \`~/.local/bin/bug-lens-cli\` 可直接调用，可省略前缀，或依次探测 \`~/.agents/skills/bug-lens-triage/bin/bug-lens-cli\`、\`~/.claude/skills/...\` 与 \`~/.gemini/config/skills/...\`；若二进制尚未安装，先一次性执行 \`bash "<skillDir>/scripts/install.sh"\``;
 
   return `请作为高级 Frontend/Fullstack 调试专家，分析以下本地 Bug Lens 截图证据包（注意：必须结合查看截图图片 \`screenshot.jpg\` 进行视觉画面与逻辑对比）：
 

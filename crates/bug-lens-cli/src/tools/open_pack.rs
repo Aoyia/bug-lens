@@ -4,6 +4,7 @@ use crate::error::CliResult;
 use crate::format::budget::{apply_char_budget, apply_json_budget, slice_chars, slice_chars_tail};
 use crate::format::element::squash_whitespace;
 use crate::format::time::{format_duration, format_relative_time};
+use crate::format::url::{format_url_for_line, is_telemetry_url, DEFAULT_URL_LINE_MAX_CHARS};
 use crate::pack::open::{
     get_pack_workspace_dir, open_pack_with_options, OpenOptions, DERIVED_JSON_FILES, INDEX_FILE,
 };
@@ -11,7 +12,9 @@ use crate::pack::screenshot_pack::LoadedScreenshotPack;
 use crate::pack::session_pack::LoadedSessionPack;
 use crate::pack::LoadedPack;
 use crate::query::cascade::{extract_layout_deviations, format_cascade_overview};
-use crate::query::console::{format_console_item, query_console, ConsoleQueryOptions};
+use crate::query::console::{
+    format_console_item_with_limit, query_console, ConsoleQueryOptions,
+};
 use crate::query::network::{
     format_network_row, query_network, NetworkQueryOptions, NetworkStatusFilter,
 };
@@ -52,6 +55,74 @@ fn format_session_pack_overview(
             ..Default::default()
         },
     );
+    let top_biz_errors = query_network(
+        pack,
+        &NetworkQueryOptions {
+            status: Some(NetworkStatusFilter::BizError),
+            inline_biz_only: true,
+            limit: Some(5),
+            ..Default::default()
+        },
+    );
+    let core_api_entries: Vec<_> =
+        if top_failed_net.matched_count == 0 && top_biz_errors.matched_count == 0 {
+            pack.get_network_entries()
+                .iter()
+                .filter(|e| {
+                    let st = e.status.unwrap_or(0);
+                    let rtype = e.r#type.as_deref().unwrap_or("");
+                    (200..300).contains(&st)
+                        && (rtype.eq_ignore_ascii_case("xhr") || rtype.eq_ignore_ascii_case("fetch"))
+                        && !e
+                            .url
+                            .get(..5)
+                            .is_some_and(|p| p.eq_ignore_ascii_case("data:"))
+                        && !is_telemetry_url(&e.url)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+    let core_api_total = core_api_entries.len();
+    let core_api_items: Vec<Value> = core_api_entries
+        .into_iter()
+        .take(8)
+        .map(|e| {
+            let body_summary = e
+                .response
+                .as_ref()
+                .and_then(|r| r.body.as_deref())
+                .map(str::trim)
+                .filter(|b| !b.is_empty())
+                .map(|b| {
+                    if b.starts_with('{') {
+                        if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(b) {
+                            let keys: Vec<&str> = map.keys().take(6).map(|k| k.as_str()).collect();
+                            return format!("keys=[{}]", keys.join(", "));
+                        }
+                    }
+                    slice_chars(&squash_whitespace(b), 140).to_string()
+                });
+            let mut obj = serde_json::Map::new();
+            obj.insert("id".to_string(), json!(e.id));
+            if let Some(rel) = pack.to_relative_ms(e.created_at) {
+                obj.insert("relativeMs".to_string(), json!(rel));
+            }
+            obj.insert(
+                "method".to_string(),
+                json!(e.method.as_deref().unwrap_or("GET")),
+            );
+            obj.insert("status".to_string(), json!(e.status.unwrap_or(200)));
+            if let Some(d) = e.duration_ms {
+                obj.insert("durationMs".to_string(), json!(d));
+            }
+            obj.insert("url".to_string(), json!(e.url));
+            if let Some(bs) = body_summary {
+                obj.insert("bodySummary".to_string(), json!(bs));
+            }
+            Value::Object(obj)
+        })
+        .collect();
     let files = pack.list_files();
     let workspace_dir = get_pack_workspace_dir(loaded);
 
@@ -149,6 +220,12 @@ fn format_session_pack_overview(
             "topNetworkFailures".to_string(),
             json!(top_failed_net.items),
         );
+        if !top_biz_errors.items.is_empty() {
+            root.insert("topBusinessErrors".to_string(), json!(top_biz_errors.items));
+        }
+        if !core_api_items.is_empty() {
+            root.insert("coreApiRequests".to_string(), json!(core_api_items));
+        }
         root.insert("filesCount".to_string(), json!(files.len()));
         root.insert("files".to_string(), json!(files));
 
@@ -257,13 +334,28 @@ fn format_session_pack_overview(
         ));
     }
 
+    let pre_err_count = top_errors.pre_recording_error_count.unwrap_or(0);
+    let console_err_summary = if pre_err_count > 0 {
+        format!(
+            "{} errors during recording, {pre_err_count} pre-recording",
+            top_errors.matched_count
+        )
+    } else {
+        format!("{} errors", top_errors.matched_count)
+    };
+    let net_err_summary = if top_biz_errors.matched_count > 0 {
+        format!(
+            "{} failed, {} biz errors",
+            top_failed_net.matched_count, top_biz_errors.matched_count
+        )
+    } else {
+        format!("{} failed", top_failed_net.matched_count)
+    };
     lines.push(format!(
-        "- **Counts**: {} interactions | {} console entries ({} errors) | {} network requests ({} failed) | {} issue scenes | {} framework snapshots",
+        "- **Counts**: {} interactions | {} console entries ({console_err_summary}) | {} network requests ({net_err_summary}) | {} issue scenes | {} framework snapshots",
         pack.get_interactions().len(),
         pack.get_console_entries().len(),
-        top_errors.matched_count,
         pack.get_network_entries().len(),
-        top_failed_net.matched_count,
         scenes.len(),
         pack.get_framework_states().len()
     ));
@@ -319,27 +411,91 @@ fn format_session_pack_overview(
         }
     }
 
-    lines.push(format!(
-        "\n## Top Console Errors ({} total)",
-        top_errors.matched_count
-    ));
     if top_errors.items.is_empty() {
-        lines.push("(No console errors recorded)".to_string());
+        lines.push("\n## Top Console Errors (0 total)".to_string());
+        if pre_err_count > 0 {
+            lines.push(format!(
+                "(0 errors during recording; {pre_err_count} pre-recording error(s) before t0 — run `query_console --level error --includePreRecording`)"
+            ));
+        } else {
+            lines.push("(No console errors recorded)".to_string());
+        }
     } else {
+        let shown = top_errors.items.len();
+        let unique = top_errors.matched_count;
+        let mut rendered_errors = Vec::with_capacity(shown);
+        let mut any_error_truncated = false;
         for item in &top_errors.items {
-            lines.push(format!("- {}", format_console_item(item)));
+            let (text, truncated) = format_console_item_with_limit(item, Some(5));
+            any_error_truncated |= truncated;
+            rendered_errors.push(format!("- {text}"));
+        }
+        let count_part = match top_errors.raw_matched_count {
+            Some(raw) if raw > unique => format!("showing {shown} of {unique} unique, {raw} raw"),
+            _ => format!("showing {shown} of {unique} total"),
+        };
+        let status_suffix = if shown == unique {
+            if any_error_truncated {
+                "; all unique shown, stack preview capped at 5 lines"
+            } else {
+                "; all shown — skip query_console --level error"
+            }
+        } else {
+            ""
+        };
+        lines.push(format!(
+            "\n## Top Console Errors ({count_part}{status_suffix})"
+        ));
+        lines.extend(rendered_errors);
+    }
+
+    if top_failed_net.items.is_empty() {
+        lines.push("\n## Top Failed Network Requests (0 total)".to_string());
+        lines.push("(No failed network requests recorded)".to_string());
+    } else {
+        let shown = top_failed_net.items.len();
+        let matched = top_failed_net.matched_count;
+        let suffix = if shown == matched { "; all shown" } else { "" };
+        lines.push(format!(
+            "\n## Top Failed Network Requests (showing {shown} of {matched} total{suffix})"
+        ));
+        for row in &top_failed_net.items {
+            lines.push(format!("- {}", format_network_row(row)));
         }
     }
 
-    lines.push(format!(
-        "\n## Top Failed Network Requests ({} total)",
-        top_failed_net.matched_count
-    ));
-    if top_failed_net.items.is_empty() {
-        lines.push("(No failed network requests recorded)".to_string());
-    } else {
-        for row in &top_failed_net.items {
+    if !top_biz_errors.items.is_empty() {
+        let shown = top_biz_errors.items.len();
+        let matched = top_biz_errors.matched_count;
+        let suffix = if shown == matched { "; all shown" } else { "" };
+        lines.push(format!(
+            "\n## Top Business Errors (HTTP 200) (showing {shown} of {matched} total{suffix})"
+        ));
+        for row in &top_biz_errors.items {
             lines.push(format!("- {}", format_network_row(row)));
+        }
+    }
+
+    if !core_api_items.is_empty() {
+        lines.push(format!(
+            "\n## Core API Requests (HTTP 200 Fetch/XHR) (showing {} of {core_api_total})",
+            core_api_items.len()
+        ));
+        for item in &core_api_items {
+            let id = item.get("id").and_then(Value::as_str).unwrap_or("?");
+            let rel = format_relative_time(item.get("relativeMs").and_then(Value::as_f64));
+            let method = item.get("method").and_then(Value::as_str).unwrap_or("GET");
+            let status = item.get("status").and_then(Value::as_u64).unwrap_or(200);
+            let dur = format_duration(item.get("durationMs").and_then(Value::as_f64));
+            let url = item.get("url").and_then(Value::as_str).unwrap_or("");
+            let summary_part = match item.get("bodySummary").and_then(Value::as_str) {
+                Some(s) => format!(" | {s}"),
+                None => String::new(),
+            };
+            lines.push(format!(
+                "- {id} | {rel} | {method} {status} ({dur}) | {}{summary_part}",
+                format_url_for_line(url, DEFAULT_URL_LINE_MAX_CHARS)
+            ));
         }
     }
 
@@ -449,7 +605,7 @@ fn format_screenshot_pack_overview(
             root.insert("meta".to_string(), json!(meta));
         }
         root.insert("anchors".to_string(), Value::Array(anchors_json));
-        root.insert("hasCascade".to_string(), json!(pack.cascade.is_some()));
+        root.insert("hasCascade".to_string(), json!(pack.has_cascade()));
         root.insert("files".to_string(), json!(files));
 
         let serialized = serde_json::to_string_pretty(&Value::Object(root)).unwrap_or_default();
@@ -706,8 +862,8 @@ fn format_screenshot_pack_overview(
         }
     }
 
-    if pack.cascade.is_some() {
-        lines.extend(format_cascade_overview(pack.cascade.as_ref()));
+    if let Some(cascade) = pack.cascade() {
+        lines.extend(format_cascade_overview(Some(cascade)));
     }
 
     if !recent_errors.is_empty() {
@@ -729,7 +885,7 @@ fn format_screenshot_pack_overview(
                 "- {} {} {}",
                 req.method.as_deref().unwrap_or("GET"),
                 req.status.unwrap_or(0),
-                req.url.as_deref().unwrap_or("")
+                format_url_for_line(req.url.as_deref().unwrap_or(""), DEFAULT_URL_LINE_MAX_CHARS)
             ));
         }
     }

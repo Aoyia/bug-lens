@@ -56,6 +56,18 @@ try {
 
   Write-Host "[bug-lens-cli] Installed native binary to $BinPath"
   & $BinPath --version
+
+  # best-effort 同步至 %LOCALAPPDATA%\bug-lens\bin，便于跨 AI 工具统一发现或加入 PATH
+  if ($env:LOCALAPPDATA) {
+    try {
+      $UserBinDir = Join-Path $env:LOCALAPPDATA "bug-lens\bin"
+      $UserBinPath = Join-Path $UserBinDir "bug-lens-cli.exe"
+      New-Item -ItemType Directory -Force -Path $UserBinDir | Out-Null
+      Copy-Item -Path $BinPath -Destination $UserBinPath -Force
+      Write-Host "[bug-lens-cli] Copied to $UserBinPath (add $UserBinDir to PATH for global invocation)"
+    } catch {
+    }
+  }
 } finally {
   Remove-Item -Path $TmpDir -Recurse -Force -ErrorAction SilentlyContinue
 }

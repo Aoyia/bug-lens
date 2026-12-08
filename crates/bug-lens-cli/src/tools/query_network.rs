@@ -2,6 +2,9 @@
 
 use crate::error::CliResult;
 use crate::format::budget::{apply_char_budget, apply_json_budget};
+use crate::format::url::{
+    format_url_for_line, matches_any_pattern, split_or_patterns, DEFAULT_URL_LINE_MAX_CHARS,
+};
 use crate::pack::open::{open_pack_with_options, OpenOptions};
 use crate::pack::LoadedPack;
 use crate::query::network::{format_network_row, query_network, NetworkQueryOptions};
@@ -31,15 +34,29 @@ pub fn run_query_network_tool(args: QueryNetworkToolArgs<'_>) -> CliResult<Strin
             .as_ref()
             .and_then(|e| e.recent_failed_requests.as_deref())
             .unwrap_or(&[]);
-        let url_needle = args.options.url_contains.as_ref().map(|s| s.to_lowercase());
+        let url_patterns = args
+            .options
+            .url_contains
+            .as_deref()
+            .map(split_or_patterns)
+            .unwrap_or_default();
+        let exclude_patterns = args
+            .options
+            .exclude_url
+            .as_deref()
+            .map(split_or_patterns)
+            .unwrap_or_default();
         let method_upper = args.options.method.as_ref().map(|s| s.to_uppercase());
         let matched: Vec<_> = raw_reqs
             .iter()
             .filter(|r| {
-                if let Some(ref needle) = url_needle {
-                    if !r.url.as_deref().unwrap_or("").to_lowercase().contains(needle) {
-                        return false;
-                    }
+                let url_lower = r.url.as_deref().unwrap_or("").to_lowercase();
+                if !exclude_patterns.is_empty() && matches_any_pattern(&url_lower, &exclude_patterns)
+                {
+                    return false;
+                }
+                if !url_patterns.is_empty() && !matches_any_pattern(&url_lower, &url_patterns) {
+                    return false;
                 }
                 if let Some(ref m) = method_upper {
                     if r.method.as_deref().unwrap_or("GET").to_uppercase() != *m {
@@ -71,7 +88,7 @@ pub fn run_query_network_tool(args: QueryNetworkToolArgs<'_>) -> CliResult<Strin
                 r.method.as_deref().unwrap_or("GET"),
                 r.status.unwrap_or(0),
                 r.status_text.as_deref().unwrap_or(""),
-                r.url.as_deref().unwrap_or("")
+                format_url_for_line(r.url.as_deref().unwrap_or(""), DEFAULT_URL_LINE_MAX_CHARS)
             ));
         }
         return Ok(apply_char_budget(&lines.join("\n"), args.max_chars, None));
@@ -95,6 +112,11 @@ pub fn run_query_network_tool(args: QueryNetworkToolArgs<'_>) -> CliResult<Strin
         res.offset,
         res.offset + res.items.len()
     ));
+    if let Some(skipped) = res.telemetry_skipped.filter(|&n| n > 0) {
+        lines.push(format!(
+            "Note: filtered {skipped} telemetry request(s); pass --includeTelemetry to include."
+        ));
+    }
     if res.items.is_empty() {
         lines.push("(No network requests matched the given filters)".to_string());
     } else {

@@ -6,6 +6,7 @@ import {
   mkdir,
   rm,
   readFile,
+  symlink,
   writeFile,
   readdir,
 } from "node:fs/promises";
@@ -345,6 +346,16 @@ export async function buildTriageSkillCli(customOutfile) {
   await cp(builtBinaryPath, skillCliOut, { force: true });
   if (process.platform !== "win32") {
     await chmod(skillCliOut, 0o755);
+    // 本地构建（非 CI 且未指定自定义路径）best-effort 维护 ~/.local/bin 软链，便于跨 AI 工具通过 PATH 发现
+    if (!process.env.CI && !customOutfile) {
+      try {
+        const localBinDir = join(homedir(), ".local", "bin");
+        const localLink = join(localBinDir, binName);
+        await mkdir(localBinDir, { recursive: true });
+        await rm(localLink, { force: true });
+        await symlink(skillCliOut, localLink);
+      } catch {}
+    }
   }
   return skillCliOut;
 }

@@ -4,10 +4,12 @@ use crate::error::{CliError, CliResult};
 use crate::format::budget::{apply_char_budget, apply_json_budget, slice_chars};
 use crate::format::element::format_element_compact;
 use crate::format::time::format_relative_time;
+use crate::format::url::{matches_any_pattern, split_or_patterns};
 use crate::pack::open::{open_pack_with_options, OpenOptions};
 use crate::pack::LoadedPack;
 use crate::query::cascade::{extract_layout_deviations, query_screenshot_dom_and_cascade};
 use crate::tools::image_helper::{build_image_text_blocks, export_pack_image_to_temp};
+use indexmap::IndexSet;
 use serde_json::{json, Value};
 
 /// `get_scene` 命令入参。
@@ -39,36 +41,41 @@ pub fn run_get_scene_tool(args: GetSceneArgs<'_>) -> CliResult<Vec<String>> {
             .as_ref()
             .and_then(|d| d.anchors.as_deref())
             .unwrap_or(&[]);
-        let text_comments: Vec<&str> = anchors
+        let seen_comments: IndexSet<&str> = anchors
             .iter()
             .filter_map(|a| a.intent_flags.as_ref()?.text_comment.as_deref())
             .filter(|s| !s.is_empty())
             .collect();
+        let text_comments: Vec<&str> = seen_comments.into_iter().collect();
         let deviations = extract_layout_deviations(ss.dom_context.as_ref());
         let filter_selector = args.selector.or(effective_scene_id);
 
         let text_out = if args.format == "json" {
-            let filtered_anchors: Vec<_> = match filter_selector {
-                Some(sel) => {
-                    let needle = sel.to_lowercase();
-                    anchors
-                        .iter()
-                        .enumerate()
-                        .filter(|(idx, a)| {
-                            let hay = format!(
-                                "{idx} {} {} {} {}",
-                                a.selector.as_deref().unwrap_or(""),
-                                a.selector_path.as_deref().unwrap_or(""),
-                                a.component_name.as_deref().unwrap_or(""),
-                                a.inner_text.as_deref().unwrap_or("")
-                            )
-                            .to_lowercase();
-                            hay.contains(&needle)
-                        })
-                        .map(|(_, a)| a)
-                        .collect()
-                }
-                None => anchors.iter().collect(),
+            let sel_patterns = filter_selector.map(split_or_patterns).unwrap_or_default();
+            let filtered_anchors: Vec<_> = if !sel_patterns.is_empty() {
+                anchors
+                    .iter()
+                    .enumerate()
+                    .filter(|(idx, a)| {
+                        let tag = a.tag_name.as_deref().unwrap_or("");
+                        let sel = a.selector.as_deref().unwrap_or("");
+                        let hay = format!(
+                            "{idx} {} {} {} {}{} {} {}",
+                            sel,
+                            a.selector_path.as_deref().unwrap_or(""),
+                            tag,
+                            tag,
+                            sel,
+                            a.component_name.as_deref().unwrap_or(""),
+                            a.inner_text.as_deref().unwrap_or("")
+                        )
+                        .to_lowercase();
+                        matches_any_pattern(&hay, &sel_patterns)
+                    })
+                    .map(|(_, a)| a)
+                    .collect()
+            } else {
+                anchors.iter().collect()
             };
             let mut root = serde_json::Map::new();
             root.insert("kind".to_string(), json!("screenshot"));
@@ -139,7 +146,7 @@ pub fn run_get_scene_tool(args: GetSceneArgs<'_>) -> CliResult<Vec<String>> {
             lines.push(String::new());
             lines.extend(query_screenshot_dom_and_cascade(
                 ss.dom_context.as_ref(),
-                ss.cascade.as_ref(),
+                ss.cascade(),
                 filter_selector,
                 args.css_property,
             )?);

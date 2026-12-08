@@ -6,6 +6,7 @@ use crate::pack::types::{
     ScreenshotEnvironment, SkippedMediaInfo,
 };
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 #[derive(Debug)]
 pub struct LoadedScreenshotPack {
@@ -14,10 +15,10 @@ pub struct LoadedScreenshotPack {
     pub integrity: IntegrityReport,
     pub dom_context: Option<ScreenshotDomContext>,
     pub environment: Option<ScreenshotEnvironment>,
-    pub cascade: Option<CascadeIndex>,
     pub ai_prompt: Option<String>,
     pub storage: PackStorage,
     pub skipped_media_files: BTreeMap<String, SkippedMediaInfo>,
+    cascade_cache: OnceLock<Option<CascadeIndex>>,
 }
 
 impl LoadedScreenshotPack {
@@ -28,7 +29,6 @@ impl LoadedScreenshotPack {
         integrity: IntegrityReport,
         dom_context: Option<ScreenshotDomContext>,
         environment: Option<ScreenshotEnvironment>,
-        cascade: Option<CascadeIndex>,
         ai_prompt: Option<String>,
         storage: PackStorage,
         skipped_media_files: BTreeMap<String, SkippedMediaInfo>,
@@ -39,11 +39,24 @@ impl LoadedScreenshotPack {
             integrity,
             dom_context,
             environment,
-            cascade,
             ai_prompt,
             storage,
             skipped_media_files,
+            cascade_cache: OnceLock::new(),
         }
+    }
+
+    pub fn has_cascade(&self) -> bool {
+        self.storage.has("cascade.json")
+    }
+
+    pub fn cascade(&self) -> Option<&CascadeIndex> {
+        self.cascade_cache
+            .get_or_init(|| {
+                let text = self.storage.read_text("cascade.json")?;
+                serde_json::from_str::<CascadeIndex>(&text).ok()
+            })
+            .as_ref()
     }
 
     pub fn get_screenshot_image_path(&self) -> Option<&'static str> {

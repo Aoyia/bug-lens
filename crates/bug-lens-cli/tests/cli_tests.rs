@@ -1164,3 +1164,606 @@ fn test_concurrent_open_pack_does_not_clobber_workspace() {
     }
     let _ = fs::remove_dir_all(&temp_root);
 }
+
+#[test]
+fn test_p0_url_folding_multi_pattern_timeline_anchors_and_console_dedup() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let temp_root = make_temp_dir("bug-lens-rust-p0-a");
+    let ws_dir = temp_root.join("ws");
+    let prev_ws = std::env::var("BUG_LENS_CLI_WORKSPACE").ok();
+    std::env::set_var("BUG_LENS_CLI_WORKSPACE", &ws_dir);
+
+    let big_data_url = format!("data:image/jpeg;base64,{}", "A".repeat(300 * 1024));
+    let long_http_url = format!(
+        "https://api.example.com/v1/items?query={}&tag=v2",
+        "x".repeat(380)
+    );
+    let session_payload = json!({
+        "session": {
+            "id": "p0a00001-0000-0000-0000-000000000001",
+            "schemaVersion": 4,
+            "timeline": { "startedAtEpochMs": 1700000010000_u64, "durationMs": 20000 }
+        },
+        "summary": { "title": "P0-A", "url": "https://app.example.com" },
+        "issueScenes": [
+            {
+                "id": "scene-1",
+                "observedAtEpochMs": 1700000012000_u64,
+                "narrative": { "actual": "按钮点击报错" }
+            }
+        ],
+        "interactions": [
+            { "kind": "click", "createdAt": 1700000025000_u64, "element": { "tagName": "button", "text": "Save" } }
+        ],
+        "consoleEntries": [
+            { "level": "error", "createdAt": 1700000005000_u64, "text": "Pre-rec boot warning", "url": "boot.js", "lineNumber": 1 },
+            { "level": "error", "createdAt": 1700000013000_u64, "text": "Failed req 1700000013000 id=123e4567-e89b-12d3-a456-426614174000 in 12.5ms", "url": "app.js", "lineNumber": 42 },
+            { "level": "error", "createdAt": 1700000014000_u64, "text": "Failed req 1700000014000 id=abcdef01-2345-6789-abcd-ef0123456789 in 99ms", "url": "app.js", "lineNumber": 42 },
+            { "level": "error", "createdAt": 1700000015000_u64, "text": "Failed req 1700000015000 id=00000000-1111-2222-3333-444444444444 in 4ms", "url": "app.js", "lineNumber": 42 }
+        ],
+        "networkEntries": [
+            {
+                "id": "req.100",
+                "createdAt": 1700000011000_u64,
+                "method": "GET",
+                "type": "image",
+                "status": 200,
+                "url": big_data_url
+            },
+            {
+                "id": "req.200",
+                "createdAt": 1700000012500_u64,
+                "method": "GET",
+                "type": "xhr",
+                "status": 200,
+                "url": long_http_url
+            },
+            {
+                "id": "9999.0",
+                "createdAt": 1700000028000_u64,
+                "method": "POST",
+                "type": "xhr",
+                "status": 500,
+                "url": "https://api.example.com/v1/submit?delay=0sec",
+                "response": { "mimeType": "application/json", "body": "{\"err\":\"submit failed\"}" }
+            }
+        ]
+    });
+    let js_text = format!(
+        "window.__BUG_LENS_DATA__ = {};",
+        serde_json::to_string(&session_payload).unwrap()
+    );
+    let zip_bytes = build_zip(&[("data/session-data.js", js_text.as_bytes())]);
+    let zip_path = temp_root.join("p0-a.zip");
+    fs::write(&zip_path, &zip_bytes).unwrap();
+
+    let open_txt = run_triage_cli(&[
+        "open_pack".into(),
+        zip_path.to_string_lossy().into_owned(),
+    ])
+    .unwrap();
+    assert!(open_txt.contains("1 errors during recording, 1 pre-recording"));
+    assert!(open_txt.contains("[x3 | +3.0s..+5.0s]"));
+
+    // 1. data: URI 在 query_network (text & json)、get_request (text & json)、timeline、search_pack 均折叠，普通长 URL 在 json 完整
+    let qn_json_str = run_triage_cli(&[
+        "query_network".into(),
+        "--format".into(),
+        "json".into(),
+    ])
+    .unwrap();
+    assert!(
+        qn_json_str.len() < 4000,
+        "data URI must be collapsed in JSON: len={}",
+        qn_json_str.len()
+    );
+    let qn_json: Value = serde_json::from_str(&qn_json_str).unwrap();
+    let items = qn_json["items"].as_array().unwrap();
+    let data_item = items.iter().find(|i| i["id"] == "req.100").unwrap();
+    assert!(data_item["url"].as_str().unwrap().contains("<omitted"));
+    let http_item = items.iter().find(|i| i["id"] == "req.200").unwrap();
+    assert_eq!(http_item["url"].as_str().unwrap(), long_http_url);
+
+    let qn_txt = run_triage_cli(&["query_network".into()]).unwrap();
+    assert!(qn_txt.contains("<omitted"));
+    assert!(qn_txt.contains("… (total"));
+
+    let gr_json_str = run_triage_cli(&[
+        "get_request".into(),
+        "req.100".into(),
+        "--format".into(),
+        "json".into(),
+    ])
+    .unwrap();
+    assert!(gr_json_str.len() < 4000);
+    assert!(gr_json_str.contains("<omitted"));
+
+    let gr_txt = run_triage_cli(&["get_request".into(), "req.100".into()]).unwrap();
+    assert!(gr_txt.contains("<omitted"));
+
+    let sp_txt = run_triage_cli(&["search_pack".into(), "data:image".into()]).unwrap();
+    assert!(sp_txt.contains("<omitted"));
+
+    // 2. --url 多模式与 query string 保留 + --excludeUrl
+    let multi_url = run_triage_cli(&[
+        "query_network".into(),
+        "--url".into(),
+        "delay=0sec|notfound".into(),
+    ])
+    .unwrap();
+    assert!(multi_url.contains("9999.0"));
+
+    let excluded_url = run_triage_cli(&[
+        "query_network".into(),
+        "--excludeUrl".into(),
+        "submit|items".into(),
+    ])
+    .unwrap();
+    assert!(!excluded_url.contains("9999.0"));
+    assert!(!excluded_url.contains("req.200"));
+    assert!(excluded_url.contains("req.100"));
+
+    // 3. timeline --around <requestId> / +12000ms / 未命中 scene:99 与短数字不误撞请求尾号
+    let tl_req = run_triage_cli(&[
+        "timeline".into(),
+        "--around".into(),
+        "9999.0".into(),
+        "--windowMs".into(),
+        "3000".into(),
+    ])
+    .unwrap();
+    assert!(tl_req.contains("Around request \"9999.0\""));
+    assert!(tl_req.contains("9999.0"));
+
+    let tl_ts = run_triage_cli(&[
+        "timeline".into(),
+        "--around".into(),
+        "+12000ms".into(),
+        "--windowMs".into(),
+        "4000".into(),
+    ])
+    .unwrap();
+    assert!(tl_ts.contains("Around +12000ms"));
+
+    let tl_short = run_triage_cli(&[
+        "timeline".into(),
+        "--around".into(),
+        "100".into(),
+        "--format".into(),
+        "json".into(),
+    ])
+    .unwrap();
+    let tl_short_val: Value = serde_json::from_str(&tl_short).unwrap();
+    assert!(tl_short_val["anchorWarning"].as_str().unwrap().contains("100"));
+
+    let tl_miss_str = run_triage_cli(&[
+        "timeline".into(),
+        "--around".into(),
+        "scene:99".into(),
+        "--format".into(),
+        "json".into(),
+    ])
+    .unwrap();
+    let tl_miss: Value = serde_json::from_str(&tl_miss_str).unwrap();
+    assert!(tl_miss["anchorWarning"].as_str().unwrap().contains("scene:99"));
+    assert!(tl_miss["windowDescription"].as_str().unwrap().contains("WARNING"));
+    assert!(!tl_miss["windowDescription"].as_str().unwrap().contains("Around scene \"scene-1\""));
+
+    // 4. query_console 折叠、--unfold 与 --includePreRecording
+    let con_folded = run_triage_cli(&[
+        "query_console".into(),
+        "--level".into(),
+        "error".into(),
+        "--format".into(),
+        "json".into(),
+    ])
+    .unwrap();
+    let con_val: Value = serde_json::from_str(&con_folded).unwrap();
+    assert_eq!(con_val["matchedCount"], json!(1));
+    assert_eq!(con_val["rawMatchedCount"], json!(3));
+    assert_eq!(con_val["preRecordingSkipped"], json!(1));
+    assert_eq!(con_val["preRecordingErrorCount"], json!(1));
+    assert_eq!(con_val["items"][0]["repeatCount"], json!(3));
+
+    let con_unfold = run_triage_cli(&[
+        "query_console".into(),
+        "--level".into(),
+        "error".into(),
+        "--unfold".into(),
+        "--includePreRecording".into(),
+        "--format".into(),
+        "json".into(),
+    ])
+    .unwrap();
+    let con_unfold_val: Value = serde_json::from_str(&con_unfold).unwrap();
+    assert_eq!(con_unfold_val["matchedCount"], json!(4));
+
+    match prev_ws {
+        Some(v) => std::env::set_var("BUG_LENS_CLI_WORKSPACE", v),
+        None => std::env::remove_var("BUG_LENS_CLI_WORKSPACE"),
+    }
+    let _ = fs::remove_dir_all(&temp_root);
+}
+
+#[test]
+fn test_p0_biz_error_telemetry_core_api_and_all_pre_recording_hint() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let temp_root = make_temp_dir("bug-lens-rust-p0-b");
+    let ws_dir = temp_root.join("ws");
+    let prev_ws = std::env::var("BUG_LENS_CLI_WORKSPACE").ok();
+    std::env::set_var("BUG_LENS_CLI_WORKSPACE", &ws_dir);
+
+    let biz_split_body = r#"{"success":false,"errorCode":"ERR_PERM","message":"denied by split"}"#;
+    let payload_biz = json!({
+        "session": {
+            "id": "p0b00001-0000-0000-0000-000000000001",
+            "schemaVersion": 4,
+            "timeline": { "startedAtEpochMs": 1700000010000_u64, "durationMs": 5000 }
+        },
+        "consoleEntries": [
+            { "level": "error", "createdAt": 1700000001000_u64, "text": "Only pre-recording error" }
+        ],
+        "networkEntries": [
+            {
+                "id": "n.rum",
+                "createdAt": 1700000010500_u64,
+                "method": "POST",
+                "type": "fetch",
+                "status": 500,
+                "url": "https://aegis.rumt-zh.com/speed"
+            },
+            {
+                "id": "n.biz.inline",
+                "createdAt": 1700000011000_u64,
+                "method": "POST",
+                "type": "xhr",
+                "status": 200,
+                "url": "https://api.example.com/auth/login",
+                "response": { "mimeType": "application/json", "body": "{\"result\":1999002,\"message\":\"need auth\"}" }
+            },
+            {
+                "id": "n.biz.split",
+                "createdAt": 1700000011500_u64,
+                "method": "POST",
+                "type": "fetch",
+                "status": 200,
+                "url": "https://api.example.com/perm/check",
+                "response": { "mimeType": "application/json", "byteLength": biz_split_body.len(), "bodyPath": "network/body-split.txt" }
+            },
+            {
+                "id": "n.ok.obj",
+                "createdAt": 1700000012000_u64,
+                "method": "GET",
+                "type": "xhr",
+                "status": 200,
+                "url": "https://api.example.com/data",
+                "response": { "mimeType": "application/json", "body": "{\"result\":{\"total\":3},\"code\":\"[REDACTED:code]\"}" }
+            }
+        ]
+    });
+    let js_biz = format!(
+        "window.__BUG_LENS_DATA__ = {};",
+        serde_json::to_string(&payload_biz).unwrap()
+    );
+    let zip_biz = build_zip(&[
+        ("data/session-data.js", js_biz.as_bytes()),
+        ("network/body-split.txt", biz_split_body.as_bytes()),
+    ]);
+    let zip_biz_path = temp_root.join("p0-biz.zip");
+    fs::write(&zip_biz_path, &zip_biz).unwrap();
+
+    let open_biz = run_triage_cli(&[
+        "open_pack".into(),
+        zip_biz_path.to_string_lossy().into_owned(),
+    ])
+    .unwrap();
+    assert!(open_biz.contains("0 errors during recording; 1 pre-recording error(s) before t0"));
+    assert!(open_biz.contains("Top Business Errors (HTTP 200)"));
+    assert!(open_biz.contains("[BIZ_ERR: result=1999002 \"need auth\"]"));
+    assert!(!open_biz.contains("aegis.rumt-zh.com"));
+
+    let biz_json_str = run_triage_cli(&[
+        "query_network".into(),
+        "--bizError".into(),
+        "--format".into(),
+        "json".into(),
+    ])
+    .unwrap();
+    let biz_json: Value = serde_json::from_str(&biz_json_str).unwrap();
+    assert_eq!(biz_json["matchedCount"], json!(2));
+    assert_eq!(biz_json["telemetrySkipped"], json!(1));
+
+    let tel_explicit = run_triage_cli(&[
+        "query_network".into(),
+        "--url".into(),
+        "rumt-zh.com".into(),
+    ])
+    .unwrap();
+    assert!(tel_explicit.contains("n.rum"));
+
+    let tel_all = run_triage_cli(&[
+        "query_network".into(),
+        "--includeTelemetry".into(),
+    ])
+    .unwrap();
+    assert!(tel_all.contains("n.rum"));
+
+    let payload_ok = json!({
+        "session": {
+            "id": "p0b00002-0000-0000-0000-000000000002",
+            "schemaVersion": 4,
+            "timeline": { "startedAtEpochMs": 1700000010000_u64, "durationMs": 2000 }
+        },
+        "networkEntries": [
+            {
+                "id": "ok.xhr.1",
+                "createdAt": 1700000010200_u64,
+                "method": "GET",
+                "type": "xhr",
+                "status": 200,
+                "url": "https://api.example.com/user/profile",
+                "response": { "mimeType": "application/json", "body": "{\"userId\":7,\"role\":\"admin\"}" }
+            }
+        ]
+    });
+    let js_ok = format!(
+        "window.__BUG_LENS_DATA__ = {};",
+        serde_json::to_string(&payload_ok).unwrap()
+    );
+    let zip_ok = build_zip(&[("data/session-data.js", js_ok.as_bytes())]);
+    let zip_ok_path = temp_root.join("p0-ok.zip");
+    fs::write(&zip_ok_path, &zip_ok).unwrap();
+
+    let open_ok = run_triage_cli(&[
+        "open_pack".into(),
+        zip_ok_path.to_string_lossy().into_owned(),
+    ])
+    .unwrap();
+    assert!(open_ok.contains("## Core API Requests (HTTP 200 Fetch/XHR)"));
+    assert!(open_ok.contains("/user/profile"));
+    assert!(open_ok.contains("keys=[userId, role]"));
+
+    match prev_ws {
+        Some(v) => std::env::set_var("BUG_LENS_CLI_WORKSPACE", v),
+        None => std::env::remove_var("BUG_LENS_CLI_WORKSPACE"),
+    }
+    let _ = fs::remove_dir_all(&temp_root);
+}
+
+#[test]
+fn test_p0_screenshot_selector_dedup_cascade_lazy_and_downloads_fallback() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let temp_root = make_temp_dir("bug-lens-rust-p0-c");
+    let ws_dir = temp_root.join("ws");
+    let dl_dir = temp_root.join("downloads");
+    fs::create_dir_all(&dl_dir).unwrap();
+    let prev_ws = std::env::var("BUG_LENS_CLI_WORKSPACE").ok();
+    let prev_dl = std::env::var("BUG_LENS_DOWNLOADS_DIR").ok();
+    std::env::set_var("BUG_LENS_CLI_WORKSPACE", &ws_dir);
+    std::env::set_var("BUG_LENS_DOWNLOADS_DIR", &dl_dir);
+
+    let dom_ctx = json!({
+        "smallestCommonAncestorSelector": "div.tree-wrap",
+        "anchors": [
+            {
+                "selector": ".el-icon.expand",
+                "selectorPath": "div.tree > i.el-icon.expand",
+                "tagName": "i",
+                "intentFlags": { "textComment": "重复批注" }
+            },
+            {
+                "selector": ".el-icon.expand",
+                "selectorPath": "div.tree > i.el-icon.expand",
+                "tagName": "i",
+                "intentFlags": { "textComment": "重复批注" }
+            },
+            {
+                "selector": ".other-btn",
+                "selectorPath": "button.other-btn",
+                "tagName": "button",
+                "intentFlags": { "textComment": "次要批注" }
+            }
+        ]
+    });
+    let cascade = json!({
+        "sheets": [{ "id": "S0", "href": "app.css", "rulesCount": 1 }],
+        "rules": [{ "id": "R0", "sheetId": "S0", "selectorText": "i.el-icon.expand", "cssText": "transform: rotate(90deg);" }],
+        "elements": [
+            { "id": "E0", "tagName": "i", "selector": ".el-icon.expand", "matchedRuleIds": ["R0"], "inheritedRules": [] }
+        ]
+    });
+    let ss_zip = build_zip(&[
+        ("dom-context.json", serde_json::to_string(&dom_ctx).unwrap().as_bytes()),
+        ("cascade.json", serde_json::to_string(&cascade).unwrap().as_bytes()),
+        ("screenshot.jpg", b"fake-jpeg"),
+    ]);
+    let dl_zip_path = dl_dir.join("bug-lens-screenshot-bare.zip");
+    fs::write(&dl_zip_path, &ss_zip).unwrap();
+
+    // 1. 裸文件名回退 BUG_LENS_DOWNLOADS_DIR + open_pack json (hasCascade=true 且懒加载跳过解析)
+    let open_json_str = run_triage_cli(&[
+        "open_pack".into(),
+        "bug-lens-screenshot-bare.zip".into(),
+        "--format".into(),
+        "json".into(),
+    ])
+    .unwrap();
+    let open_json: Value = serde_json::from_str(&open_json_str).unwrap();
+    assert_eq!(open_json["kind"], json!("screenshot"));
+    assert_eq!(open_json["hasCascade"], json!(true));
+
+    // 2. 下载目录更新同名 ZIP 时走 ensure_extracted 刷新（而非命中陈旧工作区缓存）
+    let mut dom_ctx_v2 = dom_ctx.clone();
+    dom_ctx_v2["smallestCommonAncestorSelector"] = json!("div.tree-wrap-v2");
+    let ss_zip_v2 = build_zip(&[
+        ("dom-context.json", serde_json::to_string(&dom_ctx_v2).unwrap().as_bytes()),
+        ("cascade.json", serde_json::to_string(&cascade).unwrap().as_bytes()),
+        ("screenshot.jpg", b"fake-jpeg-v2"),
+    ]);
+    fs::write(&dl_zip_path, &ss_zip_v2).unwrap();
+    let open_v2_str = run_triage_cli(&[
+        "open_pack".into(),
+        "bug-lens-screenshot-bare.zip".into(),
+        "--format".into(),
+        "json".into(),
+    ])
+    .unwrap();
+    let open_v2: Value = serde_json::from_str(&open_v2_str).unwrap();
+    assert_eq!(
+        open_v2["smallestCommonAncestorSelector"],
+        json!("div.tree-wrap-v2")
+    );
+
+    // 3. get_scene 批注去重（text & json）与 `i.el-icon.expand` / `|` 多模式命中 cascade.elements
+    let scene_json_str = run_triage_cli(&[
+        "get_scene".into(),
+        "--selector".into(),
+        "other-btn|i.el-icon.expand".into(),
+        "--format".into(),
+        "json".into(),
+        "--includeImage".into(),
+        "false".into(),
+    ])
+    .unwrap();
+    let scene_json: Value = serde_json::from_str(&scene_json_str).unwrap();
+    assert_eq!(scene_json["textComments"], json!(["重复批注", "次要批注"]));
+    assert_eq!(scene_json["anchors"].as_array().unwrap().len(), 3);
+
+    let scene_txt = run_triage_cli(&[
+        "get_scene".into(),
+        "--selector".into(),
+        "i.el-icon.expand".into(),
+        "--includeImage".into(),
+        "false".into(),
+    ])
+    .unwrap();
+    assert!(scene_txt.contains("重复批注 | 次要批注"));
+    assert!(scene_txt.contains("Matched CSS Cascade Elements (1 of 1)"));
+    assert!(scene_txt.contains("transform: rotate(90deg);"));
+
+    match prev_ws {
+        Some(v) => std::env::set_var("BUG_LENS_CLI_WORKSPACE", v),
+        None => std::env::remove_var("BUG_LENS_CLI_WORKSPACE"),
+    }
+    match prev_dl {
+        Some(v) => std::env::set_var("BUG_LENS_DOWNLOADS_DIR", v),
+        None => std::env::remove_var("BUG_LENS_DOWNLOADS_DIR"),
+    }
+    let _ = fs::remove_dir_all(&temp_root);
+}
+
+#[test]
+fn test_p0_console_multiline_truncation_repeat_prefix_and_open_pack_headings() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let temp_root = make_temp_dir("bug-lens-rust-polish");
+    let ws_dir = temp_root.join("ws");
+    let prev_ws = std::env::var("BUG_LENS_CLI_WORKSPACE").ok();
+    std::env::set_var("BUG_LENS_CLI_WORKSPACE", &ws_dir);
+
+    let err_11_lines = (1..=10)
+        .map(|i| format!("    at frame_{i} (app.js:{i}:1)"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let full_err_1 = format!("TypeError: e.subjectKey is not a function\n{err_11_lines}");
+    let full_err_2 = format!("TypeError: Cannot destructure vnode\n{err_11_lines}");
+
+    let vue_warn_22_lines = (1..=21)
+        .map(|i| {
+            if i == 12 {
+                "  at <PermissionDialog>".to_string()
+            } else {
+                format!("  at <WrapperComponent{i}>")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let full_warn = format!("Property \"subjectKey\" was accessed during render\n{vue_warn_22_lines}");
+
+    let payload = json!({
+        "session": {
+            "id": "polish01-0000-0000-0000-000000000001",
+            "schemaVersion": 4,
+            "timeline": { "startedAtEpochMs": 1700000000000_u64, "durationMs": 10000 }
+        },
+        "consoleEntries": [
+            { "level": "warning", "createdAt": 1700000005000_u64, "text": full_warn, "url": "vue.global.js", "lineNumber": 2473 },
+            { "level": "warning", "createdAt": 1700000005001_u64, "text": full_warn, "url": "vue.global.js", "lineNumber": 2473 },
+            { "level": "error", "createdAt": 1700000005000_u64, "text": full_err_1, "url": "app.js", "lineNumber": 1 },
+            { "level": "error", "createdAt": 1700000006721_u64, "text": full_err_2, "url": "vue.global.js", "lineNumber": 9259 },
+            { "level": "error", "createdAt": 1700000006722_u64, "text": full_err_2, "url": "vue.global.js", "lineNumber": 9259 }
+        ]
+    });
+    let js_text = format!(
+        "window.__BUG_LENS_DATA__ = {};",
+        serde_json::to_string(&payload).unwrap()
+    );
+    let zip_bytes = build_zip(&[("data/session-data.js", js_text.as_bytes())]);
+    let zip_path = temp_root.join("polish-multilinestack.zip");
+    fs::write(&zip_path, &zip_bytes).unwrap();
+
+    // 1. open_pack 对 11 行多行 entry.text 截断到首行 + 5 行续行，[x2] 置首行且同 0.1s 不重复显示 +6.7s..+6.7s
+    let open_txt = run_triage_cli(&[
+        "open_pack".into(),
+        zip_path.to_string_lossy().into_owned(),
+    ])
+    .unwrap();
+    assert!(open_txt.contains(
+        "## Top Console Errors (showing 2 of 2 unique, 3 raw; all unique shown, stack preview capped at 5 lines)"
+    ));
+    assert!(open_txt.contains(
+        "- [#3] +6.7s [ERROR] [x2] TypeError: Cannot destructure vnode (vue.global.js:9259)"
+    ));
+    assert!(!open_txt.contains("+6.7s..+6.7s"));
+    assert!(open_txt.contains("… (+5 more lines; run query_console for full trace)"));
+    assert!(!open_txt.contains("frame_10"));
+
+    // 2. query_console 下钻完整保留 22 行 Vue 组件栈（含第 12 行 <PermissionDialog>）且 [x2] 置首行
+    let warn_txt = run_triage_cli(&[
+        "query_console".into(),
+        "--level".into(),
+        "warning".into(),
+    ])
+    .unwrap();
+    assert!(warn_txt.contains(
+        "[#0] +5.0s [WARNING] [x2] Property \"subjectKey\" was accessed during render (vue.global.js:2473)"
+    ));
+    assert!(warn_txt.contains("at <PermissionDialog>"));
+    assert!(warn_txt.contains("at <WrapperComponent21>"));
+    assert!(!warn_txt.contains("more lines; run query_console"));
+
+    // 3. 当 Top Console Errors 未触发续行截断时，显式提示 skip query_console --level error
+    let payload_short = json!({
+        "session": {
+            "id": "polish02-0000-0000-0000-000000000002",
+            "schemaVersion": 4,
+            "timeline": { "startedAtEpochMs": 1700000000000_u64, "durationMs": 5000 }
+        },
+        "consoleEntries": [
+            { "level": "error", "createdAt": 1700000001000_u64, "text": "Single line boom", "url": "app.js", "lineNumber": 9 },
+            { "level": "error", "createdAt": 1700000002000_u64, "text": "Single line boom", "url": "app.js", "lineNumber": 9 }
+        ]
+    });
+    let js_short = format!(
+        "window.__BUG_LENS_DATA__ = {};",
+        serde_json::to_string(&payload_short).unwrap()
+    );
+    let zip_short = build_zip(&[("data/session-data.js", js_short.as_bytes())]);
+    let zip_short_path = temp_root.join("polish-short.zip");
+    fs::write(&zip_short_path, &zip_short).unwrap();
+
+    let open_short = run_triage_cli(&[
+        "open_pack".into(),
+        zip_short_path.to_string_lossy().into_owned(),
+    ])
+    .unwrap();
+    assert!(open_short.contains(
+        "## Top Console Errors (showing 1 of 1 unique, 2 raw; all shown — skip query_console --level error)"
+    ));
+    assert!(open_short.contains("[#0] +1.0s [ERROR] [x2 | +1.0s..+2.0s] Single line boom (app.js:9)"));
+
+    match prev_ws {
+        Some(v) => std::env::set_var("BUG_LENS_CLI_WORKSPACE", v),
+        None => std::env::remove_var("BUG_LENS_CLI_WORKSPACE"),
+    }
+    let _ = fs::remove_dir_all(&temp_root);
+}

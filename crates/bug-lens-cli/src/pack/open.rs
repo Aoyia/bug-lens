@@ -11,7 +11,7 @@ use crate::pack::screenshot_pack::LoadedScreenshotPack;
 use crate::pack::session_pack::LoadedSessionPack;
 use crate::pack::storage::{hex_lower, PackStorage};
 use crate::pack::types::{
-    CascadeIndex, IntegrityReport, ScreenshotDomContext, ScreenshotEnvironment, SessionDataPayload,
+    IntegrityReport, ScreenshotDomContext, ScreenshotEnvironment, SessionDataPayload,
     SkippedMediaInfo,
 };
 use crate::pack::LoadedPack;
@@ -880,7 +880,7 @@ fn validate_zip_pack_before_extract<R: Read + Seek>(
             if let Some(&idx) = by_name.get(json_name) {
                 let bytes = read_zip_entry_bounded(archive, idx, json_name, MAX_SINGLE_FILE_BYTES)?;
                 let raw_text = String::from_utf8_lossy(&bytes);
-                let _: Value = serde_json::from_str(&raw_text).map_err(|err| {
+                let _: serde::de::IgnoredAny = serde_json::from_str(&raw_text).map_err(|err| {
                     CliError::new(format!(
                         "INVALID_JSON_FILE: Failed to parse {json_name}: {err}"
                     ))
@@ -1219,6 +1219,39 @@ pub fn open_pack_from_bytes(zip_bytes: &[u8], virtual_path: &str) -> CliResult<L
     )
 }
 
+/// 当用户仅传入裸文件名时（不含路径分隔符），按需回退到下载目录（`BUG_LENS_DOWNLOADS_DIR` 或 `~/Downloads`）精确查找。
+fn resolve_downloads_pack_fallback(raw_input: &str) -> Option<PathBuf> {
+    let trimmed = raw_input.trim();
+    if trimmed.is_empty() || trimmed.contains('/') || trimmed.contains('\\') {
+        return None;
+    }
+    let downloads_dir = std::env::var("BUG_LENS_DOWNLOADS_DIR")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            let home = std::env::var_os("HOME")
+                .or_else(|| std::env::var_os("USERPROFILE"))
+                .filter(|s| !s.is_empty())?;
+            Some(PathBuf::from(home).join("Downloads"))
+        })?;
+    if !downloads_dir.is_dir() {
+        return None;
+    }
+    let direct = downloads_dir.join(trimmed);
+    if direct.exists() {
+        return Some(direct);
+    }
+    if !ends_with_ascii_ignore_case(trimmed, ".zip") {
+        let with_zip = downloads_dir.join(format!("{trimmed}.zip"));
+        if with_zip.exists() {
+            return Some(with_zip);
+        }
+    }
+    None
+}
+
 pub fn open_pack(pack_path: Option<&str>) -> CliResult<LoadedPack> {
     open_pack_with_options(pack_path, OpenOptions::default())
 }
@@ -1240,7 +1273,9 @@ pub fn open_pack_with_options(
 
     let mut resolved = resolve_path(Path::new(&effective_path));
     if !resolved.exists() {
-        if let Some(shortcut) = resolve_workspace_pack_shortcut(&effective_path) {
+        if let Some(dl_hit) = resolve_downloads_pack_fallback(&effective_path) {
+            resolved = dl_hit;
+        } else if let Some(shortcut) = resolve_workspace_pack_shortcut(&effective_path) {
             resolved = shortcut;
         }
     }
@@ -1345,40 +1380,23 @@ fn instantiate_pack(
         || storage.has("ai-prompt.md");
 
     if has_screenshot {
-        let parse_json_opt = |name: &str| -> CliResult<Option<Value>> {
-            let Some(text) = storage.read_text(name) else {
-                return Ok(None);
-            };
-            let val: Value = serde_json::from_str(&text).map_err(|err| {
-                CliError::new(format!("INVALID_JSON_FILE: Failed to parse {name}: {err}"))
-            })?;
-            Ok(Some(val))
-        };
-
-        let dom_context: Option<ScreenshotDomContext> = match parse_json_opt("dom-context.json")? {
-            Some(v) => Some(serde_json::from_value(v).map_err(|err| {
+        let dom_context: Option<ScreenshotDomContext> = match storage.read_text("dom-context.json") {
+            Some(text) => Some(serde_json::from_str(&text).map_err(|err| {
                 CliError::new(format!(
                     "INVALID_JSON_FILE: Failed to parse dom-context.json: {err}"
                 ))
             })?),
             None => None,
         };
-        let environment: Option<ScreenshotEnvironment> = match parse_json_opt("environment.json")? {
-            Some(v) => Some(serde_json::from_value(v).map_err(|err| {
-                CliError::new(format!(
-                    "INVALID_JSON_FILE: Failed to parse environment.json: {err}"
-                ))
-            })?),
-            None => None,
-        };
-        let cascade: Option<CascadeIndex> = match parse_json_opt("cascade.json")? {
-            Some(v) => Some(serde_json::from_value(v).map_err(|err| {
-                CliError::new(format!(
-                    "INVALID_JSON_FILE: Failed to parse cascade.json: {err}"
-                ))
-            })?),
-            None => None,
-        };
+        let environment: Option<ScreenshotEnvironment> =
+            match storage.read_text("environment.json") {
+                Some(text) => Some(serde_json::from_str(&text).map_err(|err| {
+                    CliError::new(format!(
+                        "INVALID_JSON_FILE: Failed to parse environment.json: {err}"
+                    ))
+                })?),
+                None => None,
+            };
         let ai_prompt = storage.read_text("ai-prompt.md");
 
         return Ok(LoadedPack::Screenshot(Box::new(LoadedScreenshotPack::new(
@@ -1387,7 +1405,6 @@ fn instantiate_pack(
             integrity,
             dom_context,
             environment,
-            cascade,
             ai_prompt,
             storage,
             skipped_media_files,

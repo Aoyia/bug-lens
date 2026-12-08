@@ -182,3 +182,32 @@ test("injectAbsolutePathToPrompt 将中英文 Prompt 模板中的相对文件名
     `Please analyze package:\n\nFile Path:\n/Users/zhijian/Downloads/web-bug-report-123.zip\n\nMetadata:...`
   );
 });
+
+test("injectAbsolutePathToPrompt 同时替换命令引号内全部相对文件名并安全处理特殊字符", () => {
+  const filename = "web-bug-report-abc.zip";
+  const absPosix =
+    '/Users/zhijian/My Downloads/it\'s $& "pack"/web-bug-report-abc.zip';
+  const standardPrompt = [
+    `文件路径：\n${filename}`,
+    `原生命令："<skillDir>/bin/bug-lens-cli" open_pack "${filename}"`,
+    `降级命令：unzip -o -q "${filename}" -d /tmp/bug-lens-workspace`,
+    `PowerShell：Expand-Archive -Path '${filename}' -DestinationPath $env:TEMP\\bug-lens-workspace`,
+  ].join("\n");
+
+  const replaced = injectAbsolutePathToPrompt(
+    standardPrompt,
+    filename,
+    absPosix
+  );
+  assert.ok(replaced.includes(`文件路径：\n${absPosix}`));
+  assert.ok(replaced.includes(`open_pack "${absPosix.replace(/"/g, '\\"')}"`));
+  assert.ok(
+    replaced.includes(`unzip -o -q "${absPosix.replace(/"/g, '\\"')}"`)
+  );
+  assert.ok(
+    replaced.includes(`Expand-Archive -Path '${absPosix.replace(/'/g, "''")}'`)
+  );
+  // $& 不能被 String.prototype.replace 转义扩展成匹配原文
+  assert.ok(replaced.includes("$&"));
+  assert.equal(replaced.includes(`"${filename}"`), false);
+});

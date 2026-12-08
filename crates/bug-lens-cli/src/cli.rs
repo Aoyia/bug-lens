@@ -113,6 +113,8 @@ fn command_flag_schema(cmd: &str) -> (&'static [&'static str], &'static [&'stati
                 "window_ms",
                 "kinds",
                 "kind",
+                "excludeUrl",
+                "exclude_url",
                 "limit",
             ],
             &[
@@ -120,6 +122,10 @@ fn command_flag_schema(cmd: &str) -> (&'static [&'static str], &'static [&'stati
                 "include_all_console",
                 "includeAllNetwork",
                 "include_all_network",
+                "includePreRecording",
+                "include_pre_recording",
+                "includeTelemetry",
+                "include_telemetry",
             ],
         ),
         "query_console" => (
@@ -128,7 +134,11 @@ fn command_flag_schema(cmd: &str) -> (&'static [&'static str], &'static [&'stati
                 "search", "query", "q", "regex", "fromMs", "from_ms", "toMs", "to_ms", "offset",
                 "limit",
             ],
-            &[],
+            &[
+                "unfold",
+                "includePreRecording",
+                "include_pre_recording",
+            ],
         ),
         "query_network" => (
             &[
@@ -142,12 +152,19 @@ fn command_flag_schema(cmd: &str) -> (&'static [&'static str], &'static [&'stati
                 "urlContains",
                 "url_contains",
                 "url",
+                "excludeUrl",
+                "exclude_url",
                 "method",
                 "type",
                 "offset",
                 "limit",
             ],
-            &[],
+            &[
+                "bizError",
+                "biz_error",
+                "includeTelemetry",
+                "include_telemetry",
+            ],
         ),
         "get_request" => (
             &[
@@ -482,9 +499,9 @@ pub fn format_help() -> &'static str {
         "  open_pack <zipOrDir>                        Extract pack to workspace (idempotent), generate derived JSON & INDEX.md, cache session path, and print overview\n",
         "  get_scene [--selector S] [--cssProperty P]  Inspect issue scene (session) or DOM anchor & CSS cascade rules (screenshot)\n",
         "  get_screenshot [--kind K] [--step N]        Locate screenshot image in workspace and print path\n",
-        "  timeline [--aroundSceneId ID] [--windowMs]  Unified chronological timeline of interactions, console errors, and network requests\n",
-        "  query_console [--levels error,warning]      Filter console logs and source-mapped stack traces\n",
-        "  query_network [--status failed|4xx|5xx]     Filter network requests (prioritizes failures)\n",
+        "  timeline [--around ID|TS] [--windowMs]   Unified chronological timeline (scene/request/interaction/timestamp anchor)\n",
+        "  query_console [--levels error] [--unfold] Filter console logs (folded by default) and source-mapped stack traces\n",
+        "  query_network [--status failed|biz_error] Filter network requests (prioritizes HTTP failures & 200 biz errors)\n",
         "  get_request <id> [--jsonPath EXPR]          Inspect request headers, initiator stack, and response body (with JSONPath)\n",
         "  get_interactions [--fromIndex N] [--limit]  List recorded user interactions\n",
         "  get_framework_state [--component NAME]      Inspect Vue/React component props, state, and webStorage snapshots\n",
@@ -608,15 +625,7 @@ pub fn run_triage_cli(argv: &[String]) -> CliResult<String> {
             let (pack, rest) = resolve_pack_and_positionals(flags, positionals, false);
             let raw_around = str_flag(flags, &["aroundSceneId", "around_scene_id", "around"])
                 .or_else(|| rest.first().map(|s| s.as_str()));
-            // 支持 `scene:1`（1-based）到 `0`（0-based）的兼容转换
-            let around_scene_id = raw_around.map(|raw| {
-                if let Some(num_str) = raw.strip_prefix("scene:") {
-                    if let Ok(n) = num_str.parse::<isize>() {
-                        return n.saturating_sub(1).max(0).to_string();
-                    }
-                }
-                raw.to_string()
-            });
+            let around_scene_id = raw_around.map(|raw| raw.to_string());
             run_timeline_tool(TimelineToolArgs {
                 pack,
                 options: TimelineQueryOptions {
@@ -636,6 +645,18 @@ pub fn run_triage_cli(argv: &[String]) -> CliResult<String> {
                     )
                     .unwrap_or(false),
                     limit: usize_flag(flags, &["limit"]),
+                    include_pre_recording: bool_flag(
+                        flags,
+                        &["includePreRecording", "include_pre_recording"],
+                    )
+                    .unwrap_or(false),
+                    exclude_url: str_flag(flags, &["excludeUrl", "exclude_url"])
+                        .map(|s| s.to_string()),
+                    include_telemetry: bool_flag(
+                        flags,
+                        &["includeTelemetry", "include_telemetry"],
+                    )
+                    .unwrap_or(false),
                 },
                 format,
                 max_chars,
@@ -657,6 +678,12 @@ pub fn run_triage_cli(argv: &[String]) -> CliResult<String> {
                     to_ms: f64_flag(flags, &["toMs", "to_ms"]),
                     offset: usize_flag(flags, &["offset"]),
                     limit: usize_flag(flags, &["limit"]),
+                    unfold: bool_flag(flags, &["unfold"]).unwrap_or(false),
+                    include_pre_recording: bool_flag(
+                        flags,
+                        &["includePreRecording", "include_pre_recording"],
+                    )
+                    .unwrap_or(false),
                 },
                 format,
                 max_chars,
@@ -665,7 +692,10 @@ pub fn run_triage_cli(argv: &[String]) -> CliResult<String> {
 
         "query_network" => {
             let (pack, rest) = resolve_pack_and_positionals(flags, positionals, false);
-            let status = str_flag(flags, &["status"]).map(NetworkStatusFilter::parse);
+            let biz_error = bool_flag(flags, &["bizError", "biz_error"]).unwrap_or(false);
+            let status = str_flag(flags, &["status"])
+                .map(NetworkStatusFilter::parse)
+                .or_else(|| biz_error.then_some(NetworkStatusFilter::BizError));
             let url_contains = str_flag(flags, &["urlContains", "url_contains", "url"])
                 .or_else(|| rest.first().map(|s| s.as_str()))
                 .map(|s| s.to_string());
@@ -674,10 +704,19 @@ pub fn run_triage_cli(argv: &[String]) -> CliResult<String> {
                 options: NetworkQueryOptions {
                     status,
                     url_contains,
+                    exclude_url: str_flag(flags, &["excludeUrl", "exclude_url"])
+                        .map(|s| s.to_string()),
                     method: str_flag(flags, &["method"]).map(|s| s.to_string()),
                     r#type: str_flag(flags, &["type"]).map(|s| s.to_string()),
                     offset: usize_flag(flags, &["offset"]),
                     limit: usize_flag(flags, &["limit"]),
+                    include_telemetry: bool_flag(
+                        flags,
+                        &["includeTelemetry", "include_telemetry"],
+                    )
+                    .unwrap_or(false),
+                    biz_error,
+                    inline_biz_only: false,
                 },
                 format,
                 max_chars,

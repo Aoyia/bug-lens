@@ -76,3 +76,11 @@ chmod 755 "${BIN_PATH}"
 
 echo "[bug-lens-cli] Installed native binary to ${BIN_PATH}"
 "${BIN_PATH}" --version
+
+# best-effort 将二进制软链至 ~/.local/bin，便于跨 AI 工具通过 PATH 直接发现
+if [ -n "${HOME:-}" ]; then
+  LOCAL_BIN_DIR="${HOME}/.local/bin"
+  if mkdir -p "${LOCAL_BIN_DIR}" 2>/dev/null && ln -sf "${BIN_PATH}" "${LOCAL_BIN_DIR}/bug-lens-cli" 2>/dev/null; then
+    echo "[bug-lens-cli] Linked ${LOCAL_BIN_DIR}/bug-lens-cli -> ${BIN_PATH}"
+  fi
+fi

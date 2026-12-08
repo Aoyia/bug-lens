@@ -11,7 +11,7 @@ description: >-
 
 通过本技能配套的原生 Rust 二进制 `bin/bug-lens-cli`（Windows 为 `bin/bug-lens-cli.exe`）将 `.zip` 证据包流式幂等解压至隔离工作区，生成标准化派生 JSON 与 `INDEX.md`，采用“宏观 CLI 导航 + 微观原始文件直读”两层检索定位根因并修复业务源码。
 
-设 `<CLI>` 为本 `SKILL.md` 同级目录下的 `bin/bug-lens-cli` 绝对路径（POSIX 为 `"<skillDir>/bin/bug-lens-cli"`，Windows 为 `"<skillDir>\bin\bug-lens-cli.exe"`）。**首次使用自动就绪**：调用前先检查 `<CLI>` 是否已存在；若缺失则自动执行一次性安装脚本（POSIX 执行 `bash "<skillDir>/scripts/install.sh"`，Windows 执行 `powershell -ExecutionPolicy Bypass -File "<skillDir>\scripts\install.ps1"`）从 GitHub Releases 按当前平台下载预编译二进制并校验 SHA-256（若处于本源码仓库本地开发环境下亦可运行 `pnpm run build` 编译），确认 `<CLI>` 就绪后再继续执行下方 `open_pack` 流程。
+设 `<CLI>` 为本 `SKILL.md` 同级目录下的 `bin/bug-lens-cli` 绝对路径（POSIX 为 `"<skillDir>/bin/bug-lens-cli"`，Windows 为 `"<skillDir>\bin\bug-lens-cli.exe"`）。**跨工具定位与首次安装就绪**：优先探测 `PATH` 中的 `bug-lens-cli`（及 `~/.local/bin/bug-lens-cli`），其次探测当前技能目录与常见安装根（`~/.agents/skills/bug-lens-triage/bin/bug-lens-cli`、`~/.claude/skills/bug-lens-triage/bin/bug-lens-cli`、`~/.gemini/config/skills/bug-lens-triage/bin/bug-lens-cli`）；若仍缺失则执行一次性安装脚本（POSIX 执行 `bash "<skillDir>/scripts/install.sh"`，Windows 执行 `powershell -ExecutionPolicy Bypass -File "<skillDir>\scripts\install.ps1"`）从 GitHub Releases 下载并校验 SHA-256（若处于本源码仓库环境下亦可运行 `pnpm run build` 编译），确认 `<CLI>` 就绪后再执行 `open_pack`（支持传入绝对路径，或直接传入 `~/Downloads/` 下的裸文件名）。
 
 ## Execution Modes (A / B / C)
 
@@ -30,7 +30,7 @@ description: >-
 
 1. **Extract-First Workspace**：首步直接对原始 `.zip` 执行 `<CLI> open_pack "<zipPath>"`。该命令会将证据包全量幂等解压至 `<tmp>/bug-lens-workspace/<packName>-<hash>/`（含全部 `screenshots/step-*.*`、`network/body-*.txt` 与 `media/recording.webm`），自动剥离 `window.__BUG_LENS_*__ = ` 包装生成标准格式的 `data/session-data.json` 与 `data/network-details.json`，并输出 `Workspace` 与 `INDEX.md` 绝对路径。禁止手动执行 `unzip` 到其他目录或工作区根目录。
 2. **Session Pack Cache & Multi-Pack Workspace (LRU K=10)**：首次执行 `<CLI> open_pack "<zipPath>"` 后，当前解压工作区路径自动缓存在会话状态中，工作区按最近访问时间自动保留最近 10 个解压包目录；后续同包命令无需重复传 `--pack`。当同一会话连续分析多个证据包或回溯前序包时，显式传 `--pack "<包短ID或Workspace路径>"`（如 `--pack afbf11c2`）即可在工作区已解压目录间精准切换，防止多包串包。
-3. **Read INDEX.md Before Deep Drill-Down**：需要下钻复杂字段或编写自定义查询前，先用 `read_file` 读取 `open_pack` 输出中的 `INDEX.md`，按其中列出的顶层 Schema 键、数组长度、单条记录字段名及 `Request -> Body Map` 编写查询，避免盲猜 `--jsonPath` 或字段名。
+3. **Read INDEX.md On Demand (Skip AI_PROMPT.md)**: `INDEX.md` 仅在准备用 `jq` / `node -e` 下钻派生 JSON 前按需读取，首轮宏观 CLI 排查无需预读；已按本 Skill 排查时**不要读取包内 `AI_PROMPT.md`**（仅为无 Skill 环境的通用提示词模板）。
 4. **Two-Tier Retrieval（宏观 CLI 索引 + 微观文件直读）**：
    - **第一层（宏观定界，必选）**：优先使用 `get_scene`、`timeline`、`query_network`、`query_console`、`get_framework_state`、`search_pack` 快速收敛故障时间窗、异常请求 ID 与目标组件；
    - **第二层（微观下钻，按需放开）**：当遇到 CLI 摘要未展开的深层字段（如 `consoleEntries[i]` 完整对象、交互事件坐标与 DOM 详情、跨请求对比大响应体字段 Diff、正则提取请求头 Cookie）时，直接对 `<Workspace>/data/session-data.json`、`data/network-details.json`、`network/body-*.txt`、`dom-context.json`、`cascade.json` 使用 `jq`、`rg` 或 `node -e`（配合 `fs.readFileSync` + `JSON.parse`）精准切片。
@@ -102,7 +102,9 @@ description: >-
 
 ### Step B1: Scene & Narrative Alignment
 
-1. 对 `open_pack` 输出中的 `savedImagePath` 调用 `read_file` 检视异常现场截图。
+- **若 `open_pack` 显示 `Issue Scenes (0)`**：直接跳过 Step B1 进入 Step B2。
+
+1. 存在异常现场时，对 `open_pack` 输出中的 `savedImagePath` 调用 `read_file` 检视异常现场截图。
 2. 执行 `get_scene` 查看选中 DOM 靶点与上下文（若存在多个现场可传 `--sceneIndex 0`）：
    ```bash
    "<skillDir>/bin/bug-lens-cli" get_scene --includeImage false
@@ -114,17 +116,18 @@ description: >-
 
 ### Step B2: Causal Timeline & Payload Drill-Down
 
-1. 对齐故障发生前后的用户操作（`click`/`input`）、Console 报错与网络请求时序：
+1. 对齐故障发生前后的用户操作（`click`/`input`）、Console 报错与网络请求时序（`--around` 支持 `scene:N`、请求 ID `<requestId>`、`interaction#N` 或相对时间戳如 `+12000ms`；默认自动折叠重复日志并过滤 `t < 0` 录屏前噪音与常见埋点域名，可通过 `--includePreRecording` / `--includeTelemetry` / `--excludeUrl "a|b"` 调整；`timeline` 已包含交互列表与 `screenshots/step-N.jpg` 路径，**禁止与 `timeline` 并行重复调用 `get_interactions`**，仅在 Mode C 整理完整复现配方或需 `--fromIndex` 分页时调用 `get_interactions`）：
    ```bash
    "<skillDir>/bin/bug-lens-cli" timeline --around scene:1 --windowMs 15000
    ```
 2. 按故障归因按需下钻（仅执行与当前假说相关的命令）：
-   - **网络/接口异常**：
+   - **网络/接口异常**（支持 `--status biz_error` / `--bizError` 检索 HTTP 200 协议层业务错误，`--url "a|b"` / `--excludeUrl "a|b"` 多模式过滤）：
      ```bash
      "<skillDir>/bin/bug-lens-cli" query_network --status failed
+     "<skillDir>/bin/bug-lens-cli" query_network --bizError
      "<skillDir>/bin/bug-lens-cli" get_request "<reqId>" --jsonPath "<路径，如 data.definition.form.elements[id=ssd_a]>"
      ```
-   - **运行时报错**：
+   - **运行时报错**（若 `open_pack` 的 `Top Console Errors` 已标注全量展示且足以定位源码，**无需重复调用 `query_console --level error`**；仅在需要展开被截断的完整堆栈、检索 `warning`/`log`、`--unfold` 明细或 `--includePreRecording` 前置日志时调用）：
      ```bash
      "<skillDir>/bin/bug-lens-cli" query_console --level error
      ```

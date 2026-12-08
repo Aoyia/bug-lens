@@ -112,7 +112,7 @@ fn search_screenshot_pack_structured(
     }
 
     // 2. 检索 cascade.json 样式表、元素与规则（合并重复规则签名）
-    if let Some(ref cascade) = pack.cascade {
+    if let Some(cascade) = pack.cascade() {
         let sheets = cascade.sheets.as_deref().unwrap_or(&[]);
         let rules = cascade.rules.as_deref().unwrap_or(&[]);
         let elements = cascade.elements.as_deref().unwrap_or(&[]);

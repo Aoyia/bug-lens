@@ -116,7 +116,19 @@ export function injectAbsolutePathToPrompt(
   absolutePath: string
 ): string {
   if (!prompt || !relativeFilename || !absolutePath) return prompt;
+  const escapedRelDouble = relativeFilename.replace(/"/g, '\\"');
+  const escapedAbsDouble = absolutePath.replace(/"/g, '\\"');
+  const escapedRelSingle = relativeFilename.replace(/'/g, "''");
+  const escapedAbsSingle = absolutePath.replace(/'/g, "''");
   return prompt
-    .replace(`文件路径：\n${relativeFilename}`, `文件路径：\n${absolutePath}`)
-    .replace(`File Path:\n${relativeFilename}`, `File Path:\n${absolutePath}`);
+    .replaceAll(
+      `文件路径：\n${relativeFilename}`,
+      () => `文件路径：\n${absolutePath}`
+    )
+    .replaceAll(
+      `File Path:\n${relativeFilename}`,
+      () => `File Path:\n${absolutePath}`
+    )
+    .replaceAll(`"${escapedRelDouble}"`, () => `"${escapedAbsDouble}"`)
+    .replaceAll(`'${escapedRelSingle}'`, () => `'${escapedAbsSingle}'`);
 }

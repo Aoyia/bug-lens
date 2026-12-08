@@ -3,6 +3,7 @@
 use crate::error::{CliError, CliResult};
 use crate::format::budget::slice_chars;
 use crate::format::element::squash_whitespace;
+use crate::format::url::{matches_any_pattern, split_or_patterns};
 use crate::pack::types::{
     CascadeElementRef, CascadeIndex, CascadeRuleSource, CascadeSheetSource, ScreenshotDomAnchor,
     ScreenshotDomContext,
@@ -508,9 +509,7 @@ pub fn query_screenshot_dom_and_cascade(
     css_property: Option<&str>,
 ) -> CliResult<Vec<String>> {
     let mut lines = Vec::new();
-    let sel_needle = selector
-        .map(|s| s.trim().to_lowercase())
-        .filter(|s| !s.is_empty());
+    let sel_patterns = selector.map(split_or_patterns).unwrap_or_default();
     let prop_regex = match css_property.map(|s| s.trim()).filter(|s| !s.is_empty()) {
         Some(pat) => Some(
             RegexBuilder::new(pat)
@@ -525,18 +524,22 @@ pub fn query_screenshot_dom_and_cascade(
     let mut matched_anchors: Vec<(usize, &ScreenshotDomAnchor)> = Vec::new();
 
     for (idx, a) in anchors.iter().enumerate() {
-        if let Some(ref needle) = sel_needle {
+        if !sel_patterns.is_empty() {
+            let tag = a.tag_name.as_deref().unwrap_or("");
+            let sel = a.selector.as_deref().unwrap_or("");
             let hay = format!(
-                "{idx} {} {} {} {} {} {}",
-                a.selector.as_deref().unwrap_or(""),
+                "{idx} {} {} {} {}{} {} {} {}",
+                sel,
                 a.selector_path.as_deref().unwrap_or(""),
-                a.tag_name.as_deref().unwrap_or(""),
+                tag,
+                tag,
+                sel,
                 a.component_name.as_deref().unwrap_or(""),
                 a.component_file.as_deref().unwrap_or(""),
                 a.inner_text.as_deref().unwrap_or("")
             )
             .to_lowercase();
-            if hay.contains(needle) {
+            if matches_any_pattern(&hay, &sel_patterns) {
                 matched_anchors.push((idx, a));
             }
         } else {
@@ -576,7 +579,7 @@ pub fn query_screenshot_dom_and_cascade(
         );
         if let Some(list) = seen_signatures.get_mut(&sig) {
             list.push(idx);
-            if sel_needle.is_some() && matched_anchors.len() <= 10 {
+            if !sel_patterns.is_empty() && matched_anchors.len() <= 10 {
                 representative_anchors.push((idx, a, format!("{sig}#{idx}")));
             }
         } else {
@@ -685,9 +688,13 @@ pub fn query_screenshot_dom_and_cascade(
 
         let mut matched_cascade_els: Vec<(usize, &CascadeElementRef)> = Vec::new();
         for (idx, el) in elements.iter().enumerate() {
-            if let Some(ref needle) = sel_needle {
-                let hay = format!("{idx} {} {} {}", el.id, el.tag_name, el.selector).to_lowercase();
-                if hay.contains(needle) {
+            if !sel_patterns.is_empty() {
+                let hay = format!(
+                    "{idx} {} {} {} {}{}",
+                    el.id, el.tag_name, el.selector, el.tag_name, el.selector
+                )
+                .to_lowercase();
+                if matches_any_pattern(&hay, &sel_patterns) {
                     matched_cascade_els.push((idx, el));
                 }
             } else {

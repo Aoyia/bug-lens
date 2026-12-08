@@ -1,15 +1,15 @@
 {
   "manifestVersion": 1,
-  "generatedAt": "2026-11-27T13:57:44.832Z",
+  "generatedAt": "2026-12-07T09:39:38.186Z",
   "schemaVersion": 4,
-  "extensionVersion": "0.7.44",
+  "extensionVersion": "0.7.48",
   "packs": [
     {
       "id": "session-form-bug",
       "filename": "golden-session-form-bug.zip",
       "kind": "session",
-      "sha256": "10c2c2446a5d735448786755c25dd25fa9bf75df3a8d913120ce93fe05a0d9a2",
-      "byteLength": 2634918,
+      "sha256": "eb77e9b533886709458e98939515475cd136f5f9d19b0de5b884c1fbb6540020",
+      "byteLength": 2654434,
       "anchors": {
         "failedUrlSubstr": "/api/triage/approval/submit",
         "businessErrorUrlSubstr": "/api/triage/approval/precheck",
@@ -34,8 +34,8 @@
       "id": "screenshot-layout-bug",
       "filename": "golden-screenshot-layout-bug.zip",
       "kind": "screenshot",
-      "sha256": "28a4b525f6bdc4e944c2f615aea18eb5a212c69e44fcda0d355a6eb8ad6b3cde",
-      "byteLength": 150353,
+      "sha256": "f13411dcbc1f57ed2c828549cba2f5ec97c639665d0e4f733737acb5747645af",
+      "byteLength": 150421,
       "anchors": {
         "componentName": "PlanTableBoard",
         "componentFileSubstr": "PlanTableBoard.vue",
@@ -59,8 +59,8 @@
       "id": "session-auth-no-scene",
       "filename": "golden-session-auth-no-scene.zip",
       "kind": "session",
-      "sha256": "81e53cf4ef8466a747f1e27c38163e705160cf5ea187a9369cd131e8b4b4a2c7",
-      "byteLength": 290975,
+      "sha256": "d817c120a99bb4868dc2347f1488c6b218187e8955aeae662b269a6d3cfd7957",
+      "byteLength": 411454,
       "anchors": {
         "failedUrlSubstr": "/api/triage/auth/profile",
         "expectedHttpStatus": 401,

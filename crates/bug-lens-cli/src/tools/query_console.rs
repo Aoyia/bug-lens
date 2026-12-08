@@ -106,13 +106,23 @@ pub fn run_query_console_tool(args: QueryConsoleToolArgs<'_>) -> CliResult<Strin
     }
 
     let mut lines = Vec::new();
+    let fold_suffix = match (res.folded, res.raw_matched_count) {
+        (Some(true), Some(raw)) => format!("; folded from {raw} raw matches, pass --unfold for raw list"),
+        _ => String::new(),
+    };
     lines.push(format!(
-        "# Console Logs (matched {} of {} total, showing offset={}..{})",
+        "# Console Logs (matched {} of {} total, showing offset={}..{}{fold_suffix})",
         res.matched_count,
         res.total_entries,
         res.offset,
         res.offset + res.items.len()
     ));
+    if let Some(skipped) = res.pre_recording_skipped.filter(|&n| n > 0) {
+        let errs = res.pre_recording_error_count.unwrap_or(0);
+        lines.push(format!(
+            "Note: skipped {skipped} pre-recording log(s) before t0 (t < 0), including {errs} error(s). Pass --includePreRecording to inspect them."
+        ));
+    }
     if res.items.is_empty() {
         lines.push("(No console entries matched the given filters)".to_string());
     } else {

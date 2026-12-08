@@ -2,6 +2,7 @@
 
 use crate::format::element::{format_interaction_line, squash_whitespace};
 use crate::format::time::format_relative_time;
+use crate::format::url::{format_url_for_line, DEFAULT_URL_LINE_MAX_CHARS};
 use crate::pack::session_pack::LoadedSessionPack;
 use crate::pack::types::{js_num, StackTraceField};
 use regex::Regex;
@@ -293,7 +294,7 @@ pub fn search_session_pack(
                             format_relative_time(rel),
                             entry.method.as_deref().unwrap_or("GET"),
                             entry.status.unwrap_or(0),
-                            entry.url
+                            format_url_for_line(&entry.url, DEFAULT_URL_LINE_MAX_CHARS)
                         ),
                     },
                 );
@@ -322,7 +323,7 @@ pub fn search_session_pack(
                                 snippet: format!(
                                     "{} ({}) {snippet}",
                                     format_relative_time(rel),
-                                    entry.url
+                                    format_url_for_line(&entry.url, DEFAULT_URL_LINE_MAX_CHARS)
                                 ),
                             },
                         );
