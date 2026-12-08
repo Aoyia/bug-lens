@@ -56,6 +56,153 @@ function isPreviewTabForSession(
   }
 }
 
+function buildDownloadFilenamePattern(filename: string): RegExp {
+  const extMatch = filename.match(/\.([a-zA-Z0-9]+)$/);
+  const ext = extMatch ? extMatch[1] : "";
+  const base = ext ? filename.slice(0, -(ext.length + 1)) : filename;
+  const escapedBase = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escapedExt = ext.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // 严格边界正则：匹配字符串开头或路径分隔符后接完整 base 名称，兼容消重后缀 (1)
+  return new RegExp(
+    `(?:^|[\\/\\\\])${escapedBase}(?: \\(\\d+\\))?${escapedExt ? "\\." + escapedExt : ""}$`,
+    "i"
+  );
+}
+
+/**
+ * 关联页面端原生触发的下载任务：
+ * 优先监听 chrome.downloads.onCreated / onChanged 事件实现零等待即时命中，
+ * 并结合首次即查 + 低频兜底兼容未暴露事件监听器的测试桩环境。
+ */
+async function findMatchingDownloadId(
+  filename: string,
+  claimedDownloadIds: Set<number>,
+  maxWaitMs = 1500
+): Promise<number | undefined> {
+  if (
+    typeof chrome === "undefined" ||
+    typeof chrome.downloads?.search !== "function"
+  ) {
+    return undefined;
+  }
+  const pattern = buildDownloadFilenamePattern(filename);
+  const searchStartTime = Date.now() - 15_000;
+
+  const matchesItem = (item: chrome.downloads.DownloadItem): boolean => {
+    if (item.state === "interrupted") return false;
+    if (claimedDownloadIds.has(item.id)) return false;
+    const parsedTime = item.startTime ? Date.parse(item.startTime) : Date.now();
+    const startTimeMs = Number.isFinite(parsedTime) ? parsedTime : Date.now();
+    if (startTimeMs < searchStartTime) return false;
+    return Boolean(item.filename && pattern.test(item.filename));
+  };
+
+  const searchOnce = (): Promise<number | undefined> =>
+    new Promise((resolve) => {
+      chrome.downloads.search({ orderBy: ["-startTime"], limit: 10 }, (res) => {
+        const match = (res || []).find(matchesItem);
+        resolve(match?.id);
+      });
+    });
+
+  const immediate = await searchOnce();
+  if (immediate != null) return immediate;
+
+  const onCreated = chrome.downloads.onCreated;
+  const onChanged = chrome.downloads.onChanged;
+  const hasEventSource =
+    typeof onCreated?.addListener === "function" ||
+    typeof onChanged?.addListener === "function";
+
+  if (!hasEventSource) {
+    // 测试桩无事件源时采用低频兜底（最多 2 次，间隔 250ms），取代原先 15 次 100ms 紧轮询
+    for (let i = 0; i < 2; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      const found = await searchOnce();
+      if (found != null) return found;
+    }
+    return undefined;
+  }
+
+  return await new Promise<number | undefined>((resolve) => {
+    let settled = false;
+    let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+    let fallbackInterval: ReturnType<typeof setInterval> | undefined;
+
+    const cleanup = () => {
+      if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
+      if (fallbackInterval !== undefined) clearInterval(fallbackInterval);
+      if (createdListener && onCreated?.removeListener) {
+        try {
+          onCreated.removeListener(createdListener);
+        } catch {}
+      }
+      if (changedListener && onChanged?.removeListener) {
+        try {
+          onChanged.removeListener(changedListener);
+        } catch {}
+      }
+    };
+
+    const finish = (id: number | undefined) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(id);
+    };
+
+    const createdListener =
+      typeof onCreated?.addListener === "function"
+        ? (item: chrome.downloads.DownloadItem) => {
+            if (matchesItem(item)) finish(item.id);
+          }
+        : undefined;
+
+    const changedListener =
+      typeof onChanged?.addListener === "function"
+        ? (delta: chrome.downloads.DownloadDelta) => {
+            if (claimedDownloadIds.has(delta.id)) return;
+            if (delta.state?.current === "interrupted") return;
+            const currentName = delta.filename?.current;
+            if (currentName && pattern.test(currentName)) {
+              finish(delta.id);
+              return;
+            }
+            if (delta.state?.current === "complete") {
+              void searchOnce().then((id) => {
+                if (id != null) finish(id);
+              });
+            }
+          }
+        : undefined;
+
+    if (createdListener) {
+      try {
+        onCreated!.addListener(createdListener);
+      } catch {}
+    }
+    if (changedListener) {
+      try {
+        onChanged!.addListener(changedListener);
+      } catch {}
+    }
+
+    // 挂载监听后再查一次，消除初查与挂监听之间的时间窗竞态
+    void searchOnce().then((id) => {
+      if (id != null) finish(id);
+    });
+
+    // 500ms 低频兜底，确保极端情况下不错过已落盘但未推事件的条目
+    fallbackInterval = setInterval(() => {
+      void searchOnce().then((id) => {
+        if (id != null) finish(id);
+      });
+    }, 500);
+
+    deadlineTimer = setTimeout(() => finish(undefined), maxWaitMs);
+  });
+}
+
 /** 消息路由服务：承载 content script / popup / offscreen 的所有消息分发。 */
 export interface MessageRouter {
   handle(raw: unknown, sender: chrome.runtime.MessageSender): Promise<unknown>;
@@ -73,6 +220,7 @@ export function createMessageRouter(
     ctx;
   const { lifecycle, screenshot, bootstrapPromise } = services;
   const claimedDownloadIds = new Set<number>();
+  const lastDirectActivityPingByTab = new Map<number, number>();
   function trackClaimedDownloadId(id: number): void {
     claimedDownloadIds.add(id);
     if (claimedDownloadIds.size > 200) {
@@ -81,6 +229,18 @@ export function createMessageRouter(
         claimedDownloadIds.delete(oldest);
       }
     }
+  }
+  function forwardActivityPingToTopFrame(
+    tabId: number,
+    timestamp: number
+  ): void {
+    void chrome.tabs
+      .sendMessage(
+        tabId,
+        message("content/activity-ping", { timestamp }, undefined, "content"),
+        { frameId: 0 }
+      )
+      .catch(() => undefined);
   }
 
   /** 消息路由中枢：承载 content script / popup / offscreen 的所有消息分发。 */
@@ -413,18 +573,15 @@ export function createMessageRouter(
         // content script 子 iframe 活跃心跳：转发给顶层主帧（frameId: 0）刷新闲置监测倒计时
         case "content/activity-ping": {
           if (sender.tab?.id) {
-            void chrome.tabs
-              .sendMessage(
-                sender.tab.id,
-                message(
-                  "content/activity-ping",
-                  { timestamp: incoming.payload?.timestamp ?? Date.now() },
-                  undefined,
-                  "content"
-                ),
-                { frameId: 0 }
-              )
-              .catch(() => undefined);
+            const now = incoming.payload?.timestamp ?? Date.now();
+            lastDirectActivityPingByTab.set(sender.tab.id, Date.now());
+            if (lastDirectActivityPingByTab.size > 100) {
+              const oldestTab = lastDirectActivityPingByTab.keys().next().value;
+              if (oldestTab !== undefined) {
+                lastDirectActivityPingByTab.delete(oldestTab);
+              }
+            }
+            forwardActivityPingToTopFrame(sender.tab.id, now);
           }
           return { ok: true };
         }
@@ -553,22 +710,20 @@ export function createMessageRouter(
           return { ok: true, stored: result.stored };
         }
         // 交互候选/确认：转交 interactionCapture 落库（含截图采集决策）
-        // 若来自子 iframe (sender.frameId > 0)，顺带通知顶层主帧刷新活跃时间
+        // 消除子 iframe 冗余 IPC：candidate 阶段不再重复转发 activity-ping；
+        // confirmed 阶段仅在 1500ms 内未收到同 Tab 直接 activity-ping 时才补发一次至顶层主帧。
         case "interaction/candidate":
         case "interaction/confirmed":
-          if (sender.tab?.id && sender.frameId && sender.frameId > 0) {
-            void chrome.tabs
-              .sendMessage(
-                sender.tab.id,
-                message(
-                  "content/activity-ping",
-                  { timestamp: Date.now() },
-                  undefined,
-                  "content"
-                ),
-                { frameId: 0 }
-              )
-              .catch(() => undefined);
+          if (
+            incoming.type === "interaction/confirmed" &&
+            sender.tab?.id &&
+            sender.frameId &&
+            sender.frameId > 0
+          ) {
+            const lastPingAt = lastDirectActivityPingByTab.get(sender.tab.id);
+            if (lastPingAt === undefined || Date.now() - lastPingAt >= 1500) {
+              forwardActivityPingToTopFrame(sender.tab.id, Date.now());
+            }
           }
           await interactionCapture.handle(incoming.payload.interaction, sender);
           return { ok: true };
@@ -655,50 +810,21 @@ export function createMessageRouter(
           const { dataUrl, filename } = incoming.payload;
           let downloadId: number | undefined;
 
-          if (filename && chrome.downloads?.search) {
-            const extMatch = filename.match(/\.([a-zA-Z0-9]+)$/);
-            const ext = extMatch ? extMatch[1] : "";
-            const base = ext ? filename.slice(0, -(ext.length + 1)) : filename;
-            const escapedBase = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-            const escapedExt = ext.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-            // 严格边界正则：匹配字符串开头或路径分隔符后接完整 base 名称，兼容消重后缀 (1)
-            const pattern = new RegExp(
-              `(?:^|[\\/\\\\])${escapedBase}(?: \\(\\d+\\))?${escapedExt ? "\\." + escapedExt : ""}$`,
-              "i"
+          if (filename && typeof chrome.downloads?.search === "function") {
+            const matchedId = await findMatchingDownloadId(
+              filename,
+              claimedDownloadIds
             );
-            const searchStartTime = Date.now() - 15_000;
-
-            for (let i = 0; i < 15; i++) {
-              const items = await new Promise<chrome.downloads.DownloadItem[]>(
-                (resolve) => {
-                  chrome.downloads.search(
-                    { orderBy: ["-startTime"], limit: 10 },
-                    (res) => resolve(res || [])
-                  );
-                }
-              );
-              const match = items.find((it) => {
-                if (it.state === "interrupted") return false;
-                if (claimedDownloadIds.has(it.id)) return false;
-                const parsedTime = it.startTime
-                  ? Date.parse(it.startTime)
-                  : Date.now();
-                const startTimeMs = Number.isFinite(parsedTime)
-                  ? parsedTime
-                  : Date.now();
-                if (startTimeMs < searchStartTime) return false;
-                return Boolean(it.filename && pattern.test(it.filename));
-              });
-              if (match) {
-                downloadId = match.id;
-                trackClaimedDownloadId(match.id);
-                break;
-              }
-              await new Promise((r) => setTimeout(r, 100));
+            if (matchedId != null) {
+              downloadId = matchedId;
+              trackClaimedDownloadId(matchedId);
             }
           }
 
-          if (downloadId == null && dataUrl) {
+          if (downloadId == null) {
+            if (!dataUrl) {
+              return { ok: false, needsFallback: true };
+            }
             try {
               downloadId = await chrome.downloads.download({
                 url: dataUrl,

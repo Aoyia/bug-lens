@@ -22,11 +22,17 @@ export async function isTabAlreadyAttached(tabId: number): Promise<boolean> {
   }
 }
 
+const MAX_CDP_STYLE_SELECTORS = 40;
+const CDP_STYLE_QUERY_CONCURRENCY = 8;
+
 export async function fetchStyleSourceInfoWithCDP(
   tabId: number,
   selectors: string[] = []
 ): Promise<RuleSourceInfo[]> {
-  if (!selectors.length) return [];
+  const uniqueSelectors = Array.from(
+    new Set(selectors.map((s) => s.trim()).filter(Boolean))
+  ).slice(0, MAX_CDP_STYLE_SELECTORS);
+  if (!uniqueSelectors.length) return [];
   const sources: RuleSourceInfo[] = [];
   const alreadyAttached = await isTabAlreadyAttached(tabId);
   if (alreadyAttached) {
@@ -52,7 +58,13 @@ export async function fetchStyleSourceInfoWithCDP(
     const rootNodeId = docRes?.root?.nodeId;
 
     if (rootNodeId) {
-      const queryTasks = selectors.map(async (sel) => {
+      let nextIndex = 0;
+      const results: RuleSourceInfo[][] = new Array(uniqueSelectors.length);
+      const workerCount = Math.min(
+        CDP_STYLE_QUERY_CONCURRENCY,
+        uniqueSelectors.length
+      );
+      const queryOne = async (sel: string): Promise<RuleSourceInfo[]> => {
         try {
           const queryRes = (await chrome.debugger.sendCommand(
             { tabId },
@@ -97,11 +109,19 @@ export async function fetchStyleSourceInfoWithCDP(
         } catch {
           return [];
         }
-      });
+      };
 
-      const results = await Promise.all(queryTasks);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (true) {
+            const idx = nextIndex++;
+            if (idx >= uniqueSelectors.length) break;
+            results[idx] = await queryOne(uniqueSelectors[idx]);
+          }
+        })
+      );
       for (const resList of results) {
-        sources.push(...resList);
+        if (resList?.length) sources.push(...resList);
       }
     }
   } catch {

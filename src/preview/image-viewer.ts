@@ -15,9 +15,7 @@ function dataUrlToBlob(dataUrl: string): Blob {
   const mimeType = metadata.match(/^data:([^;,]+)/)?.[1] || "image/png";
   if (metadata.includes(";base64")) {
     const binary = atob(encoded);
-    const bytes = Uint8Array.from(binary, (character) =>
-      character.charCodeAt(0)
-    );
+    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
     return new Blob([bytes], { type: mimeType });
   }
   return new Blob([decodeURIComponent(encoded)], { type: mimeType });
@@ -47,28 +45,23 @@ export class ImageViewer {
     interactionId: string,
     fallback?: { title: string; dataUrl: string; downloadName?: string }
   ): void {
-    const items: ViewerImageItem[] = interactions.flatMap(
-      (interaction, stepIndex) => {
-        const dataUrl = interaction.screenshot.dataUrl;
-        if (!dataUrl) return [];
-        return [
-          {
-            id: interaction.id,
-            title: t("stepScreenshotTitle", [
-              String(stepIndex + 1),
-              interaction.element.text || interaction.element.tagName,
-            ]),
-            downloadName: `step-${stepIndex + 1}-screenshot.png`,
-            dataUrl,
-          },
-        ];
-      }
-    );
-    if (
-      fallback &&
-      !items.some((item) => item.id === interactionId) &&
-      fallback.dataUrl
-    ) {
+    const items: ViewerImageItem[] = interactions.flatMap((interaction, i) => {
+      const dataUrl = interaction.screenshot.dataUrl;
+      return dataUrl
+        ? [
+            {
+              id: interaction.id,
+              title: t("stepScreenshotTitle", [
+                String(i + 1),
+                interaction.element.text || interaction.element.tagName,
+              ]),
+              downloadName: `step-${i + 1}-screenshot.png`,
+              dataUrl,
+            },
+          ]
+        : [];
+    });
+    if (fallback?.dataUrl && !items.some((item) => item.id === interactionId)) {
       items.push({
         id: interactionId || "fallback-screenshot",
         title: fallback.title,
@@ -88,31 +81,27 @@ export class ImageViewer {
     let selectedId: string | undefined;
     for (const [sceneIndex, item] of scenes.entries()) {
       const scene = item.scene;
-      const candidates: Array<{
-        mode: "original" | "annotated";
-        url?: string;
-      }> = [
-        { mode: "annotated", url: item.annotatedSource },
-        { mode: "original", url: item.originalSource },
-      ];
       let sceneFirstId: string | undefined;
-      for (const candidate of candidates) {
-        if (!candidate.url) continue;
-        const id = `${scene.id}:${candidate.mode}`;
+      for (const [m, url] of [
+        ["annotated", item.annotatedSource],
+        ["original", item.originalSource],
+      ] as const) {
+        if (!url) continue;
+        const id = `${scene.id}:${m}`;
         items.push({
           id,
           title: t("issueSceneTitle", [
             String(sceneIndex + 1),
             formatTime(scene.observedAtEpochMs, undefined, getLocale()),
-            candidate.mode === "annotated"
+            m === "annotated"
               ? t("imageModeAnnotated")
               : t("imageModeOriginal"),
           ]),
-          downloadName: `issue-scene-${sceneIndex + 1}-${candidate.mode}.png`,
-          dataUrl: candidate.url,
+          downloadName: `issue-scene-${sceneIndex + 1}-${m}.png`,
+          dataUrl: url,
         });
         if (!sceneFirstId) sceneFirstId = id;
-        if (scene.id === sceneId && candidate.mode === mode) selectedId = id;
+        if (scene.id === sceneId && m === mode) selectedId = id;
       }
       if (scene.id === sceneId && !selectedId && sceneFirstId) {
         selectedId = sceneFirstId;
@@ -129,10 +118,10 @@ export class ImageViewer {
     this.currentIndex = selectedIndex < 0 ? 0 : selectedIndex;
     if (!this.items.length) return;
     this.updateView();
-    this.element("#image-modal").hidden = false;
+    this.el("#image-modal").hidden = false;
   }
 
-  private element<T extends HTMLElement = HTMLElement>(selector: string): T {
+  private el<T extends HTMLElement = HTMLElement>(selector: string): T {
     return this.root.querySelector<T>(selector)!;
   }
 
@@ -145,9 +134,9 @@ export class ImageViewer {
   }
 
   private applyTransform(): void {
-    this.element("#modal-img-container").style.transform =
+    this.el("#modal-img-container").style.transform =
       `translate(${this.translateX}px, ${this.translateY}px) scale(${this.scale}) rotate(${this.rotation}deg)`;
-    this.element("#modal-zoom-ratio").textContent =
+    this.el("#modal-zoom-ratio").textContent =
       `${Math.round(this.scale * 100)}%`;
   }
 
@@ -163,40 +152,34 @@ export class ImageViewer {
     this.applyTransform();
   }
 
+  private step(delta: number): void {
+    const next = this.currentIndex + delta;
+    if (next >= 0 && next < this.items.length) {
+      this.currentIndex = next;
+      this.updateView();
+    }
+  }
+
   private updateView(): void {
     const current = this.items[this.currentIndex];
     if (!current) return;
-    this.element<HTMLImageElement>("#modal-image").src = current.dataUrl;
-    this.element("#modal-step-title").textContent = current.title;
-    this.element("#modal-step-counter").textContent =
+    this.el<HTMLImageElement>("#modal-image").src = current.dataUrl;
+    this.el("#modal-step-title").textContent = current.title;
+    this.el("#modal-step-counter").textContent =
       `${this.currentIndex + 1} / ${this.items.length}`;
-    this.element<HTMLButtonElement>("#modal-prev-btn").disabled =
+    this.el<HTMLButtonElement>("#modal-prev-btn").disabled =
       this.currentIndex === 0;
-    this.element<HTMLButtonElement>("#modal-next-btn").disabled =
+    this.el<HTMLButtonElement>("#modal-next-btn").disabled =
       this.currentIndex === this.items.length - 1;
     const copyText = this.root.querySelector<HTMLElement>("#modal-copy-text");
     if (copyText) copyText.textContent = t("copyShort");
-    this.element("#modal-copy-btn").classList.remove("copied");
+    this.el("#modal-copy-btn").classList.remove("copied");
     this.resetTransform();
   }
 
   private close(): void {
-    this.element("#image-modal").hidden = true;
+    this.el("#image-modal").hidden = true;
     this.resetTransform();
-  }
-
-  private previous(): void {
-    if (this.currentIndex > 0) {
-      this.currentIndex -= 1;
-      this.updateView();
-    }
-  }
-
-  private next(): void {
-    if (this.currentIndex < this.items.length - 1) {
-      this.currentIndex += 1;
-      this.updateView();
-    }
   }
 
   private async copyCurrent(): Promise<void> {
@@ -209,7 +192,7 @@ export class ImageViewer {
       ]);
       const copyText = this.root.querySelector<HTMLElement>("#modal-copy-text");
       if (copyText) copyText.textContent = t("copiedShort");
-      this.element("#modal-copy-btn").classList.add("copied");
+      this.el("#modal-copy-btn").classList.add("copied");
       this.notify(t("copiedImageToast"));
     } catch (error) {
       this.notify(t("copyFailed", String(error)));
@@ -218,10 +201,9 @@ export class ImageViewer {
 
   private downloadCurrent(): void {
     const current = this.items[this.currentIndex];
-    const dataUrl = current?.dataUrl;
-    if (!dataUrl) return;
+    if (!current?.dataUrl) return;
     const link = this.root.createElement("a");
-    link.href = dataUrl;
+    link.href = current.dataUrl;
     link.download = current.downloadName;
     this.root.body.appendChild(link);
     link.click();
@@ -230,46 +212,26 @@ export class ImageViewer {
   }
 
   private bindEvents(): void {
-    const modal = this.element("#image-modal");
-    const stage = this.element("#modal-stage");
-    const image = this.element("#modal-image");
+    const modal = this.el("#image-modal");
+    const stage = this.el("#modal-stage");
+    const image = this.el("#modal-image");
 
-    this.element("#modal-close-btn").addEventListener("click", () =>
-      this.close()
-    );
-    stage.addEventListener("click", (event) => {
-      if (
-        event.target === stage ||
-        event.target === this.element("#modal-img-container")
-      )
-        this.close();
-    });
-    this.element("#modal-prev-btn").addEventListener("click", (event) => {
-      event.stopPropagation();
-      this.previous();
-    });
-    this.element("#modal-next-btn").addEventListener("click", (event) => {
-      event.stopPropagation();
-      this.next();
-    });
-    this.element("#modal-copy-btn").addEventListener("click", (event) => {
-      event.stopPropagation();
-      void this.copyCurrent();
-    });
-    this.element("#modal-download-btn").addEventListener("click", (event) => {
-      event.stopPropagation();
-      this.downloadCurrent();
-    });
-    this.element("#modal-zoom-in-btn").addEventListener("click", (event) => {
-      event.stopPropagation();
-      this.zoom(1.25);
-    });
-    this.element("#modal-zoom-out-btn").addEventListener("click", (event) => {
-      event.stopPropagation();
-      this.zoom(0.8);
-    });
-    this.element("#modal-reset-btn").addEventListener("click", (event) => {
-      event.stopPropagation();
+    const bindBtn = (selector: string, fn: () => void, stop = true) => {
+      this.el(selector).addEventListener("click", (event) => {
+        if (stop) event.stopPropagation();
+        fn();
+      });
+    };
+
+    bindBtn("#modal-close-btn", () => this.close(), false);
+    bindBtn("#modal-prev-btn", () => this.step(-1));
+    bindBtn("#modal-next-btn", () => this.step(1));
+    bindBtn("#modal-copy-btn", () => void this.copyCurrent());
+    bindBtn("#modal-download-btn", () => this.downloadCurrent());
+    bindBtn("#modal-zoom-in-btn", () => this.zoom(1.25));
+    bindBtn("#modal-zoom-out-btn", () => this.zoom(0.8));
+    bindBtn("#modal-rotate-btn", () => this.rotate());
+    bindBtn("#modal-reset-btn", () => {
       if (
         this.scale !== 1 ||
         this.translateX ||
@@ -279,11 +241,14 @@ export class ImageViewer {
         this.resetTransform();
       else this.zoom(2);
     });
-    this.element("#modal-rotate-btn").addEventListener("click", (event) => {
-      event.stopPropagation();
-      this.rotate();
-    });
 
+    stage.addEventListener("click", (event) => {
+      if (
+        event.target === stage ||
+        event.target === this.el("#modal-img-container")
+      )
+        this.close();
+    });
     stage.addEventListener("mousedown", (event) => {
       if (
         (event.target as HTMLElement).closest(
@@ -331,8 +296,8 @@ export class ImageViewer {
       if (event.key === "Escape") {
         event.stopImmediatePropagation();
         this.close();
-      } else if (["ArrowLeft", "a", "A"].includes(event.key)) this.previous();
-      else if (["ArrowRight", "d", "D"].includes(event.key)) this.next();
+      } else if (["ArrowLeft", "a", "A"].includes(event.key)) this.step(-1);
+      else if (["ArrowRight", "d", "D"].includes(event.key)) this.step(1);
       else if (["+", "="].includes(event.key)) this.zoom(1.25);
       else if (["-", "_"].includes(event.key)) this.zoom(0.8);
       else if (["r", "R"].includes(event.key)) this.rotate();

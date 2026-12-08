@@ -25,6 +25,17 @@ import {
   type InteractionRecord,
   type RecordingSession,
 } from "../shared/protocol.ts";
+import {
+  buildCaptureIssue,
+  dataUrlToBytes,
+  enqueueByKey,
+  toEvidenceImageMimeType,
+  withTimeout,
+} from "../shared/utils.ts";
+import {
+  assertTargetTabIsActive,
+  captureTabScreenshot,
+} from "./tab-screenshot.ts";
 import type { RecordingSessionEvent } from "../domain/recording-session.ts";
 
 type InteractionRepository = Pick<
@@ -43,65 +54,11 @@ type SessionEventWriter = (
   event: RecordingSessionEvent
 ) => Promise<RecordingSession>;
 
-function issue(
+const issue = (
   code: string,
   messageText: string,
   source: CaptureIssue["source"]
-): CaptureIssue {
-  return {
-    code,
-    message: messageText,
-    source,
-    recoverable: true,
-    occurredAt: Date.now(),
-  };
-}
-
-function dataUrlToArrayBuffer(dataUrl: string): ArrayBuffer {
-  const base64 = dataUrl.split(",")[1] ?? "";
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  return bytes.buffer;
-}
-
-function withTimeout<T>(
-  promise: Promise<T>,
-  timeoutMs: number,
-  messageText: string,
-  signal?: AbortSignal
-): Promise<T> {
-  if (signal?.aborted) {
-    return Promise.reject(new Error("CAPTURE_ABORTED"));
-  }
-  return new Promise<T>((resolve, reject) => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const onAbort = () => {
-      if (timer) clearTimeout(timer);
-      reject(new Error("CAPTURE_ABORTED"));
-    };
-    if (signal) {
-      signal.addEventListener("abort", onAbort, { once: true });
-    }
-    timer = setTimeout(() => {
-      if (signal) signal.removeEventListener("abort", onAbort);
-      reject(new Error(messageText));
-    }, timeoutMs);
-
-    promise.then(
-      (value) => {
-        if (timer) clearTimeout(timer);
-        if (signal) signal.removeEventListener("abort", onAbort);
-        resolve(value);
-      },
-      (error) => {
-        if (timer) clearTimeout(timer);
-        if (signal) signal.removeEventListener("abort", onAbort);
-        reject(error);
-      }
-    );
-  });
-}
+) => buildCaptureIssue(code, messageText, source, true);
 
 export class InteractionCapture {
   private readonly queues = new Map<string, Promise<unknown>>();
@@ -315,18 +272,7 @@ export class InteractionCapture {
   }
 
   private enqueue<T>(key: string, work: () => Promise<T>): Promise<T> {
-    const previous = this.queues.get(key) ?? Promise.resolve();
-    const current = previous.catch(() => undefined).then(work);
-    this.queues.set(key, current);
-    void current.then(
-      () => {
-        if (this.queues.get(key) === current) this.queues.delete(key);
-      },
-      () => {
-        if (this.queues.get(key) === current) this.queues.delete(key);
-      }
-    );
-    return current;
+    return enqueueByKey(this.queues, key, work);
   }
 
   /**
@@ -589,156 +535,54 @@ export class InteractionCapture {
       // 使用发生交互的真实 Tab ID（副 Tab 操作时指向副 Tab，而非主 Tab）
       const tabId = targetTabId ?? session.target.tabId;
 
-      // 1. 优先尝试 CDP Page.captureScreenshot（若该 Tab 熔断器未开启或已过冷却期）
-      if (
-        tabId &&
-        (this.cdpBreakerUntil.get(tabId) ?? 0) <= Date.now() &&
-        typeof chrome !== "undefined" &&
-        chrome.debugger
-      ) {
-        try {
-          const cdpTask = Promise.resolve().then(
-            () =>
-              chrome.debugger.sendCommand({ tabId }, "Page.captureScreenshot", {
-                format: "jpeg",
-                quality: 92,
-                fromSurface: true,
-                captureBeyondViewport: false,
-              }) as Promise<{ data?: string }>
-          );
-          const res = await withTimeout(
-            cdpTask,
-            this.channelTimeoutMs,
-            "CDP_CAPTURE_TIMEOUT",
-            this.abortController.signal
-          );
-          if (res?.data) {
-            const dataUrl = `data:image/jpeg;base64,${res.data}`;
-            this.lastCapturedFrame = {
-              tabId,
-              dataUrl,
-              capturedAt: Date.now(),
-            };
-            return dataUrl;
-          }
-        } catch (err: any) {
-          if (this.aborted || err?.message === "CAPTURE_ABORTED") {
-            throw err;
-          }
-          if (err?.message === "CDP_CAPTURE_TIMEOUT") {
+      try {
+        const dataUrl = await captureTabScreenshot({
+          tabId,
+          windowId: targetWindowId,
+          skipCdp: (this.cdpBreakerUntil.get(tabId) ?? 0) > Date.now(),
+          cdpTimeoutMs: this.channelTimeoutMs,
+          visibleTabTimeoutMs: this.channelTimeoutMs,
+          quality: 92,
+          signal: this.abortController.signal,
+          onCdpTimeout: (timedOutTabId) => {
             this.cdpBreakerUntil.set(
-              tabId,
+              timedOutTabId,
               Date.now() + InteractionCapture.CDP_BREAKER_COOLDOWN_MS
             );
-          }
-          // CDP 未附着、超时或断开时降级走 captureVisibleTab
-        }
-      }
-
-      if (this.aborted) {
-        throw new Error("CAPTURE_ABORTED");
-      }
-
-      // 2. 降级走 chrome.tabs.captureVisibleTab（截取当前活跃窗口的活动 Tab 画面）
-      if (
-        typeof chrome !== "undefined" &&
-        chrome.tabs &&
-        typeof chrome.tabs.captureVisibleTab === "function"
-      ) {
-        const winId =
-          targetWindowId && targetWindowId > 0 ? targetWindowId : undefined;
-        const tabTask = new Promise<string>((resolve, reject) => {
-          let resolved = false;
-          const done = (err: any, dataUrl?: string) => {
-            if (resolved) return;
-            resolved = true;
-            if (err) reject(err);
-            else if (dataUrl) resolve(dataUrl);
-            else reject(new Error("CAPTURE_VISIBLE_TAB_EMPTY"));
-          };
-
-          const cb = (dataUrl?: string) => {
-            const lastErr =
-              typeof chrome !== "undefined"
-                ? chrome.runtime?.lastError
-                : undefined;
-            if (lastErr) {
-              done(new Error(lastErr.message || String(lastErr)));
-            } else {
-              done(undefined, dataUrl);
-            }
-          };
-
-          try {
-            const callRes =
-              typeof winId === "number"
-                ? (chrome.tabs.captureVisibleTab as any)(
-                    winId,
-                    { format: "jpeg", quality: 92 },
-                    cb
-                  )
-                : (chrome.tabs.captureVisibleTab as any)(
-                    { format: "jpeg", quality: 92 },
-                    cb
-                  );
-
-            if (callRes && typeof callRes.then === "function") {
-              callRes.then(
-                (res: string) => done(undefined, res),
-                (err: any) => done(err)
-              );
-            }
-          } catch (syncErr) {
-            done(syncErr);
-          }
+          },
         });
-        try {
-          const res = await withTimeout(
-            tabTask,
-            this.channelTimeoutMs,
-            "CAPTURE_VISIBLE_TAB_TIMEOUT",
-            this.abortController.signal
-          );
-          if (res) {
-            this.lastCapturedFrame = {
-              tabId,
-              dataUrl: res,
-              capturedAt: Date.now(),
-            };
-            return res;
-          }
-        } catch (err: any) {
-          // 核心优化：高频/密集点击配额突破保护
-          // Chrome 原生 API 限制 MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND（每秒最多 2 次）；
-          // 当触发该配额或短时间内调用失败时，优雅复用最近 3000ms 内同一 Tab 的高保真底图并完成后续红圈绘制
-          const errMsg = String(err?.message ?? err);
-          const isQuota =
-            errMsg.includes("MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND") ||
-            errMsg.includes("QUOTA_EXCEEDED") ||
-            errMsg.includes("quota") ||
-            errMsg.includes("rate limit") ||
-            errMsg.includes("invocation rate");
-          const hasRecentFrame =
-            this.lastCapturedFrame &&
-            this.lastCapturedFrame.tabId === tabId &&
-            Date.now() - this.lastCapturedFrame.capturedAt < 3000;
-          if (hasRecentFrame && (isQuota || errMsg.includes("TIMEOUT"))) {
-            return this.lastCapturedFrame!.dataUrl;
-          }
+        this.lastCapturedFrame = {
+          tabId,
+          dataUrl,
+          capturedAt: Date.now(),
+        };
+        return dataUrl;
+      } catch (err: unknown) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        if (this.aborted || errMsg === "CAPTURE_ABORTED") {
           throw err;
         }
+        // 高频点击配额/超时/通道缺失保护：复用最近 3000ms 内同一 Tab 的底图并继续完成红圈标注
+        const isQuota =
+          errMsg.includes("MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND") ||
+          errMsg.includes("QUOTA_EXCEEDED") ||
+          errMsg.includes("quota") ||
+          errMsg.includes("rate limit") ||
+          errMsg.includes("invocation rate");
+        const hasRecentFrame =
+          this.lastCapturedFrame &&
+          this.lastCapturedFrame.tabId === tabId &&
+          Date.now() - this.lastCapturedFrame.capturedAt < 3000;
+        if (
+          hasRecentFrame &&
+          (isQuota ||
+            errMsg.includes("TIMEOUT") ||
+            errMsg === "NO_SCREENSHOT_CHANNEL_AVAILABLE")
+        ) {
+          return this.lastCapturedFrame!.dataUrl;
+        }
+        throw err;
       }
-
-      // 3. 兜底保护：若所有通道均未成，只要有近期同 Tab 的底图帧，直接作为兜底底图输出
-      if (
-        this.lastCapturedFrame &&
-        this.lastCapturedFrame.tabId === tabId &&
-        Date.now() - this.lastCapturedFrame.capturedAt < 3000
-      ) {
-        return this.lastCapturedFrame.dataUrl;
-      }
-
-      throw new Error("NO_SCREENSHOT_CHANNEL_AVAILABLE");
     });
 
     this.captureQueue = task.then(
@@ -752,7 +596,11 @@ export class InteractionCapture {
     session: RecordingSession,
     sender: chrome.runtime.MessageSender
   ): Promise<{ rawDataUrl: string; capDuration: number }> {
-    await this.assertTargetTabIsActive(session, sender.tab?.id);
+    await assertTargetTabIsActive({
+      session,
+      targetTabId: sender.tab?.id,
+      errorMessage: t("targetTabNotActiveForScreenshot"),
+    });
     const capStartTime = performance.now();
     const realTabId = sender.tab?.id ?? session.target.tabId;
     const realWindowId = sender.tab?.windowId ?? session.target.windowId;
@@ -834,7 +682,9 @@ export class InteractionCapture {
                 ) as Promise<{ ok?: boolean; dataUrl?: string; error?: string }>
               ).then((annotated) =>
                 annotated?.ok && typeof annotated.dataUrl === "string"
-                  ? dataUrlToArrayBuffer(annotated.dataUrl)
+                  ? dataUrlToBytes(annotated.dataUrl, {
+                      defaultMimeType: "image/jpeg",
+                    }).buffer
                   : undefined
               );
         annotatedBytes = await withTimeout(
@@ -859,7 +709,13 @@ export class InteractionCapture {
       }
       const markDuration = performance.now() - markStartTime;
       const assetId = `asset-interaction-${interaction.id}`;
-      const bytes = annotatedBytes ?? dataUrlToArrayBuffer(rawDataUrl);
+      const rawDecoded = annotatedBytes
+        ? undefined
+        : dataUrlToBytes(rawDataUrl, { defaultMimeType: "image/jpeg" });
+      const bytes = annotatedBytes ?? rawDecoded!.buffer;
+      const assetMimeType = annotatedBytes
+        ? "image/jpeg"
+        : toEvidenceImageMimeType(rawDecoded?.mimeType, "image/jpeg");
       endStepTimer({
         视口截屏: `${capDuration.toFixed(1)} ms`,
         Offscreen标注与压缩: `${markDuration.toFixed(1)} ms`,
@@ -885,7 +741,7 @@ export class InteractionCapture {
         sessionId: session.id,
         interactionId: interaction.id,
         kind: "interaction-screenshot",
-        mimeType: "image/jpeg",
+        mimeType: assetMimeType,
         bytes,
         width: vp.width,
         height: vp.height,
@@ -1066,25 +922,5 @@ export class InteractionCapture {
       delta.delta.unavailableScreenshotCount = -1;
     }
     await this.writeSessionEvent(session.id, delta);
-  }
-
-  /** 断言录制目标 tab 当前处于激活态（captureVisibleTab 只能截取活动 tab）。 */
-  private async assertTargetTabIsActive(
-    session: RecordingSession,
-    targetTabId?: number
-  ): Promise<void> {
-    const activeTabs = await chrome.tabs.query({ active: true });
-    const checkTabId = targetTabId ?? session.target.tabId;
-    const isTargetActive = activeTabs.some(
-      (tab) =>
-        tab.id === checkTabId ||
-        tab.id === session.target.tabId ||
-        Boolean(session.targets?.some((t) => t.tabId === tab.id))
-    );
-    if (!isTargetActive) {
-      throw new Error(
-        `TARGET_TAB_NOT_ACTIVE: ${t("targetTabNotActiveForScreenshot")}`
-      );
-    }
   }
 }

@@ -68,7 +68,7 @@ export function pruneAncestorElements(elements: Element[]): Element[] {
   return Array.from(result);
 }
 
-/** 查找一组 DOM 节点的最小公共父节点 (Smallest Common Ancestor) */
+/** 查找一组 DOM 节点的最小公共父节点 (Smallest Common Ancestor)，O(M·D) 祖先链交集 */
 export function findSmallestCommonAncestor(
   elements: Element[]
 ): Element | null {
@@ -80,7 +80,48 @@ export function findSmallestCommonAncestor(
     return singleEl.parentElement || singleEl;
   }
 
-  // 2. 检查 elements 集合中是否本身就存在一个能包含所有其他节点的“根容器”
+  // 2. O(M·D) 祖先链交集：记录 elements[0] 向上到根的链路索引（0 为自身，越大越靠近根），
+  //    对每个后续节点沿 parentElement 上溯直到首次命中链上节点，取最大索引即为全局 LCA。
+  const ancestorChain: Element[] = [];
+  const ancestorIndex = new Map<Element, number>();
+  let curr: Element | null = elements[0];
+  while (curr && !ancestorIndex.has(curr)) {
+    ancestorIndex.set(curr, ancestorChain.length);
+    ancestorChain.push(curr);
+    curr = curr.parentElement;
+  }
+
+  let bestIdx = 0;
+  let disconnected = false;
+  const maxHops = 512;
+
+  for (let i = 1; i < elements.length; i++) {
+    let node: Element | null = elements[i];
+    let matchedIdx: number | undefined;
+    let hops = 0;
+    while (node && hops < maxHops) {
+      const idx = ancestorIndex.get(node);
+      if (idx !== undefined) {
+        matchedIdx = idx;
+        break;
+      }
+      node = node.parentElement;
+      hops += 1;
+    }
+    if (matchedIdx === undefined) {
+      disconnected = true;
+      break;
+    }
+    if (matchedIdx > bestIdx) {
+      bestIdx = matchedIdx;
+    }
+  }
+
+  if (!disconnected) {
+    return ancestorChain[bestIdx] ?? null;
+  }
+
+  // 3. 兼容无 parentElement、仅实现 contains() 的轻量测试桩回退
   for (const candidate of elements) {
     if (
       elements.every(
@@ -93,31 +134,5 @@ export function findSmallestCommonAncestor(
     }
   }
 
-  // 3. 多节点场景：计算公共祖先链 LCA
-  const ancestorSet = new Set<Element>();
-  let curr: Element | null = elements[0];
-  while (curr) {
-    ancestorSet.add(curr);
-    curr = curr.parentElement;
-  }
-
-  let commonAncestor: Element | null = elements[1];
-  while (commonAncestor && !ancestorSet.has(commonAncestor)) {
-    commonAncestor = commonAncestor.parentElement;
-  }
-
-  if (!commonAncestor) return null;
-
-  for (let i = 2; i < elements.length; i++) {
-    const target = elements[i];
-    while (
-      commonAncestor &&
-      typeof commonAncestor.contains === "function" &&
-      !commonAncestor.contains(target)
-    ) {
-      commonAncestor = commonAncestor.parentElement;
-    }
-  }
-
-  return commonAncestor;
+  return null;
 }

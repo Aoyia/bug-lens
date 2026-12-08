@@ -1,6 +1,6 @@
-import { DIAGNOSTICS_STORAGE_KEY } from "../diagnostics/diagnostics-store";
 import {
   APP_SETTINGS_STORAGE_KEY,
+  DIAGNOSTICS_STORAGE_KEY,
   loadAppSettings,
   saveAppSettings,
 } from "../shared/settings";

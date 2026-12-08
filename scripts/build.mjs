@@ -89,14 +89,31 @@ async function copyCssAsset(src, dest) {
   await writeFile(dest, result.code);
 }
 
+const nekoAssetDataUriCache = new Map();
+
 /** 将 Neko 皮肤的透明 WebP 贴纸占位符内联为 Base64 Data URI。 */
 async function inlineNekoAssets(css) {
   if (!css.includes("__NEKO_")) return css;
+  const needed = NEKO_ASSET_PLACEHOLDERS.filter(([placeholder]) =>
+    css.includes(placeholder)
+  );
+  if (needed.length === 0) return css;
+  const pairs = await Promise.all(
+    needed.map(async ([placeholder, assetPath]) => {
+      let dataUriPromise = nekoAssetDataUriCache.get(assetPath);
+      if (!dataUriPromise || isWatch) {
+        dataUriPromise = readFile(assetPath).then(
+          (bytes) => `data:image/webp;base64,${bytes.toString("base64")}`
+        );
+        if (!isWatch) {
+          nekoAssetDataUriCache.set(assetPath, dataUriPromise);
+        }
+      }
+      return [placeholder, await dataUriPromise];
+    })
+  );
   let output = css;
-  for (const [placeholder, assetPath] of NEKO_ASSET_PLACEHOLDERS) {
-    if (!output.includes(placeholder)) continue;
-    const bytes = await readFile(assetPath);
-    const dataUri = `data:image/webp;base64,${bytes.toString("base64")}`;
+  for (const [placeholder, dataUri] of pairs) {
     output = output.replaceAll(placeholder, dataUri);
   }
   return output;
@@ -162,33 +179,35 @@ async function copyLocales() {
   const outLocalesDir = resolve(outdir, "_locales");
   const list = await readdir(localesDir, { withFileTypes: true });
 
-  for (const entry of list) {
-    if (entry.isDirectory()) {
-      const locale = entry.name;
-      const srcFile = resolve(localesDir, locale, "messages.json");
-      const destFolder = resolve(outLocalesDir, locale);
-      await mkdir(destFolder, { recursive: true });
+  await Promise.all(
+    list
+      .filter((entry) => entry.isDirectory())
+      .map(async (entry) => {
+        const locale = entry.name;
+        const srcFile = resolve(localesDir, locale, "messages.json");
+        const destFolder = resolve(outLocalesDir, locale);
+        await mkdir(destFolder, { recursive: true });
 
-      const raw = await readFile(srcFile, "utf-8");
-      const json = JSON.parse(raw);
-      const stripped = {};
-      for (const [key, val] of Object.entries(json)) {
-        if (typeof val === "object" && val !== null && "message" in val) {
-          const item = { message: val.message };
-          if (val.placeholders) {
-            item.placeholders = val.placeholders;
+        const raw = await readFile(srcFile, "utf-8");
+        const json = JSON.parse(raw);
+        const stripped = {};
+        for (const [key, val] of Object.entries(json)) {
+          if (typeof val === "object" && val !== null && "message" in val) {
+            const item = { message: val.message };
+            if (val.placeholders) {
+              item.placeholders = val.placeholders;
+            }
+            stripped[key] = item;
+          } else {
+            stripped[key] = val;
           }
-          stripped[key] = item;
-        } else {
-          stripped[key] = val;
         }
-      }
-      await writeFile(
-        resolve(destFolder, "messages.json"),
-        isWatch ? JSON.stringify(stripped, null, 2) : JSON.stringify(stripped)
-      );
-    }
-  }
+        await writeFile(
+          resolve(destFolder, "messages.json"),
+          isWatch ? JSON.stringify(stripped, null, 2) : JSON.stringify(stripped)
+        );
+      })
+  );
 }
 
 const entries = {
@@ -209,70 +228,64 @@ const entries = {
 
 async function copyStaticAssets() {
   const manifestPath = resolve(root, "src/manifest.json");
-  if (isE2e) {
-    const raw = await readFile(manifestPath, "utf-8");
-    const json = JSON.parse(raw);
-    json.host_permissions = ["http://*/*", "https://*/*"];
-    await writeFile(
-      resolve(outdir, "manifest.json"),
-      JSON.stringify(json, null, 2)
-    );
-  } else {
-    await cp(manifestPath, resolve(outdir, "manifest.json"));
-  }
-
-  await cp(resolve(root, "src/icons"), resolve(outdir, "icons"), {
-    recursive: true,
-  });
-  await copyLocales();
-
-  for (const file of [
-    "popup.html",
-    "options.html",
-    "permission.html",
-    "offscreen.html",
-    "preview.html",
-  ]) {
-    await copyHtmlAsset(
-      resolve(root, `src/entrypoints/${file.replace(".html", "")}/index.html`),
-      resolve(outdir, file)
-    );
-  }
-  await copyHtmlAsset(
-    resolve(root, "src/entrypoints/report/index.html"),
-    resolve(outdir, "report-template.html")
-  );
-
   const tokensCssPath = resolve(root, "src/shared/styles/tokens.css");
+  const htmlFiles = [
+    ["src/entrypoints/popup/index.html", "popup.html"],
+    ["src/entrypoints/options/index.html", "options.html"],
+    ["src/entrypoints/permission/index.html", "permission.html"],
+    ["src/entrypoints/offscreen/index.html", "offscreen.html"],
+    ["src/entrypoints/preview/index.html", "preview.html"],
+    ["src/entrypoints/report/index.html", "report-template.html"],
+  ];
 
-  await buildMergedCss(
-    [
-      tokensCssPath,
-      resolve(root, "src/entrypoints/popup/styles/popup.css"),
-      sunsetTokensCssPath,
-      resolve(root, "src/entrypoints/popup/styles/theme-sunset.css"),
-      nekoTokensCssPath,
-      resolve(root, "src/entrypoints/popup/styles/theme-neko.css"),
-    ],
-    resolve(outdir, "popup.css")
-  );
-  await buildMergedCss(
-    [
-      tokensCssPath,
-      resolve(root, "src/entrypoints/options/styles/options.css"),
-      sunsetTokensCssPath,
-      resolve(root, "src/entrypoints/options/styles/theme-sunset.css"),
-      nekoTokensCssPath,
-      resolve(root, "src/entrypoints/options/styles/theme-neko.css"),
-    ],
-    resolve(outdir, "options.css")
-  );
-  await copyCssAsset(
-    resolve(root, "src/entrypoints/report/static.css"),
-    resolve(outdir, "report-static.css")
-  );
+  const copyManifestTask = isE2e
+    ? readFile(manifestPath, "utf-8").then((raw) => {
+        const json = JSON.parse(raw);
+        json.host_permissions = ["http://*/*", "https://*/*"];
+        return writeFile(
+          resolve(outdir, "manifest.json"),
+          JSON.stringify(json, null, 2)
+        );
+      })
+    : cp(manifestPath, resolve(outdir, "manifest.json"));
 
-  await buildMergedPreviewCss();
+  await Promise.all([
+    copyManifestTask,
+    cp(resolve(root, "src/icons"), resolve(outdir, "icons"), {
+      recursive: true,
+    }),
+    copyLocales(),
+    ...htmlFiles.map(([srcRel, destName]) =>
+      copyHtmlAsset(resolve(root, srcRel), resolve(outdir, destName))
+    ),
+    buildMergedCss(
+      [
+        tokensCssPath,
+        resolve(root, "src/entrypoints/popup/styles/popup.css"),
+        sunsetTokensCssPath,
+        resolve(root, "src/entrypoints/popup/styles/theme-sunset.css"),
+        nekoTokensCssPath,
+        resolve(root, "src/entrypoints/popup/styles/theme-neko.css"),
+      ],
+      resolve(outdir, "popup.css")
+    ),
+    buildMergedCss(
+      [
+        tokensCssPath,
+        resolve(root, "src/entrypoints/options/styles/options.css"),
+        sunsetTokensCssPath,
+        resolve(root, "src/entrypoints/options/styles/theme-sunset.css"),
+        nekoTokensCssPath,
+        resolve(root, "src/entrypoints/options/styles/theme-neko.css"),
+      ],
+      resolve(outdir, "options.css")
+    ),
+    copyCssAsset(
+      resolve(root, "src/entrypoints/report/static.css"),
+      resolve(outdir, "report-static.css")
+    ),
+    buildMergedPreviewCss(),
+  ]);
 }
 
 export function getTriageCliBinaryName() {
@@ -371,45 +384,48 @@ async function runMain() {
     );
 
     console.log("Starting esbuild watch mode...");
-    await copyStaticAssets();
-
-    for (const [name, entry] of Object.entries(entries)) {
-      const ctx = await context({
-        entryPoints: [resolve(root, entry)],
-        bundle: true,
-        format: "iife",
-        platform: "browser",
-        target: ["chrome125"],
-        outfile: resolve(outdir, `${name}.js`),
-        sourcemap: true,
-        minify: false,
-        jsx: "automatic",
-        jsxImportSource: "preact",
-        define: {
-          "process.env.NODE_ENV": '"development"',
-          "process.env.BUG_LENS_IS_E2E": JSON.stringify(isE2e),
-        },
-        plugins: [
-          {
-            name: "rebuild-notify",
-            setup(build) {
-              build.onEnd((result) => {
-                const time = new Date().toLocaleTimeString();
-                if (result.errors.length > 0) {
-                  console.error(
-                    `[${time}] [watch] ${name}.js rebuild failed with errors.`
-                  );
-                } else {
-                  console.log(`[${time}] [watch] ${name}.js rebuild complete.`);
-                  notifyReload();
-                }
-              });
-            },
+    await Promise.all([
+      copyStaticAssets(),
+      ...Object.entries(entries).map(async ([name, entry]) => {
+        const ctx = await context({
+          entryPoints: [resolve(root, entry)],
+          bundle: true,
+          format: "iife",
+          platform: "browser",
+          target: ["chrome125"],
+          outfile: resolve(outdir, `${name}.js`),
+          sourcemap: true,
+          minify: false,
+          jsx: "automatic",
+          jsxImportSource: "preact",
+          define: {
+            "process.env.NODE_ENV": '"development"',
+            "process.env.BUG_LENS_IS_E2E": JSON.stringify(isE2e),
           },
-        ],
-      });
-      await ctx.watch();
-    }
+          plugins: [
+            {
+              name: "rebuild-notify",
+              setup(build) {
+                build.onEnd((result) => {
+                  const time = new Date().toLocaleTimeString();
+                  if (result.errors.length > 0) {
+                    console.error(
+                      `[${time}] [watch] ${name}.js rebuild failed with errors.`
+                    );
+                  } else {
+                    console.log(
+                      `[${time}] [watch] ${name}.js rebuild complete.`
+                    );
+                    notifyReload();
+                  }
+                });
+              },
+            },
+          ],
+        });
+        await ctx.watch();
+      }),
+    ]);
 
     watchFS(
       resolve(root, "src"),
@@ -437,25 +453,27 @@ async function runMain() {
 
     console.log("Watch mode ready. Watching for file changes...");
   } else {
-    for (const [name, entry] of Object.entries(entries)) {
-      await build({
-        entryPoints: [resolve(root, entry)],
-        bundle: true,
-        format: "iife",
-        platform: "browser",
-        target: ["chrome125"],
-        outfile: resolve(outdir, `${name}.js`),
-        sourcemap: false,
-        minify: true,
-        jsx: "automatic",
-        jsxImportSource: "preact",
-        define: {
-          "process.env.NODE_ENV": '"production"',
-          "process.env.BUG_LENS_IS_E2E": JSON.stringify(isE2e),
-        },
-      });
-    }
-    await copyStaticAssets();
+    await Promise.all([
+      ...Object.entries(entries).map(([name, entry]) =>
+        build({
+          entryPoints: [resolve(root, entry)],
+          bundle: true,
+          format: "iife",
+          platform: "browser",
+          target: ["chrome125"],
+          outfile: resolve(outdir, `${name}.js`),
+          sourcemap: false,
+          minify: true,
+          jsx: "automatic",
+          jsxImportSource: "preact",
+          define: {
+            "process.env.NODE_ENV": '"production"',
+            "process.env.BUG_LENS_IS_E2E": JSON.stringify(isE2e),
+          },
+        })
+      ),
+      copyStaticAssets(),
+    ]);
     const cliOut = await buildTriageSkillCli();
     console.log(
       `Built extension to ${outdir}${isE2e ? " (with E2E pre-granted host permissions)" : ""} and native Rust triage CLI to ${cliOut}`

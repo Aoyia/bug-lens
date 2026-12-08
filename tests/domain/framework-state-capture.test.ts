@@ -6,7 +6,6 @@ import {
   captureFrameworkState,
   isMeaningfulFrameworkState,
 } from "../../src/domain/framework-state-capture.ts";
-import { captureReactTree } from "../../src/entrypoints/content/react-detector.ts";
 
 describe("Framework State Capture", () => {
   let mockWindow: any;
@@ -137,6 +136,26 @@ describe("Framework State Capture", () => {
       assert.equal(isMeaningfulFrameworkState(state), true);
     });
 
+    test("captures component tree when captureTree callback is injected", () => {
+      const state = captureFrameworkState({
+        sessionId: "s1",
+        trigger: "start",
+        privacyMode: "safe",
+        captureTree: () => ({
+          framework: "react" as const,
+          parentChain: [],
+          rootComponent: {
+            framework: "react" as const,
+            version: 18,
+            componentName: "App",
+            children: [],
+          },
+        }),
+      });
+      assert.equal(state.snapshot?.rootComponent?.componentName, "App");
+      assert.equal(isMeaningfulFrameworkState(state), true);
+    });
+
     test("isMeaningfulFrameworkState returns false for an empty frame", () => {
       const empty = {
         id: "x",
@@ -146,50 +165,6 @@ describe("Framework State Capture", () => {
         page: { url: "", title: "" },
       };
       assert.equal(isMeaningfulFrameworkState(empty as any), false);
-    });
-  });
-
-  describe("captureReactTree", () => {
-    test("captures full component tree from body fiber without a target element", () => {
-      const appFiber: any = {
-        tag: 0,
-        type: { displayName: "App" },
-        memoizedProps: { title: "Hello", password: "pwd" },
-        state: undefined,
-        return: null,
-        child: null,
-      };
-      const formFiber: any = {
-        tag: 0,
-        type: { displayName: "CheckoutForm" },
-        memoizedProps: { items: 3 },
-        return: appFiber,
-        child: null,
-        sibling: null,
-      };
-      const hostRootFiber: any = {
-        tag: 3,
-        return: null,
-        child: appFiber,
-        sibling: null,
-      };
-      appFiber.return = hostRootFiber;
-      appFiber.child = formFiber;
-      mockDocument.body.__reactFiber$xyz = hostRootFiber;
-
-      const result = captureReactTree();
-      assert.ok(result);
-      assert.equal(result!.rootComponent?.componentName, "App");
-      assert.equal(result!.rootComponent?.children?.length, 1);
-      assert.equal(
-        result!.rootComponent?.children?.[0].componentName,
-        "CheckoutForm"
-      );
-      // Sensitive props are redacted even in the full tree
-      assert.equal(
-        (result!.rootComponent?.props as any).password,
-        "[REDACTED:sensitive-store-key]"
-      );
     });
   });
 });

@@ -868,7 +868,20 @@ test.describe("Bug Lens Chrome Extension recording options", () => {
     expect(stdUnzipped["manifest.json"]).toBeDefined();
     expect(stdUnzipped["data/session-data.js"]).toBeDefined();
     const stdSessionDataJs = strFromU8(stdUnzipped["data/session-data.js"]!);
-    expect(stdSessionDataJs).toContain('"truncated": true');
+    const stdSessionPayload = JSON.parse(
+      stdSessionDataJs
+        .replace(/^window\.__BUG_LENS_DATA__\s*=\s*/, "")
+        .replace(/;\s*$/, "")
+    ) as {
+      networkEntries: Array<{
+        id: string;
+        response?: { truncated?: boolean; bodyPath?: string };
+      }>;
+    };
+    const stdSessionNet = stdSessionPayload.networkEntries.find(
+      (n) => n.id === stdLargeEntry.id
+    );
+    expect(stdSessionNet?.response?.truncated).toBe(true);
     expect(stdSessionDataJs).not.toContain("secret-token-e2e-opt004");
 
     const stdSafeId = stdLargeEntry.id.replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -1096,8 +1109,21 @@ test.describe("Bug Lens Chrome Extension recording options", () => {
 
     // 校验 session-data.js 中的引用与元数据
     const sessionDataJs = strFromU8(unzipped["data/session-data.js"]!);
-    expect(sessionDataJs).toContain(`"bodyPath": "${bodyFileKey}"`);
-    expect(sessionDataJs).toContain('"truncated": false');
+    const fullSessionPayload = JSON.parse(
+      sessionDataJs
+        .replace(/^window\.__BUG_LENS_DATA__\s*=\s*/, "")
+        .replace(/;\s*$/, "")
+    ) as {
+      networkEntries: Array<{
+        id: string;
+        response?: { truncated?: boolean; bodyPath?: string };
+      }>;
+    };
+    const fullSessionNet = fullSessionPayload.networkEntries.find(
+      (n) => n.id === fullLargeEntry!.id
+    );
+    expect(fullSessionNet?.response?.bodyPath).toBe(bodyFileKey);
+    expect(fullSessionNet?.response?.truncated).toBe(false);
     expect(sessionDataJs).not.toContain("secret-token-e2e-opt004");
     expect(unzippedBodyStr).not.toContain("secret-token-e2e-opt004");
 

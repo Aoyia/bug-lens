@@ -70,74 +70,11 @@ export type BoundaryViolations = {
 };
 
 const FROZEN_BASELINE: BaselinePolicy = {
-  // Tarjan 强连通分量（将共享节点的环归并为极大分量）
-  sccs: [
-    [
-      "diagnostics",
-      "domain",
-      "entrypoints/content",
-      "export",
-      "screenshot",
-      "shared",
-      "storage",
-    ],
-  ],
-  // 存量直接双向互依赖（Phase B 合并旧预览组件目录至 preview 后由 4 组降为 3 组）
-  twoCycles: [
-    "domain <-> entrypoints/content",
-    "domain <-> shared",
-    "export <-> shared",
-  ],
-  // 20 模块有向图内全量存量基本有向环（防止在既有 7 模块极大分量内悄然引入新环边）
-  elementaryCycles: [
-    "diagnostics -> export -> shared -> domain -> diagnostics",
-    "diagnostics -> export -> shared -> domain -> entrypoints/content -> diagnostics",
-    "diagnostics -> export -> shared -> domain -> entrypoints/content -> screenshot -> diagnostics",
-    "diagnostics -> export -> storage -> diagnostics",
-    "diagnostics -> export -> storage -> domain -> diagnostics",
-    "diagnostics -> export -> storage -> domain -> entrypoints/content -> diagnostics",
-    "diagnostics -> export -> storage -> domain -> entrypoints/content -> screenshot -> diagnostics",
-    "diagnostics -> export -> storage -> shared -> domain -> diagnostics",
-    "diagnostics -> export -> storage -> shared -> domain -> entrypoints/content -> diagnostics",
-    "diagnostics -> export -> storage -> shared -> domain -> entrypoints/content -> screenshot -> diagnostics",
-    "diagnostics -> shared -> domain -> diagnostics",
-    "diagnostics -> shared -> domain -> entrypoints/content -> diagnostics",
-    "diagnostics -> shared -> domain -> entrypoints/content -> export -> storage -> diagnostics",
-    "diagnostics -> shared -> domain -> entrypoints/content -> screenshot -> diagnostics",
-    "diagnostics -> shared -> domain -> export -> storage -> diagnostics",
-    "diagnostics -> shared -> export -> storage -> diagnostics",
-    "diagnostics -> shared -> export -> storage -> domain -> diagnostics",
-    "diagnostics -> shared -> export -> storage -> domain -> entrypoints/content -> diagnostics",
-    "diagnostics -> shared -> export -> storage -> domain -> entrypoints/content -> screenshot -> diagnostics",
-    "domain -> entrypoints/content -> domain",
-    "domain -> entrypoints/content -> export -> shared -> domain",
-    "domain -> entrypoints/content -> export -> storage -> domain",
-    "domain -> entrypoints/content -> export -> storage -> shared -> domain",
-    "domain -> entrypoints/content -> screenshot -> domain",
-    "domain -> entrypoints/content -> screenshot -> shared -> domain",
-    "domain -> entrypoints/content -> screenshot -> shared -> export -> storage -> domain",
-    "domain -> entrypoints/content -> shared -> domain",
-    "domain -> entrypoints/content -> shared -> export -> storage -> domain",
-    "domain -> export -> shared -> domain",
-    "domain -> export -> storage -> domain",
-    "domain -> export -> storage -> shared -> domain",
-    "domain -> shared -> domain",
-    "domain -> shared -> export -> storage -> domain",
-    "export -> shared -> export",
-    "export -> storage -> shared -> export",
-  ],
-  // 存量 shared -> 上层业务模块文件级白名单（Phase C 待清零）
-  sharedOutboundEdges: [
-    "shared/dev-profiler.ts -> export/export-trace.ts",
-    "shared/protocol.ts -> export/export-trace.ts",
-    "shared/settings.ts -> domain/storage-policy.ts",
-    "shared/ui/useSessionState.ts -> domain/evidence-clock.ts",
-  ],
-  // 存量 domain -> entrypoints|storage 文件级白名单（Phase C 待解耦）
-  domainBoundaryEdges: [
-    "domain/framework-state-capture.ts -> entrypoints/content/react-detector.ts",
-    "domain/framework-state-capture.ts -> entrypoints/content/vue-detector.ts",
-  ],
+  sccs: [],
+  twoCycles: [],
+  elementaryCycles: [],
+  sharedOutboundEdges: [],
+  domainBoundaryEdges: [],
 };
 
 function collectTsFiles(rootDir: string): string[] {

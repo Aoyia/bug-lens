@@ -710,3 +710,56 @@ test("precomputedMediaIntegrity 格式非法时首遍直接走流式哈希，避
     sha256: expectedSha,
   });
 });
+
+test("precomputedMediaIntegrity 包含 64 位非十六进制字符时回退首遍实时哈希", async () => {
+  const output: BinaryChunk[] = [];
+  const sink: ArchiveSink = {
+    async write(chunk) {
+      output.push(chunk);
+    },
+    async close() {},
+    async abort() {},
+  };
+
+  const mediaBytes = strToU8("non-hex-precomputed-sha256-media");
+  const expectedSha = sha256Sync(mediaBytes);
+  let iterateCalls = 0;
+  let manifestIntegrity: any;
+
+  await writeEvidenceArchive({
+    files: [],
+    sessionId: "non-hex-sha-test",
+    mediaSource: {
+      async iterateMediaChunks(_sessionId, visitor) {
+        iterateCalls += 1;
+        await visitor({
+          id: "chunk:0",
+          sessionId: "non-hex-sha-test",
+          sequence: 0,
+          recordedAt: 0,
+          mimeType: "video/webm",
+          chunk: mediaBytes.buffer as ArrayBuffer,
+        });
+        return 1;
+      },
+    },
+    precomputedMediaIntegrity: {
+      byteLength: mediaBytes.byteLength,
+      sha256: "z".repeat(64),
+    },
+    sink,
+    createManifest(integrity) {
+      manifestIntegrity = integrity;
+      return {
+        name: "manifest.json",
+        data: strToU8(JSON.stringify({ files: integrity })),
+      };
+    },
+  });
+
+  assert.equal(iterateCalls, 1);
+  assert.deepEqual(manifestIntegrity["media/recording.webm"], {
+    byteLength: mediaBytes.byteLength,
+    sha256: expectedSha,
+  });
+});

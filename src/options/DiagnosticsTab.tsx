@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from "preact/hooks";
 import {
+  MAX_FLIGHT_RECORDER_LOGS,
+  MAX_RECENT_PROFILES,
   getDiagnosticsData,
   clearDiagnosticsData,
   captureMemorySnapshot,
@@ -21,39 +23,72 @@ import {
   type StorageOverview,
 } from "../shared/protocol";
 
-function formatMs(ms: number | undefined): string {
-  if (ms === undefined || !Number.isFinite(ms)) return "-";
-  if (ms < 1000) return `${Math.round(ms)} ms`;
-  return `${(ms / 1000).toFixed(2)} s`;
-}
+const DIAG_CSS = `
+.diagnostics-panel{display:flex;flex-direction:column;gap:16px}
+.diag-toolbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:14px 20px}
+.diag-col{display:flex;flex-direction:column;gap:4px}
+.diag-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.diag-between{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.diag-title{font-size:13.5px;font-weight:600;color:var(--ink-main)}
+.diag-sub{font-size:11.5px;color:var(--ink-muted)}
+.diag-meta{display:flex;gap:14px;font-size:11px;color:var(--ink-sub);margin-top:2px}
+.diag-status{font-size:12px;color:var(--primary);font-weight:500}
+.diag-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px}
+.diag-kpi{padding:14px 16px}
+.diag-kpi-val{font-size:19px;font-weight:700;color:var(--ink-main)}
+.diag-kpi-val.is-ok{color:var(--success)}
+.diag-kpi-val.is-err{color:var(--danger)}
+.diag-kpi-note{font-size:10.5px;color:var(--ink-muted);margin-top:2px;font-weight:400}
+.diag-card-pad{padding:14px 20px}
+.diag-clickable{cursor:pointer;user-select:none}
+.diag-link{font-size:12px;color:var(--primary)}
+.diag-logs{margin-top:12px;max-height:280px;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+.diag-log{font-size:11.5px;font-family:monospace;padding:6px 10px;border-radius:4px;background:rgba(217,48,37,.08);color:var(--danger)}
+.diag-log.is-warn{background:rgba(250,140,22,.08);color:#d46b08}
+.diag-pre{margin:4px 0 0;font-size:10.5px;white-space:pre-wrap;color:var(--ink-sub)}
+.diag-empty{padding:36px 0;text-align:center;color:var(--ink-muted);font-size:12.5px}
+.diag-list{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.diag-item{border:1px solid var(--border-subtle);border-radius:var(--radius-sm);background:var(--bg-search);padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+.diag-badge{font-size:10.5px;padding:2px 6px;border-radius:4px;font-weight:600;background:var(--success-light);color:var(--success)}
+.diag-badge.is-err{background:rgba(217,48,37,.12);color:var(--danger)}
+.diag-badge.is-warn{background:rgba(250,140,22,.14);color:#d46b08}
+.diag-chip{font-size:11px;padding:1px 6px;border-radius:3px;background:rgba(0,0,0,.06);color:var(--ink-sub)}
+.diag-chip.is-primary{background:rgba(26,115,232,.1);color:var(--primary)}
+.diag-chip.is-purple{background:rgba(114,46,209,.08);color:#722ed1;font-weight:500}
+.diag-url{font-size:11px;color:var(--ink-sub);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.diag-mono{font-size:12.5px;font-weight:600;font-family:monospace;color:var(--ink-main)}
+.diag-chevron{color:var(--ink-muted);transition:transform .15s ease}
+.diag-chevron.is-open{transform:rotate(90deg)}
+.diag-detail{padding-top:10px;margin-top:4px;border-top:1px dashed var(--border-color);display:flex;flex-direction:column;gap:8px;font-size:11.5px;color:var(--ink-sub)}
+.diag-breakdown{display:flex;flex-wrap:wrap;gap:12px;background:rgba(255,255,255,.6);padding:8px 10px;border-radius:4px}
+.diag-eff-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px}
+.diag-eff-cell{background:rgba(255,255,255,.5);padding:4px 8px;border-radius:4px;font-size:11px}
+`;
 
-function formatDuration(ms: number): string {
+const formatMs = (ms?: number) =>
+  ms === undefined || !Number.isFinite(ms)
+    ? "-"
+    : ms < 1000
+      ? `${Math.round(ms)} ms`
+      : `${(ms / 1000).toFixed(2)} s`;
+const formatBytesShort = (bytes?: number) =>
+  !bytes || bytes <= 0 ? "0 B" : formatBytes(bytes);
+const formatDuration = (ms: number) => {
   if (ms <= 0) return "0s";
-  const seconds = Math.floor(ms / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const remainingSecs = seconds % 60;
-  return `${minutes}m ${remainingSecs}s`;
-}
-
-function formatBytesShort(bytes: number | undefined): string {
-  if (!bytes || bytes <= 0) return "0 B";
-  return formatBytes(bytes);
-}
-
-function formatTimestamp(epochMs: number): string {
-  const d = new Date(epochMs);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
+  const s = Math.floor(ms / 1000);
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+};
+const formatTimestamp = (ms: number) => {
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+};
 
 async function fetchRuntimeOverviews(): Promise<{
   storage?: StorageOverview;
   sessions?: SessionOverview[];
 }> {
-  if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) {
-    return {};
-  }
+  if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) return {};
   try {
     const [stRes, sessRes] = await Promise.all([
       chrome.runtime
@@ -72,9 +107,9 @@ async function fetchRuntimeOverviews(): Promise<{
         { ok?: boolean; sessions?: SessionOverview[] } | undefined
       >,
     ]);
-    const resolvedStorage = stRes?.storage ?? stRes?.overview;
+    const storage = stRes?.storage ?? stRes?.overview;
     return {
-      storage: stRes?.ok && resolvedStorage ? resolvedStorage : undefined,
+      storage: stRes?.ok && storage ? storage : undefined,
       sessions:
         sessRes?.ok && Array.isArray(sessRes.sessions)
           ? sessRes.sessions
@@ -83,6 +118,82 @@ async function fetchRuntimeOverviews(): Promise<{
   } catch {
     return {};
   }
+}
+
+function renderBreakdownItems(
+  p: TaskProfile
+): Array<{ label: string; value: string; extra?: string }> {
+  const b = p.breakdown;
+  if (!b) return [];
+  if (p.taskType === "recording") {
+    const items: Array<{ label: string; value: string; extra?: string }> = [
+      { label: "录制时长", value: formatMs(p.durationMs) },
+    ];
+    if (b.stage1_ipcDispatchMs !== undefined)
+      items.push({
+        label: "Stage1 IPC",
+        value: `${b.stage1_ipcDispatchMs.toFixed(1)} ms`,
+      });
+    if (b.stage2_cdpDrainMs !== undefined)
+      items.push({
+        label: "Stage2 CDP排空",
+        value: `${b.stage2_cdpDrainMs.toFixed(1)} ms`,
+      });
+    if (b.stage3_assemblyMs !== undefined) {
+      const hasSub =
+        b.stage3_idbReadMs !== undefined || b.stage3_sourceMapMs !== undefined;
+      items.push({
+        label: "Stage3 组装",
+        value: `${b.stage3_assemblyMs.toFixed(1)} ms`,
+        extra: hasSub
+          ? ` (IDB ${(b.stage3_idbReadMs ?? 0).toFixed(1)}ms / SourceMap ${(b.stage3_sourceMapMs ?? 0).toFixed(1)}ms)`
+          : undefined,
+      });
+    }
+    if (b.stage4_zipPackMs !== undefined)
+      items.push({
+        label: "Stage4 ZIP封包",
+        value: `${b.stage4_zipPackMs.toFixed(1)} ms`,
+      });
+    if (b.stage5_browserDownloadMs !== undefined)
+      items.push({
+        label: "Stage5 落盘",
+        value: `${b.stage5_browserDownloadMs.toFixed(1)} ms`,
+      });
+    if (b.stage6_feedbackMs !== undefined)
+      items.push({
+        label: "Stage6 终端反馈",
+        value: `${b.stage6_feedbackMs.toFixed(1)} ms`,
+      });
+    if (b.unaccountedOverheadMs !== undefined)
+      items.push({
+        label: "未记账损耗",
+        value: `${b.unaccountedOverheadMs.toFixed(1)} ms`,
+      });
+    return items;
+  }
+  return [
+    b.imageRenderMs !== undefined && {
+      label: "图像渲染",
+      value: `${b.imageRenderMs} ms`,
+    },
+    b.domCaptureMs !== undefined && {
+      label: "DOM与框架探针",
+      value: `${b.domCaptureMs} ms`,
+    },
+    b.styleSourceMs !== undefined && {
+      label: "CSS级联与CDP行号",
+      value: `${b.styleSourceMs} ms`,
+    },
+    b.zipPackMs !== undefined && {
+      label: "ZIP封包下载",
+      value: `${b.zipPackMs} ms`,
+    },
+    b.promptFormatMs !== undefined && {
+      label: "Prompt写入",
+      value: `${b.promptFormatMs} ms`,
+    },
+  ].filter(Boolean) as Array<{ label: string; value: string }>;
 }
 
 export interface DiagnosticsTabProps {
@@ -105,11 +216,14 @@ export function DiagnosticsTab({ onRequestConfirm }: DiagnosticsTabProps = {}) {
   >(undefined);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
-  const [actionStatus, setActionStatus] = useState<string>("");
-  const [expandedProfileId, setExpandedProfileId] = useState<string | null>(
-    null
-  );
+  const [actionStatus, setActionStatus] = useState("");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [showFlightLogs, setShowFlightLogs] = useState(false);
+
+  const flashStatus = (msg: string, ms = 3000) => {
+    setActionStatus(msg);
+    window.setTimeout(() => setActionStatus(""), ms);
+  };
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -123,7 +237,7 @@ export function DiagnosticsTab({ onRequestConfirm }: DiagnosticsTabProps = {}) {
       }
       setData(res);
     } catch {
-      // 忽略
+      /* ignore */
     } finally {
       setLoading(false);
     }
@@ -133,53 +247,31 @@ export function DiagnosticsTab({ onRequestConfirm }: DiagnosticsTabProps = {}) {
     void loadData();
   }, [loadData]);
 
-  const handleExportFullZipAndCopyPrompt = async () => {
+  const handleExportZip = async () => {
     if (exporting) return;
     setExporting(true);
     try {
-      let latestData = await getDiagnosticsData();
-      let latestStorage = storageOverview;
-      let latestSessions = sessionOverviews;
-
+      let latest = await getDiagnosticsData();
       const { storage, sessions } = await fetchRuntimeOverviews();
-      if (storage) {
-        latestStorage = storage;
-        setStorageOverview(storage);
-      }
-      if (sessions) {
-        latestSessions = sessions;
-        setSessionOverviews(sessions);
-      }
-
-      if (latestSessions && latestSessions.length > 0) {
-        latestData = enrichDiagnosticsWithSessionOverviews(
-          latestData,
-          latestSessions
-        );
-      }
-      setData(latestData);
-
-      const zipResult = buildDiagnosticsZipArchive(
-        latestData,
-        latestStorage,
-        latestSessions
+      const st = storage ?? storageOverview;
+      const ss = sessions ?? sessionOverviews;
+      if (storage) setStorageOverview(storage);
+      if (sessions) setSessionOverviews(sessions);
+      if (ss?.length)
+        latest = enrichDiagnosticsWithSessionOverviews(latest, ss);
+      setData(latest);
+      const zip = buildDiagnosticsZipArchive(latest, st, ss);
+      const { absolutePath } = await downloadDiagnosticsZipAndResolvePath(zip);
+      await copyTextToClipboard(
+        buildDiagnosticsAiPrompt(latest, zip.filename, absolutePath)
       );
-      const { absolutePath } =
-        await downloadDiagnosticsZipAndResolvePath(zipResult);
-      const aiPrompt = buildDiagnosticsAiPrompt(
-        latestData,
-        zipResult.filename,
-        absolutePath
-      );
-      await copyTextToClipboard(aiPrompt);
-
-      const sizeText = formatBytesShort(zipResult.bytes.byteLength);
-      setActionStatus(
+      const sizeText = formatBytesShort(zip.bytes.byteLength);
+      flashStatus(
         isEn()
-          ? `Downloaded ${zipResult.filename} (${sizeText}) & copied AI prompt!`
-          : `已下载全量诊断包 (${sizeText}) 并复制 AI 诊断指令到剪贴板`
+          ? `Downloaded ${zip.filename} (${sizeText}) & copied AI prompt!`
+          : `已下载全量诊断包 (${sizeText}) 并复制 AI 诊断指令到剪贴板`,
+        4500
       );
-      window.setTimeout(() => setActionStatus(""), 4500);
     } catch (err) {
       setActionStatus(String(err));
     } finally {
@@ -187,31 +279,29 @@ export function DiagnosticsTab({ onRequestConfirm }: DiagnosticsTabProps = {}) {
     }
   };
 
-  const handleCopySingleProfile = async (p: TaskProfile, e: MouseEvent) => {
+  const handleCopyProfile = async (p: TaskProfile, e: MouseEvent) => {
     e.stopPropagation();
     try {
       await copyTextToClipboard(JSON.stringify(p, null, 2));
-      setActionStatus(
-        isEn()
-          ? `Copied profile ${p.id} JSON`
-          : `已复制任务 ${p.id} 的全量黑匣子 JSON`
+      flashStatus(
+        isEn() ? `Copied profile ${p.id} JSON` : `已复制任务 ${p.id} JSON`,
+        2500
       );
-      window.setTimeout(() => setActionStatus(""), 2500);
     } catch (err) {
       setActionStatus(String(err));
     }
   };
 
-  const performClearData = async () => {
+  const performClear = async () => {
     await clearDiagnosticsData();
     await loadData();
-    setActionStatus(
-      isEn() ? "Diagnostics data cleared" : "本地黑匣子诊断数据已清空"
+    flashStatus(
+      isEn() ? "Diagnostics data cleared" : "本地诊断数据已清空",
+      2000
     );
-    window.setTimeout(() => setActionStatus(""), 2000);
   };
 
-  const handleClearData = async () => {
+  const handleClear = async () => {
     const confirmText = isEn()
       ? "Are you sure you want to clear all diagnostics records?"
       : "确定要清空所有性能与诊断记录吗？";
@@ -221,19 +311,18 @@ export function DiagnosticsTab({ onRequestConfirm }: DiagnosticsTabProps = {}) {
         message: confirmText,
         confirmLabel: t("expectedConfirm"),
         isDanger: true,
-        onConfirm: performClearData,
+        onConfirm: performClear,
       });
       return;
     }
-    if (typeof window !== "undefined" && !window.confirm(confirmText)) {
-      return;
-    }
-    await performClearData();
+    if (typeof window !== "undefined" && !window.confirm(confirmText)) return;
+    await performClear();
   };
 
-  const metrics = data?.metrics;
-  const expStats = metrics?.exportLatencyStats;
-  const shotStats = metrics?.screenshotLatencyStats;
+  const en = isEn();
+  const m = data?.metrics;
+  const expStats = m?.exportLatencyStats;
+  const shotStats = m?.screenshotLatencyStats;
   const profiles = data?.recentProfiles
     ? [...data.recentProfiles].reverse()
     : [];
@@ -242,50 +331,63 @@ export function DiagnosticsTab({ onRequestConfirm }: DiagnosticsTabProps = {}) {
     : [];
   const mem = captureMemorySnapshot();
 
+  const kpis = [
+    {
+      label: en ? "Total Recordings" : "累计录制次数",
+      val: String(m?.totalRecordings ?? 0),
+      sub: `(${formatDuration(m?.totalRecordingDurationMs ?? 0)})`,
+    },
+    {
+      label: en ? "Total Screenshots" : "累计截图次数",
+      val: String(m?.totalScreenshots ?? 0),
+      sub: `(Prompt: ${m?.totalPromptCopies ?? 0})`,
+    },
+    {
+      label: en ? "Export Latency (Avg / P95)" : "录制导出耗时 (Avg / P95)",
+      val: expStats?.count
+        ? `${expStats.avgMs} / ${expStats.p95Ms} ms`
+        : m?.avgExportDurationMs
+          ? `${m.avgExportDurationMs} ms`
+          : "-",
+      note: expStats?.count
+        ? `P50: ${expStats.p50Ms}ms | Max: ${expStats.maxMs}ms`
+        : undefined,
+    },
+    {
+      label: en ? "Screenshot Latency (Avg / P95)" : "智能截图耗时 (Avg / P95)",
+      val: shotStats?.count
+        ? `${shotStats.avgMs} / ${shotStats.p95Ms} ms`
+        : "-",
+      note: shotStats?.count
+        ? `P50: ${shotStats.p50Ms}ms | Max: ${shotStats.maxMs}ms`
+        : undefined,
+    },
+    {
+      label: en ? "Errors & Flight Logs" : "失败任务与告警日志",
+      val: `${m?.failedTasksCount ?? 0} / ${flightLogs.length}`,
+      valClass: (m?.failedTasksCount ?? 0) > 0 ? "is-err" : "is-ok",
+      note: `${en ? "Micro-ops" : "微操作计数"}: ${m?.totalMicroOpsRecorded ?? 0}`,
+    },
+  ];
+
   return (
-    <div
-      className="diagnostics-panel"
-      style={{ display: "flex", flexDirection: "column", gap: 16 }}
-    >
-      {/* 顶部工具操作条 */}
-      <div
-        className="settings-card"
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 12,
-          padding: "14px 20px",
-        }}
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          <span
-            style={{
-              fontSize: 13.5,
-              fontWeight: 600,
-              color: "var(--ink-main)",
-            }}
-          >
-            {isEn()
-              ? "Full Blackbox Diagnostics & Pipeline Telemetry"
-              : "全量黑匣子性能水位与运行诊断中心"}
+    <div className="diagnostics-panel">
+      <style>{DIAG_CSS}</style>
+
+      <div className="settings-card diag-toolbar">
+        <div className="diag-col">
+          <span className="diag-title">
+            {en
+              ? "Local Diagnostics & Pipeline Telemetry"
+              : "本地性能水位与运行诊断中心"}
           </span>
-          <span style={{ fontSize: 11.5, color: "var(--ink-muted)" }}>
-            {isEn()
-              ? "100% raw lossless local storage (up to 200 task profiles + 1000 flight logs). Exports structured ZIP with O(1) AI workspace prompt."
-              : "100% 原始无损本地保留（200 条全量任务黑匣子 + 1000 条跨进程异常日志）。一键导出分层 ZIP 诊断包并复制 AI 路径指令。"}
+          <span className="diag-sub">
+            {en
+              ? `Local storage (up to ${MAX_RECENT_PROFILES} profiles + ${MAX_FLIGHT_RECORDER_LOGS} logs). Export ZIP with AI prompt.`
+              : `仅存本地（最多 ${MAX_RECENT_PROFILES} 条任务记录 + ${MAX_FLIGHT_RECORDER_LOGS} 条异常日志）。支持一键导出诊断 ZIP 并复制 AI 指令。`}
           </span>
           {(mem || storageOverview) && (
-            <div
-              style={{
-                display: "flex",
-                gap: 14,
-                fontSize: 11,
-                color: "var(--ink-sub)",
-                marginTop: 2,
-              }}
-            >
+            <div className="diag-meta">
               {mem && (
                 <span>
                   JS Heap: <b>{formatBytesShort(mem.usedJSHeapBytes)}</b> /{" "}
@@ -302,295 +404,74 @@ export function DiagnosticsTab({ onRequestConfirm }: DiagnosticsTabProps = {}) {
             </div>
           )}
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          {actionStatus && (
-            <span
-              style={{
-                fontSize: 12,
-                color: "var(--primary)",
-                fontWeight: 500,
-              }}
-            >
-              {actionStatus}
-            </span>
-          )}
+        <div className="diag-row">
+          {actionStatus && <span className="diag-status">{actionStatus}</span>}
           <button
             type="button"
-            className="btn"
+            className="btn btn-default"
             onClick={() => void loadData()}
             disabled={loading}
-            style={{
-              padding: "6px 12px",
-              fontSize: 12,
-              background: "var(--bg-search)",
-              border: "1px solid var(--border-color)",
-              borderRadius: "var(--radius-sm)",
-              cursor: "pointer",
-            }}
           >
-            {isEn() ? "Refresh" : "刷新"}
+            {en ? "Refresh" : "刷新"}
           </button>
           <button
             type="button"
-            className="btn"
-            onClick={() => void handleExportFullZipAndCopyPrompt()}
+            className="btn btn-primary"
+            onClick={() => void handleExportZip()}
             disabled={exporting}
-            style={{
-              padding: "6px 14px",
-              fontSize: 12,
-              background: "var(--primary)",
-              border: "1px solid var(--primary)",
-              color: "#ffffff",
-              borderRadius: "var(--radius-sm)",
-              cursor: "pointer",
-              fontWeight: 600,
-              boxShadow: "0 1px 2px rgba(26, 115, 232, 0.25)",
-            }}
           >
             {exporting
-              ? isEn()
-                ? "Packaging ZIP..."
-                : "正在打包诊断 ZIP..."
-              : isEn()
+              ? en
+                ? "Packaging..."
+                : "正在打包..."
+              : en
                 ? "Export Diagnostics ZIP & Copy AI Prompt"
                 : "导出全量诊断包 (.zip) 并复制 AI 指令"}
           </button>
           <button
             type="button"
             className="btn btn-danger"
-            onClick={() => void handleClearData()}
-            style={{
-              padding: "6px 12px",
-              fontSize: 12,
-              background: "transparent",
-              border: "1px solid var(--danger)",
-              color: "var(--danger)",
-              borderRadius: "var(--radius-sm)",
-              cursor: "pointer",
-            }}
+            onClick={() => void handleClear()}
           >
-            {isEn() ? "Clear Records" : "清空记录"}
+            {en ? "Clear Records" : "清空记录"}
           </button>
         </div>
       </div>
 
-      {/* 宏观指标与分位数卡片群 */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
-          gap: 12,
-        }}
-      >
-        <div className="settings-card" style={{ padding: "14px 16px" }}>
-          <div
-            style={{
-              fontSize: 11.5,
-              color: "var(--ink-muted)",
-              marginBottom: 4,
-            }}
-          >
-            {isEn() ? "Total Recordings" : "累计录制次数"}
-          </div>
-          <div
-            style={{ fontSize: 20, fontWeight: 700, color: "var(--ink-main)" }}
-          >
-            {metrics?.totalRecordings ?? 0}
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 400,
-                color: "var(--ink-muted)",
-                marginLeft: 6,
-              }}
-            >
-              ({formatDuration(metrics?.totalRecordingDurationMs ?? 0)})
-            </span>
-          </div>
-        </div>
-
-        <div className="settings-card" style={{ padding: "14px 16px" }}>
-          <div
-            style={{
-              fontSize: 11.5,
-              color: "var(--ink-muted)",
-              marginBottom: 4,
-            }}
-          >
-            {isEn() ? "Total Screenshots" : "累计截图次数"}
-          </div>
-          <div
-            style={{ fontSize: 20, fontWeight: 700, color: "var(--ink-main)" }}
-          >
-            {metrics?.totalScreenshots ?? 0}
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 400,
-                color: "var(--ink-muted)",
-                marginLeft: 6,
-              }}
-            >
-              (Prompt: {metrics?.totalPromptCopies ?? 0})
-            </span>
-          </div>
-        </div>
-
-        <div className="settings-card" style={{ padding: "14px 16px" }}>
-          <div
-            style={{
-              fontSize: 11.5,
-              color: "var(--ink-muted)",
-              marginBottom: 4,
-            }}
-          >
-            {isEn() ? "Export Latency (Avg / P95)" : "录制导出耗时 (Avg / P95)"}
-          </div>
-          <div
-            style={{ fontSize: 18, fontWeight: 700, color: "var(--ink-main)" }}
-          >
-            {expStats?.count
-              ? `${expStats.avgMs} / ${expStats.p95Ms} ms`
-              : metrics?.avgExportDurationMs
-                ? `${metrics.avgExportDurationMs} ms`
-                : "-"}
-          </div>
-          {expStats && expStats.count > 0 && (
-            <div
-              style={{
-                fontSize: 10.5,
-                color: "var(--ink-muted)",
-                marginTop: 2,
-              }}
-            >
-              P50: {expStats.p50Ms}ms | Max: {expStats.maxMs}ms
+      <div className="diag-grid">
+        {kpis.map((k) => (
+          <div key={k.label} className="settings-card diag-kpi">
+            <div className="diag-sub">{k.label}</div>
+            <div className={`diag-kpi-val ${k.valClass ?? ""}`}>
+              {k.val}
+              {k.sub && <span className="diag-kpi-note"> {k.sub}</span>}
             </div>
-          )}
-        </div>
-
-        <div className="settings-card" style={{ padding: "14px 16px" }}>
-          <div
-            style={{
-              fontSize: 11.5,
-              color: "var(--ink-muted)",
-              marginBottom: 4,
-            }}
-          >
-            {isEn()
-              ? "Screenshot Latency (Avg / P95)"
-              : "智能截图耗时 (Avg / P95)"}
+            {k.note && <div className="diag-kpi-note">{k.note}</div>}
           </div>
-          <div
-            style={{ fontSize: 18, fontWeight: 700, color: "var(--ink-main)" }}
-          >
-            {shotStats?.count
-              ? `${shotStats.avgMs} / ${shotStats.p95Ms} ms`
-              : "-"}
-          </div>
-          {shotStats && shotStats.count > 0 && (
-            <div
-              style={{
-                fontSize: 10.5,
-                color: "var(--ink-muted)",
-                marginTop: 2,
-              }}
-            >
-              P50: {shotStats.p50Ms}ms | Max: {shotStats.maxMs}ms
-            </div>
-          )}
-        </div>
-
-        <div className="settings-card" style={{ padding: "14px 16px" }}>
-          <div
-            style={{
-              fontSize: 11.5,
-              color: "var(--ink-muted)",
-              marginBottom: 4,
-            }}
-          >
-            {isEn() ? "Errors & Flight Logs" : "失败任务与黑匣子告警"}
-          </div>
-          <div
-            style={{
-              fontSize: 18,
-              fontWeight: 700,
-              color:
-                (metrics?.failedTasksCount ?? 0) > 0
-                  ? "var(--danger)"
-                  : "var(--success)",
-            }}
-          >
-            {metrics?.failedTasksCount ?? 0} 失败 / {flightLogs.length} 日志
-          </div>
-          <div
-            style={{ fontSize: 10.5, color: "var(--ink-muted)", marginTop: 2 }}
-          >
-            微操作采样: {metrics?.totalMicroOpsRecorded ?? 0} 条
-          </div>
-        </div>
+        ))}
       </div>
 
-      {/* 跨进程 Flight Recorder 异常与告警日志面板（按需展开） */}
       {flightLogs.length > 0 && (
-        <div className="settings-card" style={{ padding: "14px 20px" }}>
+        <div className="settings-card diag-card-pad">
           <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              cursor: "pointer",
-            }}
+            className="diag-between diag-clickable"
             onClick={() => setShowFlightLogs(!showFlightLogs)}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span
-                style={{
-                  fontSize: 13,
-                  fontWeight: 600,
-                  color: "var(--ink-main)",
-                }}
-              >
-                {isEn()
-                  ? `Internal Flight Recorder Logs (${flightLogs.length} / Max 1000)`
-                  : `跨进程内部告警与异常日志 (${flightLogs.length} / 上限 1000 条)`}
-              </span>
-            </div>
-            <span style={{ fontSize: 12, color: "var(--primary)" }}>
-              {showFlightLogs
-                ? isEn()
-                  ? "Hide Logs"
-                  : "收起日志"
-                : isEn()
-                  ? "Expand Logs"
-                  : "展开查看"}
+            <span className="diag-title">
+              {en
+                ? `Flight Recorder Logs (${flightLogs.length} / ${MAX_FLIGHT_RECORDER_LOGS})`
+                : `跨进程告警与异常日志 (${flightLogs.length} / ${MAX_FLIGHT_RECORDER_LOGS})`}
+            </span>
+            <span className="diag-link">
+              {showFlightLogs ? (en ? "Hide" : "收起") : en ? "Expand" : "展开"}
             </span>
           </div>
-
           {showFlightLogs && (
-            <div
-              style={{
-                marginTop: 12,
-                maxHeight: 280,
-                overflowY: "auto",
-                display: "flex",
-                flexDirection: "column",
-                gap: 6,
-              }}
-            >
+            <div className="diag-logs">
               {flightLogs.slice(0, 100).map((log) => (
                 <div
                   key={log.id}
-                  style={{
-                    fontSize: 11.5,
-                    fontFamily: "monospace",
-                    padding: "6px 10px",
-                    borderRadius: 4,
-                    background:
-                      log.level === "warn"
-                        ? "rgba(250, 140, 22, 0.08)"
-                        : "rgba(217, 48, 37, 0.08)",
-                    color: log.level === "warn" ? "#d46b08" : "var(--danger)",
-                  }}
+                  className={`diag-log ${log.level === "warn" ? "is-warn" : ""}`}
                 >
                   <div>
                     <b>[{formatTimestamp(log.timestamp)}]</b> [{log.process}:
@@ -598,18 +479,7 @@ export function DiagnosticsTab({ onRequestConfirm }: DiagnosticsTabProps = {}) {
                     {log.code ? `(${log.code}) ` : ""}
                     {log.message}
                   </div>
-                  {log.stack && (
-                    <pre
-                      style={{
-                        margin: "4px 0 0 0",
-                        fontSize: 10.5,
-                        whiteSpace: "pre-wrap",
-                        color: "var(--ink-sub)",
-                      }}
-                    >
-                      {log.stack}
-                    </pre>
-                  )}
+                  {log.stack && <pre className="diag-pre">{log.stack}</pre>}
                 </div>
               ))}
             </div>
@@ -617,108 +487,44 @@ export function DiagnosticsTab({ onRequestConfirm }: DiagnosticsTabProps = {}) {
         </div>
       )}
 
-      {/* 最近 200 次任务全量黑匣子 Profile 明细卡片 */}
-      <div className="settings-card" style={{ padding: "16px 20px" }}>
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginBottom: 12,
-          }}
-        >
-          <span
-            style={{ fontSize: 13, fontWeight: 600, color: "var(--ink-main)" }}
-          >
-            {isEn()
-              ? "Recent Full Task Profiles (Max 200)"
-              : "最近任务全量黑匣子流水（上限 200 条）"}
+      <div className="settings-card diag-card-pad">
+        <div className="diag-between">
+          <span className="diag-title">
+            {en
+              ? `Recent Task Profiles (Max ${MAX_RECENT_PROFILES})`
+              : `最近任务诊断记录（上限 ${MAX_RECENT_PROFILES} 条）`}
           </span>
-          <span style={{ fontSize: 11.5, color: "var(--ink-muted)" }}>
-            {isEn()
-              ? `Loaded ${profiles.length} profiles`
-              : `已收录 ${profiles.length} 条全量记录`}
+          <span className="diag-sub">
+            {en ? `${profiles.length} loaded` : `已收录 ${profiles.length} 条`}
           </span>
         </div>
 
         {profiles.length === 0 ? (
-          <div
-            style={{
-              padding: "36px 0",
-              textAlign: "center",
-              color: "var(--ink-muted)",
-              fontSize: 12.5,
-            }}
-          >
-            {isEn()
-              ? "No profiling data yet. Start recording or taking screenshots to generate blackbox metrics."
-              : "暂无性能数据。开始一次录制或截图即可生成全量黑匣子诊断数据。"}
+          <div className="diag-empty">
+            {en
+              ? "No profiling data yet. Start a recording or screenshot to collect metrics."
+              : "暂无性能数据。完成一次录制或截图即可生成诊断记录。"}
           </div>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div className="diag-list">
             {profiles.map((p) => {
-              const isExpanded = expandedProfileId === p.id;
+              const isOpen = expandedId === p.id;
               const isRec = p.taskType === "recording";
               const isDegraded =
                 p.status === "success" &&
                 p.qualitySummary &&
                 p.qualitySummary.overall !== "complete";
-              const displayWallMs = p.pipelineWallClockMs ?? p.durationMs;
+              const breakdown = isOpen ? renderBreakdownItems(p) : [];
 
               return (
-                <div
-                  key={p.id}
-                  style={{
-                    border: "1px solid var(--border-subtle)",
-                    borderRadius: "var(--radius-sm)",
-                    background: "var(--bg-search)",
-                    padding: "10px 14px",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 8,
-                  }}
-                >
+                <div key={p.id} className="diag-item">
                   <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      cursor: "pointer",
-                      userSelect: "none",
-                      gap: 8,
-                    }}
-                    onClick={() =>
-                      setExpandedProfileId(isExpanded ? null : p.id)
-                    }
+                    className="diag-between diag-clickable"
+                    onClick={() => setExpandedId(isOpen ? null : p.id)}
                   >
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        flexWrap: "wrap",
-                        gap: 8,
-                        minWidth: 0,
-                      }}
-                    >
+                    <div className="diag-row">
                       <span
-                        style={{
-                          fontSize: 10.5,
-                          padding: "2px 6px",
-                          borderRadius: 4,
-                          fontWeight: 600,
-                          background:
-                            p.status === "error"
-                              ? "rgba(217, 48, 37, 0.12)"
-                              : isDegraded
-                                ? "rgba(250, 140, 22, 0.14)"
-                                : "var(--success-light)",
-                          color:
-                            p.status === "error"
-                              ? "var(--danger)"
-                              : isDegraded
-                                ? "#d46b08"
-                                : "var(--success)",
-                        }}
+                        className={`diag-badge ${p.status === "error" ? "is-err" : isDegraded ? "is-warn" : ""}`}
                       >
                         {p.status === "error"
                           ? "ERROR"
@@ -726,124 +532,50 @@ export function DiagnosticsTab({ onRequestConfirm }: DiagnosticsTabProps = {}) {
                             ? "DEGRADED"
                             : "SUCCESS"}
                       </span>
-
-                      <span
-                        style={{
-                          fontSize: 12,
-                          fontWeight: 600,
-                          color: "var(--ink-main)",
-                        }}
-                      >
+                      <span className="diag-title">
                         {isRec
-                          ? isEn()
+                          ? en
                             ? "Recording"
                             : "视频录制"
-                          : isEn()
+                          : en
                             ? "Screenshot"
                             : "智能截图"}
                       </span>
-
                       {isRec && p.context.sourceType && (
-                        <span
-                          style={{
-                            fontSize: 11,
-                            padding: "1px 5px",
-                            borderRadius: 3,
-                            background: "rgba(0,0,0,0.06)",
-                            color: "var(--ink-sub)",
-                          }}
-                        >
-                          {p.context.sourceType === "tab"
-                            ? "Tab 录制"
-                            : "桌面/窗口"}
+                        <span className="diag-chip">
+                          {p.context.sourceType === "tab" ? "Tab" : "桌面/窗口"}
                         </span>
                       )}
-
                       {isRec && (p.context.tabCount ?? 1) > 1 && (
-                        <span
-                          style={{
-                            fontSize: 11,
-                            padding: "1px 5px",
-                            borderRadius: 3,
-                            background: "rgba(26,115,232,0.1)",
-                            color: "var(--primary)",
-                          }}
-                        >
-                          多标签 ({p.context.tabCount} tabs / 切{" "}
-                          {p.context.tabSwitchCount ?? 0} 次)
+                        <span className="diag-chip is-primary">
+                          {p.context.tabCount} tabs / 切{" "}
+                          {p.context.tabSwitchCount ?? 0} 次
                         </span>
                       )}
-
                       {p.bottleneckStage && (
-                        <span
-                          style={{
-                            fontSize: 10.5,
-                            padding: "1px 6px",
-                            borderRadius: 3,
-                            background: "rgba(114, 46, 209, 0.08)",
-                            color: "#722ed1",
-                            fontWeight: 500,
-                          }}
-                        >
+                        <span className="diag-chip is-purple">
                           瓶颈: {p.bottleneckStage}
                         </span>
                       )}
-
-                      <span
-                        style={{ fontSize: 11.5, color: "var(--ink-muted)" }}
-                      >
+                      <span className="diag-sub">
                         {formatTimestamp(p.timestamp)}
                       </span>
-
                       {p.context.targetUrl && (
-                        <span
-                          style={{
-                            fontSize: 11,
-                            color: "var(--ink-sub)",
-                            maxWidth: 280,
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                          }}
-                          title={p.context.targetUrl}
-                        >
+                        <span className="diag-url" title={p.context.targetUrl}>
                           {p.context.targetUrl}
                         </span>
                       )}
                     </div>
-
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 10,
-                        flexShrink: 0,
-                      }}
-                    >
+                    <div className="diag-row">
                       <button
                         type="button"
-                        onClick={(e) => void handleCopySingleProfile(p, e)}
-                        style={{
-                          fontSize: 11,
-                          padding: "2px 7px",
-                          background: "rgba(0,0,0,0.04)",
-                          border: "1px solid var(--border-color)",
-                          borderRadius: 4,
-                          cursor: "pointer",
-                          color: "var(--ink-sub)",
-                        }}
+                        className="btn-text-subtle"
+                        onClick={(e) => void handleCopyProfile(p, e)}
                       >
-                        {isEn() ? "Copy JSON" : "复制单条"}
+                        {en ? "Copy JSON" : "复制"}
                       </button>
-                      <span
-                        style={{
-                          fontSize: 12.5,
-                          fontWeight: 600,
-                          fontFamily: "monospace",
-                          color: "var(--ink-main)",
-                        }}
-                      >
-                        {formatMs(displayWallMs)}
+                      <span className="diag-mono">
+                        {formatMs(p.pipelineWallClockMs ?? p.durationMs)}
                       </span>
                       <svg
                         width="12"
@@ -852,248 +584,66 @@ export function DiagnosticsTab({ onRequestConfirm }: DiagnosticsTabProps = {}) {
                         fill="none"
                         stroke="currentColor"
                         strokeWidth="2.5"
-                        style={{
-                          transform: isExpanded ? "rotate(90deg)" : "none",
-                          transition: "transform 0.15s ease",
-                          color: "var(--ink-muted)",
-                        }}
+                        className={`diag-chevron ${isOpen ? "is-open" : ""}`}
                       >
                         <polyline points="9 18 15 12 9 6" />
                       </svg>
                     </div>
                   </div>
 
-                  {/* 展开的全量黑匣子详情 */}
-                  {isExpanded && (
-                    <div
-                      style={{
-                        paddingTop: 10,
-                        marginTop: 4,
-                        borderTop: "1px dashed var(--border-color)",
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 10,
-                        fontSize: 11.5,
-                        color: "var(--ink-sub)",
-                      }}
-                    >
-                      {/* 1. 阶段耗时细分 */}
-                      {p.breakdown && (
-                        <div
-                          style={{
-                            display: "flex",
-                            flexWrap: "wrap",
-                            gap: 12,
-                            background: "rgba(255,255,255,0.6)",
-                            padding: "8px 10px",
-                            borderRadius: 4,
-                          }}
-                        >
-                          {isRec ? (
-                            <>
-                              <span>
-                                录制时长: <b>{formatMs(p.durationMs)}</b>
-                              </span>
-                              {p.breakdown.stage1_ipcDispatchMs !==
-                                undefined && (
-                                <span>
-                                  Stage1 IPC:{" "}
-                                  <b>
-                                    {p.breakdown.stage1_ipcDispatchMs.toFixed(
-                                      1
-                                    )}{" "}
-                                    ms
-                                  </b>
-                                </span>
+                  {isOpen && (
+                    <div className="diag-detail">
+                      {breakdown.length > 0 && (
+                        <div className="diag-breakdown">
+                          {breakdown.map((it) => (
+                            <span key={it.label}>
+                              {it.label}: <b>{it.value}</b>
+                              {it.extra && (
+                                <span className="diag-sub">{it.extra}</span>
                               )}
-                              {p.breakdown.stage2_cdpDrainMs !== undefined && (
-                                <span>
-                                  Stage2 CDP排空:{" "}
-                                  <b>
-                                    {p.breakdown.stage2_cdpDrainMs.toFixed(1)}{" "}
-                                    ms
-                                  </b>
-                                </span>
-                              )}
-                              {p.breakdown.stage3_assemblyMs !== undefined && (
-                                <span>
-                                  Stage3 组装:{" "}
-                                  <b>
-                                    {p.breakdown.stage3_assemblyMs.toFixed(1)}{" "}
-                                    ms
-                                  </b>
-                                  {(p.breakdown.stage3_idbReadMs !==
-                                    undefined ||
-                                    p.breakdown.stage3_sourceMapMs !==
-                                      undefined) && (
-                                    <span style={{ color: "var(--ink-muted)" }}>
-                                      {" "}
-                                      (IDB:{" "}
-                                      {(
-                                        p.breakdown.stage3_idbReadMs ?? 0
-                                      ).toFixed(1)}
-                                      ms / SourceMap:{" "}
-                                      {(
-                                        p.breakdown.stage3_sourceMapMs ?? 0
-                                      ).toFixed(1)}
-                                      ms)
-                                    </span>
-                                  )}
-                                </span>
-                              )}
-                              {p.breakdown.stage4_zipPackMs !== undefined && (
-                                <span>
-                                  Stage4 ZIP封包:{" "}
-                                  <b>
-                                    {p.breakdown.stage4_zipPackMs.toFixed(1)} ms
-                                  </b>
-                                </span>
-                              )}
-                              {p.breakdown.stage5_browserDownloadMs !==
-                                undefined && (
-                                <span>
-                                  Stage5 落盘:{" "}
-                                  <b>
-                                    {p.breakdown.stage5_browserDownloadMs.toFixed(
-                                      1
-                                    )}{" "}
-                                    ms
-                                  </b>
-                                </span>
-                              )}
-                              {p.breakdown.stage6_feedbackMs !== undefined && (
-                                <span>
-                                  Stage6 终端反馈:{" "}
-                                  <b>
-                                    {p.breakdown.stage6_feedbackMs.toFixed(1)}{" "}
-                                    ms
-                                  </b>
-                                </span>
-                              )}
-                              {p.breakdown.unaccountedOverheadMs !==
-                                undefined && (
-                                <span>
-                                  未记账损耗:{" "}
-                                  <b>
-                                    {p.breakdown.unaccountedOverheadMs.toFixed(
-                                      1
-                                    )}{" "}
-                                    ms
-                                  </b>
-                                </span>
-                              )}
-                            </>
-                          ) : (
-                            <>
-                              {p.breakdown.imageRenderMs !== undefined && (
-                                <span>
-                                  图像渲染:{" "}
-                                  <b>{p.breakdown.imageRenderMs} ms</b>
-                                </span>
-                              )}
-                              {p.breakdown.domCaptureMs !== undefined && (
-                                <span>
-                                  DOM与框架探针:{" "}
-                                  <b>{p.breakdown.domCaptureMs} ms</b>
-                                </span>
-                              )}
-                              {p.breakdown.styleSourceMs !== undefined && (
-                                <span>
-                                  CSS级联与CDP行号:{" "}
-                                  <b>{p.breakdown.styleSourceMs} ms</b>
-                                </span>
-                              )}
-                              {p.breakdown.zipPackMs !== undefined && (
-                                <span>
-                                  ZIP封包下载: <b>{p.breakdown.zipPackMs} ms</b>
-                                </span>
-                              )}
-                              {p.breakdown.promptFormatMs !== undefined && (
-                                <span>
-                                  Prompt写入:{" "}
-                                  <b>{p.breakdown.promptFormatMs} ms</b>
-                                </span>
-                              )}
-                            </>
-                          )}
+                            </span>
+                          ))}
                         </div>
                       )}
 
-                      {/* 2. 算法与 I/O 效率指标（若包含 exportDashboard） */}
-                      {p.exportDashboard?.efficiencyMetrics &&
-                        p.exportDashboard.efficiencyMetrics.length > 0 && (
-                          <div
-                            style={{
-                              display: "flex",
-                              flexDirection: "column",
-                              gap: 4,
-                            }}
-                          >
-                            <div
-                              style={{
-                                fontWeight: 600,
-                                color: "var(--ink-main)",
-                              }}
-                            >
-                              核心算法与 I/O 效率看板:
-                            </div>
-                            <div
-                              style={{
-                                display: "grid",
-                                gridTemplateColumns:
-                                  "repeat(auto-fit, minmax(220px, 1fr))",
-                                gap: 6,
-                              }}
-                            >
-                              {p.exportDashboard.efficiencyMetrics.map(
-                                (em, idx) => (
-                                  <div
-                                    key={idx}
-                                    style={{
-                                      background: "rgba(255,255,255,0.5)",
-                                      padding: "4px 8px",
-                                      borderRadius: 4,
-                                      fontSize: 11,
-                                    }}
-                                  >
-                                    <b>{em.dimension}:</b> {em.value}{" "}
-                                    <span style={{ color: "var(--ink-muted)" }}>
-                                      ({em.details})
-                                    </span>
-                                  </div>
-                                )
-                              )}
-                            </div>
-                          </div>
-                        )}
+                      {p.exportDashboard?.efficiencyMetrics?.length ? (
+                        <div className="diag-eff-grid">
+                          {p.exportDashboard.efficiencyMetrics.map(
+                            (em, idx) => (
+                              <div key={idx} className="diag-eff-cell">
+                                <b>{em.dimension}:</b> {em.value}{" "}
+                                <span className="diag-sub">({em.details})</span>
+                              </div>
+                            )
+                          )}
+                        </div>
+                      ) : null}
 
-                      {/* 3. 截图详情或录制质量摘要 */}
                       {p.screenshotDetail && (
-                        <div style={{ fontSize: 11, color: "var(--ink-sub)" }}>
-                          DOM节点数:{" "}
-                          <b>{p.screenshotDetail.domNodesCount ?? 0}</b> |
-                          框架组件数:{" "}
+                        <div>
+                          DOM: <b>{p.screenshotDetail.domNodesCount ?? 0}</b> |
+                          组件:{" "}
                           <b>
                             {p.screenshotDetail.frameworkComponentsCount ?? 0}
                           </b>{" "}
-                          | CSS级联元素:{" "}
+                          | 级联元素:{" "}
                           <b>{p.screenshotDetail.cascadeElementsCount ?? 0}</b>{" "}
-                          | 批注数:{" "}
+                          | 批注:{" "}
                           <b>{p.screenshotDetail.annotationCount ?? 0}</b> |
-                          视口: {p.screenshotDetail.viewport?.width}×
+                          视口: {p.screenshotDetail.viewport?.width}x
                           {p.screenshotDetail.viewport?.height} (DPR{" "}
                           {p.screenshotDetail.dpr})
                         </div>
                       )}
 
                       {p.qualitySummary && (
-                        <div style={{ fontSize: 11, color: "var(--ink-sub)" }}>
-                          质量评级: <b>{p.qualitySummary.overall}</b> | 交互数:{" "}
+                        <div>
+                          质量: <b>{p.qualitySummary.overall}</b> | 交互:{" "}
                           <b>{p.qualitySummary.interactionCount}</b> |
-                          截图(主通道/降级/失败):{" "}
+                          截图(主/降/失):{" "}
                           <b>
-                            {p.qualitySummary.primaryScreenshotCount} /{" "}
-                            {p.qualitySummary.fallbackScreenshotCount} /{" "}
+                            {p.qualitySummary.primaryScreenshotCount}/
+                            {p.qualitySummary.fallbackScreenshotCount}/
                             {p.qualitySummary.unavailableScreenshotCount}
                           </b>{" "}
                           | Console: <b>{p.qualitySummary.consoleEntryCount}</b>{" "}
@@ -1101,140 +651,35 @@ export function DiagnosticsTab({ onRequestConfirm }: DiagnosticsTabProps = {}) {
                         </div>
                       )}
 
-                      {/* 4. 录制期高频微操作摘要 */}
-                      {p.microOps && p.microOps.length > 0 && (
-                        <div
-                          style={{
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: 4,
-                          }}
-                        >
-                          <div
-                            style={{
-                              fontWeight: 600,
-                              color: "var(--ink-main)",
-                            }}
-                          >
-                            任务内微操作时间线 ({p.microOps.length}{" "}
-                            条记录，展示最慢 Top 8):
-                          </div>
-                          <div
-                            style={{
-                              display: "flex",
-                              flexWrap: "wrap",
-                              gap: 6,
-                            }}
-                          >
-                            {[...p.microOps]
-                              .sort((a, b) => b.durationMs - a.durationMs)
-                              .slice(0, 8)
-                              .map((op) => (
-                                <span
-                                  key={op.id}
-                                  style={{
-                                    fontSize: 10.5,
-                                    fontFamily: "monospace",
-                                    padding: "2px 6px",
-                                    borderRadius: 3,
-                                    background:
-                                      op.status === "error"
-                                        ? "rgba(217,48,37,0.1)"
-                                        : op.status === "degraded"
-                                          ? "rgba(250,140,22,0.12)"
-                                          : "rgba(0,0,0,0.05)",
-                                  }}
-                                >
-                                  [{op.category}:{op.name}] {op.durationMs}ms (
-                                  {op.status})
-                                </span>
-                              ))}
-                          </div>
+                      {p.qualitySummary?.issues?.map((iss, idx) => (
+                        <div key={idx} className="diag-log is-warn">
+                          [{iss.source}:{iss.code}] {iss.message}
                         </div>
-                      )}
-
-                      {/* 5. 采集期异常告警与致命错误 */}
-                      {p.qualitySummary?.issues &&
-                        p.qualitySummary.issues.length > 0 && (
-                          <div
-                            style={{
-                              display: "flex",
-                              flexDirection: "column",
-                              gap: 4,
-                            }}
-                          >
-                            {p.qualitySummary.issues.map((iss, idx) => (
-                              <div
-                                key={idx}
-                                style={{
-                                  background: "rgba(250, 140, 22, 0.1)",
-                                  padding: "4px 8px",
-                                  borderRadius: 4,
-                                  color: "#d46b08",
-                                  fontFamily: "monospace",
-                                  fontSize: 11,
-                                }}
-                              >
-                                [{iss.source}:{iss.code}] {iss.message}
-                              </div>
-                            ))}
-                          </div>
-                        )}
+                      ))}
 
                       {p.error && (
-                        <div
-                          style={{
-                            background: "rgba(217,48,37,0.08)",
-                            padding: "6px 10px",
-                            borderRadius: 4,
-                            color: "var(--danger)",
-                            fontFamily: "monospace",
-                            fontSize: 11,
-                          }}
-                        >
+                        <div className="diag-log">
                           <div>
                             [{p.error.code}] {p.error.message}
                           </div>
                           {p.error.stack && (
-                            <pre
-                              style={{
-                                margin: "4px 0 0 0",
-                                fontSize: 10.5,
-                                whiteSpace: "pre-wrap",
-                              }}
-                            >
-                              {p.error.stack}
-                            </pre>
+                            <pre className="diag-pre">{p.error.stack}</pre>
                           )}
                         </div>
                       )}
 
-                      <div
-                        style={{ fontSize: 10.5, color: "var(--ink-muted)" }}
-                      >
-                        任务 ID: <code>{p.id}</code> | 平台:{" "}
-                        {p.context.platform} | 扩展版本: v
+                      <div className="diag-kpi-note">
+                        ID: <code>{p.id}</code> | {p.context.platform} | v
                         {p.context.extensionVersion}
-                        {p.metricsSummary?.producedBytes ? (
-                          <span>
-                            {" "}
-                            | 产物体积:{" "}
-                            {formatBytesShort(p.metricsSummary.producedBytes)}
-                          </span>
-                        ) : null}
-                        {p.metricsSummary?.throughputMBps ? (
-                          <span>
-                            {" "}
-                            | ZIP吞吐: {p.metricsSummary.throughputMBps} MB/s
-                          </span>
-                        ) : null}
-                        {p.memorySnapshot ? (
-                          <span>
-                            {" "}
-                            | 任务时JS堆:{" "}
-                            {formatBytesShort(p.memorySnapshot.usedJSHeapBytes)}
-                          </span>
-                        ) : null}
+                        {p.metricsSummary?.producedBytes
+                          ? ` | 体积 ${formatBytesShort(p.metricsSummary.producedBytes)}`
+                          : ""}
+                        {p.metricsSummary?.throughputMBps
+                          ? ` | ZIP ${p.metricsSummary.throughputMBps} MB/s`
+                          : ""}
+                        {p.memorySnapshot
+                          ? ` | JS堆 ${formatBytesShort(p.memorySnapshot.usedJSHeapBytes)}`
+                          : ""}
                       </div>
                     </div>
                   )}

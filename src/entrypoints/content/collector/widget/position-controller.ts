@@ -1,671 +1,353 @@
+import { getViewportMetrics } from "../../../../shared/ui/mobile-emulation-mode.ts";
 import {
-  getViewportMetrics,
-  type ViewportMetrics,
-} from "../../../../shared/ui/mobile-emulation-mode.ts";
+  clamp,
+  setBoxPos,
+  type DockEdge,
+  type WidgetContext,
+} from "./templates.ts";
 
-export interface PositionHost {
-  getContainer(): HTMLDivElement | undefined;
-  isMobileMode(): boolean;
-  isSaving(): boolean;
-  isClosing(): boolean;
-  isSuppressedForSubflow(): boolean;
-  getSessionId(): string | undefined;
-  onResetDiscardConfirm(): void;
+const POS_KEY = "__wbr_widget_pos__";
+const TOP_SAFE = 56;
+const BOTTOM_SAFE = 76;
+const TAP_SLOP_PX = 6;
+
+type SavedPos = {
+  sessionId?: string;
+  right?: string;
+  top?: string;
+  edge?: DockEdge;
+  yRatio?: number;
+};
+
+export interface PositionCallbacks {
   onPcDragStart(): void;
   onPcDragMove(root: HTMLElement): void;
   onPcDragEnd(): void;
   onMobileDragStart(): void;
   onMobileTap(): void;
-  onMobileEdgeApplied(edge: "left" | "right"): void;
+  onMobileEdgeApplied(edge: DockEdge): void;
   onViewportResized(root: HTMLElement, isMobile: boolean): void;
   onMobileIdleTouch(): void;
 }
 
+/** 统一位置存储 + 单一 Pointer 拖拽状态机（桌面端自由定位 / 移动端磁吸胶囊） */
 export class WidgetPositionController {
-  private mobileEdge: "left" | "right" = "right";
-  private mobileYRatio = 0.62;
-  private dragging = false;
-  private cleanupDragListenersFn?: () => void;
-  private cleanupDragHandleListenerFn?: () => void;
-  private cleanupResizeListenersFn?: () => void;
-  private cleanupMobilePointerListenersFn?: () => void;
-  private readonly host: PositionHost;
+  private cleanupActiveDragFn?: () => void;
+  private cleanups: Array<() => void> = [];
 
-  constructor(host: PositionHost) {
-    this.host = host;
-  }
-
-  getMobileEdge(): "left" | "right" {
-    return this.mobileEdge;
-  }
-
-  getMobileYRatio(): number {
-    return this.mobileYRatio;
-  }
-
-  getIsDragging(): boolean {
-    return this.dragging;
-  }
-
-  setIsDragging(dragging: boolean): void {
-    this.dragging = dragging;
-  }
+  constructor(
+    private readonly ctx: WidgetContext,
+    private readonly cb: PositionCallbacks
+  ) {}
 
   getCleanupDragListeners(): (() => void) | undefined {
-    return this.cleanupDragListenersFn;
+    return this.cleanupActiveDragFn;
   }
 
-  /**
-   * 新录制会话开始时调用：清除已保存的拖拽位置，挂件回到默认位置。
-   * 与 restoreSavedPosition 配合：同一会话内重挂载（标记问题后返回/页面刷新）保留用户拖拽的位置，
-   * 仅真正开始新会话时重置，避免挂件反复跳回默认位置遮挡页面内容。
-   */
   resetPosition(): void {
     try {
-      this.mobileEdge = "right";
-      this.mobileYRatio = 0.62;
+      this.ctx.mobileEdge = "right";
+      this.ctx.mobileYRatio = 0.62;
+      if (typeof sessionStorage !== "undefined")
+        sessionStorage.removeItem(POS_KEY);
+      if (typeof chrome !== "undefined" && chrome.storage?.local)
+        void chrome.storage.local.remove(POS_KEY).catch(() => undefined);
+    } catch {}
+  }
+
+  private persistPos(pos: SavedPos): void {
+    try {
+      if (typeof sessionStorage !== "undefined")
+        sessionStorage.setItem(POS_KEY, JSON.stringify(pos));
+      if (typeof chrome !== "undefined" && chrome.storage?.local)
+        void chrome.storage.local
+          .set({ [POS_KEY]: pos })
+          .catch(() => undefined);
+    } catch {}
+  }
+
+  private readPos(apply: (saved: SavedPos) => boolean): void {
+    try {
       if (typeof sessionStorage !== "undefined") {
-        sessionStorage.removeItem("__wbr_widget_pos__");
+        const raw = sessionStorage.getItem(POS_KEY);
+        if (raw && apply(JSON.parse(raw) as SavedPos)) return;
       }
       if (typeof chrome !== "undefined" && chrome.storage?.local) {
         void chrome.storage.local
-          .remove("__wbr_widget_pos__")
+          .get([POS_KEY])
+          .then((r) => {
+            if (r?.[POS_KEY]) apply(r[POS_KEY] as SavedPos);
+          })
           .catch(() => undefined);
       }
     } catch {}
   }
 
-  /**
-   * PC 端：应用位置并做视口边界钳制（right/top 定位）。
-   */
-  applyPosition(
-    root: HTMLElement,
-    saved: {
-      sessionId?: string;
-      right?: string;
-      top?: string;
-      edge?: string;
-      yRatio?: number;
-    }
-  ): boolean {
-    if (this.host.isMobileMode()) return false;
-    if (saved?.edge !== undefined || saved?.yRatio !== undefined) return false;
-    const currentSessionId = this.host.getSessionId();
-    if (
-      saved.sessionId &&
-      currentSessionId &&
-      saved.sessionId !== currentSessionId
-    ) {
-      return false;
-    }
-    const rightPx = Number.parseFloat(saved?.right ?? "");
-    const topPx = Number.parseFloat(saved?.top ?? "");
-    if (!Number.isFinite(rightPx) || !Number.isFinite(topPx)) return false;
+  private isSessionMatch(saved: SavedPos): boolean {
+    const cur = this.ctx.getSessionId();
+    return !saved.sessionId || !cur || saved.sessionId === cur;
+  }
 
-    const winWidth =
+  applyPosition(root: HTMLElement, saved: SavedPos): boolean {
+    if (
+      this.ctx.isMobileMode ||
+      saved.edge !== undefined ||
+      saved.yRatio !== undefined ||
+      !this.isSessionMatch(saved)
+    )
+      return false;
+    const rightPx = Number.parseFloat(saved.right ?? "");
+    const topPx = Number.parseFloat(saved.top ?? "");
+    if (!Number.isFinite(rightPx) || !Number.isFinite(topPx)) return false;
+    const vw =
       window.innerWidth || document.documentElement?.clientWidth || 1024;
-    const winHeight =
+    const vh =
       window.innerHeight || document.documentElement?.clientHeight || 768;
     const rect = root.getBoundingClientRect();
-    const maxRight = Math.max(0, winWidth - rect.width);
-    const maxTop = Math.max(0, winHeight - rect.height);
-    const right = Math.min(Math.max(0, rightPx), maxRight);
-    const top = Math.min(Math.max(0, topPx), maxTop);
-
-    root.style.setProperty("top", `${top}px`, "important");
-    root.style.setProperty("right", `${right}px`, "important");
-    root.style.setProperty("bottom", "auto", "important");
-    root.style.setProperty("left", "auto", "important");
+    setBoxPos(root, {
+      top: `${clamp(topPx, 0, Math.max(0, vh - rect.height))}px`,
+      right: `${clamp(rightPx, 0, Math.max(0, vw - rect.width))}px`,
+      bottom: "auto",
+      left: "auto",
+    });
     return true;
   }
 
-  /**
-   * PC 端：恢复本会话内已保存的拖拽位置（right/top 定位）。
-   */
-  restoreSavedPosition(root: HTMLElement): void {
-    if (this.host.isMobileMode()) return;
-    try {
-      let restored = false;
-      if (typeof sessionStorage !== "undefined") {
-        const raw = sessionStorage.getItem("__wbr_widget_pos__");
-        if (raw) {
-          const saved = JSON.parse(raw) as {
-            sessionId?: string;
-            right?: string;
-            top?: string;
-            edge?: "left" | "right";
-            yRatio?: number;
-          };
-          if (saved && !saved.edge && saved.yRatio === undefined) {
-            restored = this.applyPosition(root, saved);
-          }
-        }
-      }
-      if (!restored && typeof chrome !== "undefined" && chrome.storage?.local) {
-        void chrome.storage.local
-          .get(["__wbr_widget_pos__"])
-          .then((res) => {
-            if (
-              res?.__wbr_widget_pos__ &&
-              this.host.getContainer() === root &&
-              !this.host.isMobileMode()
-            ) {
-              const saved = res.__wbr_widget_pos__ as {
-                sessionId?: string;
-                right?: string;
-                top?: string;
-                edge?: "left" | "right";
-                yRatio?: number;
-              };
-              if (saved && !saved.edge && saved.yRatio === undefined) {
-                this.applyPosition(root, saved);
-              }
-            }
-          })
-          .catch(() => undefined);
-      }
-    } catch {
-      // 存储不可用或数据损坏时静默回退默认位置
-    }
-  }
-
-  /**
-   * 移动仿真态：停靠胶囊吸附位置计算与应用（避开顶部 56px 与底部 76px 保护区）。
-   */
   applyMobilePillPosition(root: HTMLElement): void {
-    const metrics = getViewportMetrics(window);
-    const h = root.offsetHeight || 32;
-    const top = Math.round(this.mobileYRatio * metrics.height);
-    const minTop = 56;
-    const maxTop = Math.max(minTop, metrics.height - 76 - h);
-    const clampedTop = Math.min(Math.max(minTop, top), maxTop);
-
-    root.setAttribute("data-wbr-edge", this.mobileEdge);
-    root.style.setProperty("top", `${clampedTop}px`, "important");
-    root.style.setProperty("bottom", "auto", "important");
-    if (this.mobileEdge === "right") {
-      root.style.setProperty("right", "0px", "important");
-      root.style.setProperty("left", "auto", "important");
-    } else {
-      root.style.setProperty("left", "0px", "important");
-      root.style.setProperty("right", "auto", "important");
-    }
-
-    const arrowEl = root.querySelector(".__wbr_mobile_arrow__");
-    if (arrowEl) {
-      arrowEl.textContent = this.mobileEdge === "right" ? "‹" : "›";
-    }
+    const { height } = getViewportMetrics(window);
+    const maxTop = Math.max(
+      TOP_SAFE,
+      height - BOTTOM_SAFE - (root.offsetHeight || 32)
+    );
+    const top = clamp(
+      Math.round(this.ctx.mobileYRatio * height),
+      TOP_SAFE,
+      maxTop
+    );
+    const isRight = this.ctx.mobileEdge === "right";
+    root.setAttribute("data-wbr-edge", this.ctx.mobileEdge);
+    setBoxPos(root, {
+      top: `${top}px`,
+      bottom: "auto",
+      right: isRight ? "0px" : "auto",
+      left: isRight ? "auto" : "0px",
+    });
+    const arrow = this.ctx.renderRoot?.querySelector(".__wbr_mobile_arrow__");
+    if (arrow) arrow.textContent = isRight ? "‹" : "›";
   }
 
-  /**
-   * 移动仿真态：恢复会话内保存的贴边状态 { edge, yRatio }。
-   */
-  restoreMobileSavedPosition(root: HTMLElement): void {
-    try {
-      let restored = false;
-      if (typeof sessionStorage !== "undefined") {
-        const raw = sessionStorage.getItem("__wbr_widget_pos__");
-        if (raw) {
-          const saved = JSON.parse(raw) as {
-            sessionId?: string;
-            edge?: "left" | "right";
-            yRatio?: number;
-            top?: string;
-          };
-          const currentSessionId = this.host.getSessionId();
-          if (
-            !saved.sessionId ||
-            !currentSessionId ||
-            saved.sessionId === currentSessionId
-          ) {
-            if (saved.edge === "left" || saved.edge === "right") {
-              this.mobileEdge = saved.edge;
-            }
-            if (
-              typeof saved.yRatio === "number" &&
-              Number.isFinite(saved.yRatio)
-            ) {
-              this.mobileYRatio = Math.min(Math.max(0.08, saved.yRatio), 0.92);
-            } else if (saved.top) {
-              const topPx = Number.parseFloat(saved.top);
-              const vh = window.innerHeight || 768;
-              if (Number.isFinite(topPx) && vh > 0) {
-                this.mobileYRatio = Math.min(Math.max(0.08, topPx / vh), 0.92);
-              }
-            }
-            restored = true;
-          }
-        }
+  restorePosition(root: HTMLElement): void {
+    this.readPos((saved) => {
+      if (this.ctx.container !== root || !this.isSessionMatch(saved))
+        return false;
+      if (!this.ctx.isMobileMode) return this.applyPosition(root, saved);
+      if (saved.edge === "left" || saved.edge === "right")
+        this.ctx.mobileEdge = saved.edge;
+      if (typeof saved.yRatio === "number" && Number.isFinite(saved.yRatio)) {
+        this.ctx.mobileYRatio = clamp(saved.yRatio, 0.08, 0.92);
+      } else if (saved.top) {
+        const topPx = Number.parseFloat(saved.top);
+        const vh = window.innerHeight || 768;
+        if (Number.isFinite(topPx) && vh > 0)
+          this.ctx.mobileYRatio = clamp(topPx / vh, 0.08, 0.92);
       }
-      if (!restored && typeof chrome !== "undefined" && chrome.storage?.local) {
-        void chrome.storage.local
-          .get(["__wbr_widget_pos__"])
-          .then((res) => {
-            if (
-              res?.__wbr_widget_pos__ &&
-              this.host.getContainer() === root &&
-              this.host.isMobileMode()
-            ) {
-              const saved = res.__wbr_widget_pos__ as
-                | {
-                    sessionId?: string;
-                    edge?: "left" | "right";
-                    yRatio?: number;
-                    top?: string;
-                  }
-                | undefined;
-              if (!saved) return;
-              const currentSessionId = this.host.getSessionId();
-              if (
-                !saved.sessionId ||
-                !currentSessionId ||
-                saved.sessionId === currentSessionId
-              ) {
-                if (saved.edge === "left" || saved.edge === "right") {
-                  this.mobileEdge = saved.edge;
-                }
-                if (
-                  typeof saved.yRatio === "number" &&
-                  Number.isFinite(saved.yRatio)
-                ) {
-                  this.mobileYRatio = Math.min(
-                    Math.max(0.08, saved.yRatio),
-                    0.92
-                  );
-                }
-                this.applyMobilePillPosition(root);
-              }
-            }
-          })
-          .catch(() => undefined);
-      }
-    } catch {}
+      this.applyMobilePillPosition(root);
+      return true;
+    });
   }
 
-  /**
-   * 移动仿真态：更新贴边方向与 Y 比例并持久化。
-   */
-  setMobileEdgeAndY(edge: "left" | "right", yRatio: number): void {
-    this.mobileEdge = edge;
-    this.mobileYRatio = Math.min(Math.max(0.08, yRatio), 0.92);
-    const container = this.host.getContainer();
-    if (container) {
-      this.applyMobilePillPosition(container);
-    }
-    try {
-      const currentSessionId = this.host.getSessionId();
-      const savedPos = {
-        sessionId: currentSessionId,
-        edge: this.mobileEdge,
-        yRatio: this.mobileYRatio,
-      };
-      if (typeof sessionStorage !== "undefined") {
-        sessionStorage.setItem("__wbr_widget_pos__", JSON.stringify(savedPos));
-      }
-      if (typeof chrome !== "undefined" && chrome.storage?.local) {
-        void chrome.storage.local
-          .set({ __wbr_widget_pos__: savedPos })
-          .catch(() => undefined);
-      }
-    } catch {}
-
-    this.host.onMobileEdgeApplied(this.mobileEdge);
+  setMobileEdgeAndY(edge: DockEdge, yRatio: number): void {
+    this.ctx.mobileEdge = edge;
+    this.ctx.mobileYRatio = clamp(yRatio, 0.08, 0.92);
+    if (this.ctx.container) this.applyMobilePillPosition(this.ctx.container);
+    this.persistPos({
+      sessionId: this.ctx.getSessionId(),
+      edge: this.ctx.mobileEdge,
+      yRatio: this.ctx.mobileYRatio,
+    });
+    this.cb.onMobileEdgeApplied(this.ctx.mobileEdge);
   }
 
-  handleViewportResize(root: HTMLElement, _metrics: ViewportMetrics): void {
-    if (this.host.isMobileMode()) {
-      if (!this.dragging) {
-        this.applyMobilePillPosition(root);
-      }
-      this.host.onViewportResized(root, true);
+  handleViewportResize(root: HTMLElement): void {
+    if (this.ctx.isMobileMode) {
+      if (!this.ctx.isDragging) this.applyMobilePillPosition(root);
     } else {
       this.applyPosition(root, {
         right: root.style.right,
         top: root.style.top,
       });
-      this.host.onViewportResized(root, false);
     }
+    this.cb.onViewportResized(root, this.ctx.isMobileMode);
   }
 
-  bindInteractions(root: HTMLElement): void {
-    // PC 拖拽手柄逻辑（Pointer Events 兼容鼠标）
-    const dragHandle = root.querySelector<HTMLElement>(".__wbr_drag_handle");
-    if (dragHandle) {
-      const onPointerDown = (e: PointerEvent) => {
-        if (this.host.isMobileMode()) return;
-        if (typeof e.button === "number" && e.button !== 0) return;
-        e.stopPropagation();
-        e.preventDefault();
-        if (this.host.isSaving() || this.host.isClosing()) return;
-        this.host.onResetDiscardConfirm();
-        this.dragging = true;
-        this.host.onPcDragStart();
-
-        const pointerId = e.pointerId;
-        try {
-          (dragHandle as any).setPointerCapture?.(pointerId);
-        } catch {}
-
-        const rect = root.getBoundingClientRect();
-        const offsetX = e.clientX - rect.left;
-        const offsetY = e.clientY - rect.top;
-
-        const onPointerMove = (moveEvt: PointerEvent) => {
-          if (
-            pointerId !== undefined &&
-            moveEvt.pointerId !== undefined &&
-            moveEvt.pointerId !== pointerId
-          ) {
-            return;
-          }
-          moveEvt.preventDefault?.();
-          const winWidth =
-            window.innerWidth || document.documentElement?.clientWidth || 1024;
-          const winHeight =
-            window.innerHeight || document.documentElement?.clientHeight || 768;
-          const currentRect = root.getBoundingClientRect();
-          const widgetWidth = Number.isFinite(currentRect.width)
-            ? currentRect.width
-            : rect.width;
-          const widgetHeight = Number.isFinite(currentRect.height)
-            ? currentRect.height
-            : rect.height;
-
-          let left = moveEvt.clientX - offsetX;
-          let top = moveEvt.clientY - offsetY;
-
-          const maxLeft = Math.max(0, winWidth - widgetWidth);
-          const maxTop = Math.max(0, winHeight - widgetHeight);
-          left = Math.min(Math.max(0, left), maxLeft);
-          top = Math.min(Math.max(0, top), maxTop);
-
-          const right = Math.max(0, winWidth - (left + widgetWidth));
-
-          const topPx = `${top}px`;
-          const rightPx = `${right}px`;
-          root.style.setProperty("top", topPx, "important");
-          root.style.setProperty("right", rightPx, "important");
-          root.style.setProperty("bottom", "auto", "important");
-          root.style.setProperty("left", "auto", "important");
-          this.host.onPcDragMove(root);
-        };
-
-        const cleanupActiveDrag = () => {
-          this.dragging = false;
-          window.removeEventListener?.(
-            "pointermove",
-            onPointerMove as EventListener
-          );
-          window.removeEventListener?.(
-            "pointerup",
-            onPointerEnd as EventListener
-          );
-          window.removeEventListener?.(
-            "pointercancel",
-            onPointerEnd as EventListener
-          );
-          try {
-            if (pointerId !== undefined) {
-              (dragHandle as any).releasePointerCapture?.(pointerId);
-            }
-          } catch {}
-        };
-
-        const onPointerEnd = (endEvt?: PointerEvent) => {
-          if (
-            endEvt &&
-            pointerId !== undefined &&
-            endEvt.pointerId !== undefined &&
-            endEvt.pointerId !== pointerId
-          ) {
-            return;
-          }
-          if (!this.dragging) return;
-          cleanupActiveDrag();
-          this.cleanupDragListenersFn = undefined;
-
-          try {
-            const currentSessionId = this.host.getSessionId();
-            const savedPos = {
-              sessionId: currentSessionId,
-              right: root.style.right,
-              top: root.style.top,
-            };
-            if (typeof sessionStorage !== "undefined") {
-              sessionStorage.setItem(
-                "__wbr_widget_pos__",
-                JSON.stringify(savedPos)
-              );
-            }
-            if (typeof chrome !== "undefined" && chrome.storage?.local) {
-              void chrome.storage.local
-                .set({ __wbr_widget_pos__: savedPos })
-                .catch(() => undefined);
-            }
-          } catch {}
-
-          this.host.onPcDragEnd();
-        };
-
-        this.cleanupDragListenersFn?.();
-        this.cleanupDragListenersFn = cleanupActiveDrag;
-        window.addEventListener?.(
-          "pointermove",
-          onPointerMove as EventListener
-        );
-        window.addEventListener?.("pointerup", onPointerEnd as EventListener);
-        window.addEventListener?.(
-          "pointercancel",
-          onPointerEnd as EventListener
-        );
-      };
-
-      dragHandle.addEventListener(
-        "pointerdown",
-        onPointerDown as EventListener
-      );
-      this.cleanupDragHandleListenerFn = () => {
-        dragHandle.removeEventListener?.(
-          "pointerdown",
-          onPointerDown as EventListener
-        );
-      };
-    }
-
-    // 移动仿真态：全胶囊拖拽 + 自动左右磁吸 + 轻点展开侧边菜单
-    let mobilePointerDown = false;
-    let mobileStartX = 0;
-    let mobileStartY = 0;
-    let mobileInitialLeft = 0;
-    let mobileInitialTop = 0;
-    let mobileMoved = false;
-
-    const onRootPointerDown = (e: PointerEvent) => {
-      if (!this.host.isMobileMode()) return;
-      if (typeof e.button === "number" && e.button !== 0) return;
+  bindInteractions(root: HTMLElement, renderRoot: ParentNode): void {
+    const startDrag = (
+      e: PointerEvent,
+      mode: "desktop" | "mobile",
+      captureEl: HTMLElement
+    ) => {
       if (
-        this.host.isSaving() ||
-        this.host.isClosing() ||
-        this.host.isSuppressedForSubflow()
+        (typeof e.button === "number" && e.button !== 0) ||
+        this.ctx.isSaving ||
+        this.ctx.isClosing
       )
         return;
+      if (mode === "mobile" && this.ctx.isSuppressed) return;
       e.stopPropagation();
       e.preventDefault();
+      this.ctx.resetDiscardConfirm();
+      if (mode === "mobile") this.cb.onMobileIdleTouch();
 
-      this.host.onResetDiscardConfirm();
-      this.host.onMobileIdleTouch();
-
-      const pointerId = e.pointerId;
+      const pid = e.pointerId;
       try {
-        (root as any).setPointerCapture?.(pointerId);
+        (captureEl as any).setPointerCapture?.(pid);
       } catch {}
-
-      const rect = root.getBoundingClientRect();
-      mobilePointerDown = true;
-      mobileMoved = false;
-      mobileStartX = e.clientX;
-      mobileStartY = e.clientY;
-      mobileInitialLeft = rect.left;
-      mobileInitialTop = rect.top;
-
-      const onPointerMove = (moveEvt: PointerEvent) => {
-        if (!mobilePointerDown) return;
-        if (
-          pointerId !== undefined &&
-          moveEvt.pointerId !== undefined &&
-          moveEvt.pointerId !== pointerId
-        ) {
-          return;
-        }
-        moveEvt.preventDefault?.();
-
-        const dx = moveEvt.clientX - mobileStartX;
-        const dy = moveEvt.clientY - mobileStartY;
-        const dist = Math.hypot(dx, dy);
-
-        if (!mobileMoved) {
-          if (dist >= 6) {
-            mobileMoved = true;
-            this.dragging = true;
-            this.host.onMobileDragStart();
-          }
-        }
-
-        if (mobileMoved) {
-          const metrics = getViewportMetrics(window);
-          const w = root.offsetWidth || 68;
-          const h = root.offsetHeight || 32;
-
-          let currentLeft = mobileInitialLeft + dx;
-          let currentTop = mobileInitialTop + dy;
-
-          currentLeft = Math.min(Math.max(0, currentLeft), metrics.width - w);
-          currentTop = Math.min(
-            Math.max(56, currentTop),
-            Math.max(56, metrics.height - 76 - h)
-          );
-
-          root.style.setProperty("left", `${currentLeft}px`, "important");
-          root.style.setProperty("top", `${currentTop}px`, "important");
-          root.style.setProperty("right", "auto", "important");
-          root.style.setProperty("bottom", "auto", "important");
-          root.style.setProperty("cursor", "grabbing", "important");
-        }
-      };
-
-      const cleanupMobileDrag = () => {
-        mobilePointerDown = false;
-        window.removeEventListener?.(
-          "pointermove",
-          onPointerMove as EventListener
-        );
-        window.removeEventListener?.(
-          "pointerup",
-          onPointerEnd as EventListener
-        );
-        window.removeEventListener?.(
-          "pointercancel",
-          onPointerEnd as EventListener
-        );
-        root.style?.removeProperty?.("cursor");
-        try {
-          if (pointerId !== undefined) {
-            (root as any).releasePointerCapture?.(pointerId);
-          }
-        } catch {}
-        this.cleanupDragListenersFn = undefined;
-      };
-
-      this.cleanupDragListenersFn?.();
-      this.cleanupDragListenersFn = cleanupMobileDrag;
-
-      const onPointerEnd = (endEvt?: PointerEvent) => {
-        if (!mobilePointerDown) return;
-        if (
-          endEvt &&
-          pointerId !== undefined &&
-          endEvt.pointerId !== undefined &&
-          endEvt.pointerId !== pointerId
-        ) {
-          return;
-        }
-        cleanupMobileDrag();
-
-        if (!mobileMoved) {
-          // 移动距离 < 6px：判为轻点，展开/收起侧边紧凑菜单
-          this.dragging = false;
-          this.host.onMobileTap();
-        } else {
-          // 移动距离 >= 6px：松手自动沿 X 轴吸附最近左/右边缘
-          this.dragging = false;
-          const metrics = getViewportMetrics(window);
-          const currentRect = root.getBoundingClientRect();
-          const centerX = currentRect.left + currentRect.width / 2;
-          const targetEdge: "left" | "right" =
-            centerX < metrics.width / 2 ? "left" : "right";
-          const clampedTop = Math.min(
-            Math.max(56, currentRect.top),
-            Math.max(56, metrics.height - 76 - currentRect.height)
-          );
-          this.setMobileEdgeAndY(targetEdge, clampedTop / metrics.height);
-        }
-        this.host.onMobileIdleTouch();
-      };
-
-      window.addEventListener?.("pointermove", onPointerMove as EventListener);
-      window.addEventListener?.("pointerup", onPointerEnd as EventListener);
-      window.addEventListener?.("pointercancel", onPointerEnd as EventListener);
-    };
-
-    root.addEventListener("pointerdown", onRootPointerDown as EventListener);
-    this.cleanupMobilePointerListenersFn = () => {
-      root.removeEventListener(
-        "pointerdown",
-        onRootPointerDown as EventListener
-      );
-    };
-
-    // 视口与移动仿真模式响应监听
-    const onViewportResize = () => {
-      if (this.host.isClosing() || !this.host.getContainer()) return;
-      if (this.host.isMobileMode()) {
-        if (!this.dragging) {
-          this.applyMobilePillPosition(root);
-        }
-        this.host.onViewportResized(root, true);
-      } else {
-        this.applyPosition(root, {
-          right: root.style.right,
-          top: root.style.top,
-        });
-        this.host.onViewportResized(root, false);
+      const startRect = root.getBoundingClientRect();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const offsetX = startX - startRect.left;
+      const offsetY = startY - startRect.top;
+      let active = true;
+      let moved = mode === "desktop";
+      if (mode === "desktop") {
+        this.ctx.isDragging = true;
+        this.cb.onPcDragStart();
       }
+
+      const ignore = (evt?: PointerEvent) =>
+        evt != null &&
+        pid !== undefined &&
+        evt.pointerId !== undefined &&
+        evt.pointerId !== pid;
+      const onMove = (ev: PointerEvent) => {
+        if (!active || ignore(ev)) return;
+        ev.preventDefault?.();
+        if (mode === "desktop") {
+          const vw =
+            window.innerWidth || document.documentElement?.clientWidth || 1024;
+          const vh =
+            window.innerHeight || document.documentElement?.clientHeight || 768;
+          const cur = root.getBoundingClientRect();
+          const w = Number.isFinite(cur.width) ? cur.width : startRect.width;
+          const h = Number.isFinite(cur.height) ? cur.height : startRect.height;
+          const left = clamp(ev.clientX - offsetX, 0, Math.max(0, vw - w));
+          setBoxPos(root, {
+            top: `${clamp(ev.clientY - offsetY, 0, Math.max(0, vh - h))}px`,
+            right: `${Math.max(0, vw - left - w)}px`,
+            bottom: "auto",
+            left: "auto",
+          });
+          this.cb.onPcDragMove(root);
+          return;
+        }
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        if (!moved && Math.hypot(dx, dy) >= TAP_SLOP_PX) {
+          moved = true;
+          this.ctx.isDragging = true;
+          this.cb.onMobileDragStart();
+        }
+        if (moved) {
+          const m = getViewportMetrics(window);
+          setBoxPos(root, {
+            left: `${clamp(startRect.left + dx, 0, m.width - (root.offsetWidth || 68))}px`,
+            top: `${clamp(startRect.top + dy, TOP_SAFE, Math.max(TOP_SAFE, m.height - BOTTOM_SAFE - (root.offsetHeight || 32)))}px`,
+            right: "auto",
+            bottom: "auto",
+          });
+          root.style.setProperty("cursor", "grabbing");
+        }
+      };
+
+      const cleanup = () => {
+        active = false;
+        this.ctx.isDragging = false;
+        for (const t of ["pointermove", "pointerup", "pointercancel"]) {
+          window.removeEventListener?.(
+            t,
+            (t === "pointermove" ? onMove : onEnd) as EventListener
+          );
+        }
+        if (mode === "mobile") root.style?.removeProperty?.("cursor");
+        try {
+          if (pid !== undefined)
+            (captureEl as any).releasePointerCapture?.(pid);
+        } catch {}
+        this.cleanupActiveDragFn = undefined;
+      };
+
+      const onEnd = (ev?: PointerEvent) => {
+        if (!active || ignore(ev)) return;
+        cleanup();
+        if (mode === "desktop") {
+          this.persistPos({
+            sessionId: this.ctx.getSessionId(),
+            right: root.style.right,
+            top: root.style.top,
+          });
+          this.cb.onPcDragEnd();
+          return;
+        }
+        if (!moved) {
+          this.cb.onMobileTap();
+        } else {
+          const m = getViewportMetrics(window);
+          const cur = root.getBoundingClientRect();
+          const edge: DockEdge =
+            cur.left + cur.width / 2 < m.width / 2 ? "left" : "right";
+          const top = clamp(
+            cur.top,
+            TOP_SAFE,
+            Math.max(TOP_SAFE, m.height - BOTTOM_SAFE - cur.height)
+          );
+          this.setMobileEdgeAndY(edge, top / m.height);
+        }
+        this.cb.onMobileIdleTouch();
+      };
+
+      this.cleanupActiveDragFn?.();
+      this.cleanupActiveDragFn = cleanup;
+      window.addEventListener?.("pointermove", onMove as EventListener);
+      window.addEventListener?.("pointerup", onEnd as EventListener);
+      window.addEventListener?.("pointercancel", onEnd as EventListener);
     };
-    window.addEventListener?.("resize", onViewportResize);
-    window.visualViewport?.addEventListener?.("resize", onViewportResize);
-    this.cleanupResizeListenersFn = () => {
-      window.removeEventListener?.("resize", onViewportResize);
-      window.visualViewport?.removeEventListener?.("resize", onViewportResize);
+
+    const handle = renderRoot.querySelector<HTMLElement>(".__wbr_drag_handle");
+    if (handle) {
+      const onPcDown = (e: Event) => {
+        if (!this.ctx.isMobileMode)
+          startDrag(e as PointerEvent, "desktop", handle);
+      };
+      handle.addEventListener("pointerdown", onPcDown);
+      this.cleanups.push(() =>
+        handle.removeEventListener?.("pointerdown", onPcDown)
+      );
+    }
+    const onMobileDown = (e: Event) => {
+      if (this.ctx.isMobileMode) startDrag(e as PointerEvent, "mobile", root);
     };
+    root.addEventListener("pointerdown", onMobileDown);
+    this.cleanups.push(() =>
+      root.removeEventListener("pointerdown", onMobileDown)
+    );
+
+    const onResize = () => {
+      if (!this.ctx.isClosing && this.ctx.container)
+        this.handleViewportResize(root);
+    };
+    window.addEventListener?.("resize", onResize);
+    window.visualViewport?.addEventListener?.("resize", onResize);
+    this.cleanups.push(() => {
+      window.removeEventListener?.("resize", onResize);
+      window.visualViewport?.removeEventListener?.("resize", onResize);
+    });
   }
 
   teardown(): void {
-    this.dragging = false;
-    if (this.cleanupMobilePointerListenersFn) {
-      this.cleanupMobilePointerListenersFn();
-      this.cleanupMobilePointerListenersFn = undefined;
-    }
-    if (this.cleanupDragListenersFn) {
-      this.cleanupDragListenersFn();
-      this.cleanupDragListenersFn = undefined;
-    }
-    if (this.cleanupDragHandleListenerFn) {
-      this.cleanupDragHandleListenerFn();
-      this.cleanupDragHandleListenerFn = undefined;
-    }
-    if (this.cleanupResizeListenersFn) {
-      this.cleanupResizeListenersFn();
-      this.cleanupResizeListenersFn = undefined;
-    }
+    this.ctx.isDragging = false;
+    this.cleanupActiveDragFn?.();
+    this.cleanupActiveDragFn = undefined;
+    for (const fn of this.cleanups) fn();
+    this.cleanups = [];
   }
 }

@@ -5,7 +5,7 @@ import {
   type PerfMetricItem,
   type PerfReportData,
 } from "../shared/dev-profiler";
-import type { MediaChunkRecord } from "../storage/db";
+import type { MediaChunkRecord } from "../shared/protocol";
 import { Sha256, sha256 } from "./sha256.ts";
 import type { Stage4Metrics } from "./export-trace.ts";
 
@@ -202,7 +202,7 @@ export async function writeEvidenceArchive(input: {
       Number.isInteger(input.precomputedMediaIntegrity.byteLength) &&
       input.precomputedMediaIntegrity.byteLength > 0 &&
       typeof input.precomputedMediaIntegrity.sha256 === "string" &&
-      input.precomputedMediaIntegrity.sha256.length === 64;
+      /^[a-f0-9]{64}$/i.test(input.precomputedMediaIntegrity.sha256);
 
     await input.mediaSource.iterateMediaChunks(
       input.sessionId,
@@ -212,14 +212,15 @@ export async function writeEvidenceArchive(input: {
           record.chunk.byteLength === 0
         )
           return;
+        const bytes = new Uint8Array(record.chunk);
         if (!mediaEntry) {
           const isMp4 =
             record.mimeType?.includes("mp4") ||
-            (record.chunk.byteLength >= 8 &&
-              new Uint8Array(record.chunk)[4] === 0x66 && // 'f'
-              new Uint8Array(record.chunk)[5] === 0x74 && // 't'
-              new Uint8Array(record.chunk)[6] === 0x79 && // 'y'
-              new Uint8Array(record.chunk)[7] === 0x70); // 'p' ('ftyp' box)
+            (bytes.byteLength >= 8 &&
+              bytes[4] === 0x66 && // 'f'
+              bytes[5] === 0x74 && // 't'
+              bytes[6] === 0x79 && // 'y'
+              bytes[7] === 0x70); // 'p' ('ftyp' box)
           mediaFilename = isMp4
             ? "media/recording.mp4"
             : "media/recording.webm";
@@ -230,7 +231,6 @@ export async function writeEvidenceArchive(input: {
             mediaHash = new Sha256();
           }
         }
-        const bytes = new Uint8Array(record.chunk);
         mediaEntry.push(bytes, false); // 非末片，暂不结束条目
         mediaHash?.update(bytes);
         mediaBytes += bytes.byteLength;
@@ -345,23 +345,22 @@ export async function writeEvidenceArchive(input: {
     };
     progress.stage4Metrics = stage4Metrics;
 
-    DevProfiler.printSummaryTable("ZIP 导出流水线分析报告", perfMetrics, {
+    const summaryStats = {
       总写入字节: `${(progress.bytesWritten / (1024 * 1024)).toFixed(2)} MB`,
       写入条目数: progress.entriesWritten,
       整体封包吞吐: `${overallThroughputMBps.toFixed(2)} MB/s`,
       体积压缩比: `${(compressionRatio * 100).toFixed(1)}%`,
       流水线总耗时: `${packTotalMs.toFixed(2)} ms`,
-    });
+    };
+    DevProfiler.printSummaryTable(
+      "ZIP 导出流水线分析报告",
+      perfMetrics,
+      summaryStats
+    );
     const perfReport = DevProfiler.buildSummaryReport(
       "ZIP 导出流水线分析报告",
       perfMetrics,
-      {
-        总写入字节: `${(progress.bytesWritten / (1024 * 1024)).toFixed(2)} MB`,
-        写入条目数: progress.entriesWritten,
-        整体封包吞吐: `${overallThroughputMBps.toFixed(2)} MB/s`,
-        体积压缩比: `${(compressionRatio * 100).toFixed(1)}%`,
-        流水线总耗时: `${packTotalMs.toFixed(2)} ms`,
-      }
+      summaryStats
     );
     input.onPerfReport?.(perfReport);
 

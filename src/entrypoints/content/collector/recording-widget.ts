@@ -5,9 +5,13 @@ import {
   isMobileEmulationViewport,
   syncMobileEmulationAttribute,
   observeMobileEmulationMode,
-  type ViewportMetrics,
 } from "../../../shared/ui/mobile-emulation-mode.ts";
-import { buildWidgetRootHtml } from "./widget/templates.ts";
+import type { RecordingHealthInfo } from "../../../shared/protocol";
+import {
+  buildWidgetRootHtml,
+  createOverlayHost,
+  type WidgetContext,
+} from "./widget/templates.ts";
 import {
   WidgetGuideBubbleController,
   showWidgetToast,
@@ -17,18 +21,14 @@ import { WidgetMobileMenuController } from "./widget/mobile-menu.ts";
 import { WidgetPositionController } from "./widget/position-controller.ts";
 
 export type { ToastAction };
-
 export type WidgetClickInfo = {
   clickTimestamp?: number;
   clickEpochMs?: number;
   exportMode?: "ai" | "ticket";
 };
-
 export type WidgetCallbacks = {
   onStop(info?: WidgetClickInfo): void;
-  /** 点击"标记问题"时触发；anchor 为鼠标点击坐标（用于速记卡就近定位）。 */
   onMarkIssue(anchor?: { x: number; y: number }): void;
-  /** 二次确认后触发放弃并删除本次录制。 */
   onDiscard?(): void;
   isPaused?(): boolean;
   getStartedAtEpochMs(): number;
@@ -37,167 +37,126 @@ export type WidgetCallbacks = {
   getSessionId?(): string | undefined;
   isMac?: boolean;
 };
-
-export type WidgetOptions = {
-  isMac?: boolean;
+export type WidgetOptions = { isMac?: boolean };
+const cancelTimer = (id?: number): undefined => {
+  if (id) window.clearTimeout(id);
+  return undefined;
 };
 
 export class RecordingWidget {
-  private container: HTMLDivElement | undefined;
-  private timerInterval: number | undefined;
-  private autoCollapseTimer: number | undefined;
-  private isHovering = false;
-  private isManuallyCollapsed = false;
-  private cleanupCollapseListeners?: () => void;
-  private _isSaving = false;
-  private _isClosing = false;
-  private isConfirmingDiscard = false;
-  private discardConfirmTimer: number | undefined;
-  private closeTimer?: number;
-  private closePromise?: Promise<void>;
-  private closeResolve?: () => void;
+  private readonly ctx: WidgetContext;
   private readonly callbacks: WidgetCallbacks;
-  private isMac: boolean;
-  shortcutKeyText!: string;
-  stopShortcutKeyText!: string;
-
-  // 移动仿真态属性与状态
-  private isMobileMode = false;
-  private isSuppressedForSubflow = false;
-  private cleanupMobileModeObserver?: () => void;
-  private currentHealthMessage?: string;
-  private isSelectingIssue = false;
-
   private readonly positionController: WidgetPositionController;
   private readonly mobileMenuController: WidgetMobileMenuController;
   private readonly guideBubbleController: WidgetGuideBubbleController;
 
-  // 保留供单测核验拖拽生命周期状态
-  private get isDragging(): boolean {
-    return this.positionController.getIsDragging();
-  }
+  private isMac: boolean;
+  private isHovering = false;
+  private timerInterval?: number;
+  private autoCollapseTimer?: number;
+  private discardConfirmTimer?: number;
+  private closeTimer?: number;
+  private closePromise?: Promise<void>;
+  private closeResolve?: () => void;
+  private cleanupCollapseListeners?: () => void;
+  private cleanupMobileModeObserver?: () => void;
 
+  get shortcutKeyText(): string {
+    return this.ctx.shortcutKeyText;
+  }
+  get stopShortcutKeyText(): string {
+    return this.ctx.stopShortcutKeyText;
+  }
+  get isSaving(): boolean {
+    return this.ctx.isSaving;
+  }
+  get isClosing(): boolean {
+    return this.ctx.isClosing;
+  }
+  private get container(): HTMLDivElement | undefined {
+    return this.ctx.container;
+  }
+  private get isDragging(): boolean {
+    return this.ctx.isDragging;
+  }
   private get cleanupDragListeners(): (() => void) | undefined {
     return this.positionController.getCleanupDragListeners();
   }
 
-  get isSaving(): boolean {
-    return this._isSaving;
-  }
-
-  get isClosing(): boolean {
-    return this._isClosing;
-  }
-
   constructor(callbacks: WidgetCallbacks, options?: WidgetOptions) {
     this.callbacks = callbacks;
-    const explicitIsMac = options?.isMac ?? callbacks.isMac;
+    const explicit = options?.isMac ?? callbacks.isMac;
     this.isMac =
-      explicitIsMac !== undefined
-        ? Boolean(explicitIsMac)
+      explicit !== undefined
+        ? Boolean(explicit)
         : typeof navigator !== "undefined" &&
-          Boolean(
-            /(Mac|iPhone|iPod|iPad)/i.test(
-              navigator.platform || navigator.userAgent
-            )
+          /(Mac|iPhone|iPod|iPad)/i.test(
+            navigator.platform || navigator.userAgent
           );
+
+    this.ctx = {
+      isMobileMode: false,
+      isSaving: false,
+      isClosing: false,
+      isSuppressed: false,
+      isSelectingIssue: false,
+      isConfirmingDiscard: false,
+      isDragging: false,
+      mobileEdge: "right",
+      mobileYRatio: 0.62,
+      shortcutKeyText: "",
+      stopShortcutKeyText: "",
+      getSessionId: () => this.callbacks.getSessionId?.(),
+      getFormattedTimerText: () =>
+        formatRecordingTimer(
+          Date.now() -
+            this.callbacks.getStartedAtEpochMs() -
+            (this.callbacks.getPausedDurationMs?.() ?? 0)
+        ),
+      onStop: (exportMode, clickTimestamp, clickEpochMs) =>
+        this.callbacks.onStop({ clickTimestamp, clickEpochMs, exportMode }),
+      onMarkIssue: (anchor) => this.callbacks.onMarkIssue(anchor),
+      onDiscard: () => this.callbacks.onDiscard?.(),
+      startDiscardConfirm: () => this.startDiscardConfirmTimer(),
+      resetDiscardConfirm: () => this.resetDiscardConfirm(),
+    };
     this.syncShortcutTexts();
 
-    this.positionController = new WidgetPositionController({
-      getContainer: () => this.container,
-      isMobileMode: () => this.isMobileMode,
-      isSaving: () => this._isSaving,
-      isClosing: () => this._isClosing,
-      isSuppressedForSubflow: () => this.isSuppressedForSubflow,
-      getSessionId: () => this.callbacks.getSessionId?.(),
-      onResetDiscardConfirm: () => this.resetDiscardConfirm(),
-      onPcDragStart: () => {
-        this.isManuallyCollapsed = false;
-        if (this.autoCollapseTimer) {
-          window.clearTimeout(this.autoCollapseTimer);
-          this.autoCollapseTimer = undefined;
-        }
-        this.container?.classList.remove("__wbr_collapsed__");
-        this.syncCollapseToggleState();
-      },
-      onPcDragMove: (root) => {
-        this.guideBubbleController.syncPosition(root);
-      },
-      onPcDragEnd: () => {
-        this.resetCollapseTimer();
-      },
-      onMobileDragStart: () => {
-        this.mobileMenuController.close();
-      },
-      onMobileTap: () => {
-        this.mobileMenuController.toggle();
-      },
+    this.positionController = new WidgetPositionController(this.ctx, {
+      onPcDragStart: () => this.keepExpanded(),
+      onPcDragMove: (root) => this.guideBubbleController.syncPosition(root),
+      onPcDragEnd: () => this.resetCollapseTimer(),
+      onMobileDragStart: () => this.mobileMenuController.close(),
+      onMobileTap: () => this.mobileMenuController.toggle(),
       onMobileEdgeApplied: (edge) => {
         this.mobileMenuController.updateDockButton(edge);
         this.mobileMenuController.reposition();
       },
       onViewportResized: (root, isMobile) => {
-        if (isMobile) {
-          this.mobileMenuController.reposition();
-        }
+        if (isMobile) this.mobileMenuController.reposition();
         this.guideBubbleController.syncPosition(root);
       },
-      onMobileIdleTouch: () => {
-        this.mobileMenuController.resetIdleTimer();
-      },
+      onMobileIdleTouch: () => this.mobileMenuController.resetIdleTimer(),
     });
-
-    this.mobileMenuController = new WidgetMobileMenuController({
-      getContainer: () => this.container,
-      isMobileMode: () => this.isMobileMode,
-      isDragging: () => this.positionController.getIsDragging(),
-      isSaving: () => this._isSaving,
-      isClosing: () => this._isClosing,
-      isSelectingIssue: () => this.isSelectingIssue,
-      isConfirmingDiscard: () => this.isConfirmingDiscard,
-      getMobileEdge: () => this.positionController.getMobileEdge(),
-      getMobileYRatio: () => this.positionController.getMobileYRatio(),
-      getShortcutKeyText: () => this.shortcutKeyText,
-      getStopShortcutKeyText: () => this.stopShortcutKeyText,
-      getFormattedTimerText: () => this.getFormattedTimerText(),
-      getCurrentHealthMessage: () => this.currentHealthMessage,
-      onToggleDock: (nextEdge, yRatio) => {
-        this.positionController.setMobileEdgeAndY(nextEdge, yRatio);
-      },
-      onMarkIssue: () => {
-        this.callbacks.onMarkIssue();
-      },
-      onStop: (exportMode, clickTimestamp, clickEpochMs) => {
-        this.callbacks.onStop({ clickTimestamp, clickEpochMs, exportMode });
-      },
-      onDiscard: () => {
-        this.callbacks.onDiscard?.();
-      },
-      onStartDiscardConfirm: (onTimeout) => {
-        this.isConfirmingDiscard = true;
-        if (this.discardConfirmTimer) {
-          window.clearTimeout(this.discardConfirmTimer);
-        }
-        this.discardConfirmTimer = window.setTimeout(onTimeout, 3000);
-      },
-      onResetDiscardConfirm: () => {
-        this.resetDiscardConfirm();
-      },
-    });
-
-    this.guideBubbleController = new WidgetGuideBubbleController({
-      isMobileMode: () => this.isMobileMode,
-      getMobileEdge: () => this.positionController.getMobileEdge(),
-      isSuppressedForSubflow: () => this.isSuppressedForSubflow,
-      getShortcutKeyText: () => this.shortcutKeyText,
-      onKeepExpanded: () => this.keepExpanded(),
-      onResetCollapseTimer: () => this.resetCollapseTimer(),
-    });
+    this.mobileMenuController = new WidgetMobileMenuController(
+      this.ctx,
+      (e, y) => this.positionController.setMobileEdgeAndY(e, y)
+    );
+    this.guideBubbleController = new WidgetGuideBubbleController(
+      this.ctx,
+      () => this.keepExpanded(),
+      () => this.resetCollapseTimer()
+    );
   }
 
   private syncShortcutTexts(): void {
-    this.shortcutKeyText = this.isMac ? "⌥S" : "Alt+S";
-    this.stopShortcutKeyText = this.isMac ? "⇧⌘Y" : "Ctrl+Shift+Y";
+    this.ctx.shortcutKeyText = this.isMac ? "⌥S" : "Alt+S";
+    this.ctx.stopShortcutKeyText = this.isMac ? "⇧⌘Y" : "Ctrl+Shift+Y";
+  }
+
+  private syncLayout(root: HTMLElement, isMobile: boolean): void {
+    root.setAttribute("data-layout", isMobile ? "mobile" : "desktop");
+    syncMobileEmulationAttribute(root, isMobile);
   }
 
   setIsMac(isMac: boolean): void {
@@ -205,700 +164,481 @@ export class RecordingWidget {
     this.syncShortcutTexts();
     this.updateLanguage();
   }
+  resetPosition(): void {
+    this.positionController.resetPosition();
+  }
 
-  private isCoarseOrNoHoverPointer(): boolean {
+  private isCoarsePointer(): boolean {
     try {
-      return (
+      return Boolean(
         typeof window !== "undefined" &&
         typeof window.matchMedia === "function" &&
-        Boolean(window.matchMedia("(hover: none), (pointer: coarse)")?.matches)
+        window.matchMedia("(hover: none), (pointer: coarse)")?.matches
       );
     } catch {
       return false;
     }
   }
 
-  /**
-   * 子流程互斥隐身（仅在移动仿真态生效）。
-   * 进入 SelectionOverlay、ExpectedCaptureCard、IssueEditor 或区域截图时成对调用。
-   */
   setSuppressedForSubflow(suppressed: boolean): void {
-    this.isSuppressedForSubflow = Boolean(suppressed);
-    if (!this.container) return;
-    if (this.isSuppressedForSubflow) {
-      if (this.isMobileMode) {
+    this.ctx.isSuppressed = Boolean(suppressed);
+    const root = this.ctx.container;
+    if (!root) return;
+    if (this.ctx.isSuppressed) {
+      if (this.ctx.isMobileMode) {
         this.mobileMenuController.close();
-        this.container.setAttribute("data-wbr-suppressed", "true");
-        this.guideBubbleController.setHiddenForSubflow(true, this.container);
+        root.setAttribute("data-wbr-suppressed", "true");
+        this.guideBubbleController.setHiddenForSubflow(true, root);
       }
     } else {
-      this.container.removeAttribute?.("data-wbr-suppressed");
-      this.guideBubbleController.setHiddenForSubflow(false, this.container);
+      root.removeAttribute?.("data-wbr-suppressed");
+      this.guideBubbleController.setHiddenForSubflow(false, root);
     }
-  }
-
-  /**
-   * 新录制会话开始时调用：清除已保存的拖拽位置，挂件回到默认位置。
-   */
-  resetPosition(): void {
-    this.positionController.resetPosition();
   }
 
   private handleModeChange(isMobile: boolean): void {
-    if (!this.container) return;
+    const root = this.ctx.container;
+    if (!root) return;
     if (isMobile) {
-      if (this.autoCollapseTimer) {
-        window.clearTimeout(this.autoCollapseTimer);
-        this.autoCollapseTimer = undefined;
-      }
-      this.container.classList.remove("__wbr_collapsed__");
-      if (this.isSuppressedForSubflow) {
-        this.container.setAttribute("data-wbr-suppressed", "true");
-      }
-      this.positionController.restoreMobileSavedPosition(this.container);
-      this.positionController.applyMobilePillPosition(this.container);
+      this.clearAutoCollapseTimer();
+      root.classList.remove("__wbr_collapsed__");
+      if (this.ctx.isSuppressed)
+        root.setAttribute("data-wbr-suppressed", "true");
+      this.positionController.restorePosition(root);
+      this.positionController.applyMobilePillPosition(root);
       this.mobileMenuController.resetIdleTimer();
-      this.guideBubbleController.syncPosition(this.container);
     } else {
       this.mobileMenuController.close();
-      this.container.removeAttribute?.("data-wbr-suppressed");
-      this.container.removeAttribute?.("data-wbr-edge");
-      this.container.classList.remove("__wbr_idle_dim__");
+      root.removeAttribute?.("data-wbr-suppressed");
+      root.removeAttribute?.("data-wbr-edge");
+      root.classList.remove("__wbr_idle_dim__");
       this.mobileMenuController.clearIdleTimer();
-      // 切换回 PC 桌面端：先彻底清除移动仿真态写入的 inline 坐标样式，恢复默认 CSS 定位（bottom: 24px; right: 24px;）
-      this.container.style?.removeProperty?.("top");
-      this.container.style?.removeProperty?.("bottom");
-      this.container.style?.removeProperty?.("left");
-      this.container.style?.removeProperty?.("right");
-
-      this.positionController.restoreSavedPosition(this.container);
+      for (const prop of ["top", "bottom", "left", "right"])
+        root.style?.removeProperty?.(prop);
+      this.positionController.restorePosition(root);
       this.resetCollapseTimer();
-      this.guideBubbleController.syncPosition(this.container);
     }
-  }
-
-  private getFormattedTimerText(): string {
-    const startTime = this.callbacks.getStartedAtEpochMs();
-    const pausedDurationMs = this.callbacks.getPausedDurationMs?.() ?? 0;
-    return formatRecordingTimer(Date.now() - startTime - pausedDurationMs);
+    this.guideBubbleController.syncPosition(root);
   }
 
   mount(): void {
-    if (this._isClosing) {
-      this.unmount();
-    }
-    if (this.container || window.top !== window) return;
-    const root = document.createElement("div");
-    root.id = "__wbr_recording_widget__";
-    root.className = "__wbr_recording_widget__";
-    root.setAttribute("data-wbr-ignore", "true");
-    root.innerHTML = buildWidgetRootHtml({
-      shortcutKeyText: this.shortcutKeyText,
-      stopShortcutKeyText: this.stopShortcutKeyText,
-    });
+    if (this.ctx.isClosing) this.unmount();
+    if (this.ctx.container || window.top !== window) return;
+
+    const { host: root, root: renderRoot } = createOverlayHost(
+      "__wbr_recording_widget__",
+      buildWidgetRootHtml({
+        shortcutKeyText: this.ctx.shortcutKeyText,
+        stopShortcutKeyText: this.ctx.stopShortcutKeyText,
+      })
+    );
 
     const attach = () => {
-      if (document.body) {
-        document.body.appendChild(root);
-        this.container = root;
+      if (!document.body) {
+        window.addEventListener("DOMContentLoaded", attach, { once: true });
+        return;
+      }
+      document.body.appendChild(root);
+      this.ctx.container = root;
+      this.ctx.renderRoot = renderRoot;
+      this.ctx.isMobileMode = isMobileEmulationViewport(window);
+      this.syncLayout(root, this.ctx.isMobileMode);
 
-        // 判定当前视口是否属于移动端仿真模式
-        this.isMobileMode = isMobileEmulationViewport(window);
-        syncMobileEmulationAttribute(root, this.isMobileMode);
+      if (this.ctx.isMobileMode) {
+        if (this.ctx.isSuppressed)
+          root.setAttribute("data-wbr-suppressed", "true");
+        this.positionController.restorePosition(root);
+        this.positionController.applyMobilePillPosition(root);
+        this.mobileMenuController.resetIdleTimer();
+      } else {
+        this.positionController.restorePosition(root);
+        this.resetCollapseTimer();
+      }
 
-        if (this.isMobileMode) {
-          if (this.isSuppressedForSubflow) {
-            root.setAttribute("data-wbr-suppressed", "true");
-          }
-          this.positionController.restoreMobileSavedPosition(root);
-          this.positionController.applyMobilePillPosition(root);
-          this.mobileMenuController.resetIdleTimer();
-        } else {
-          // PC 桌面端恢复本会话内已保存的拖拽位置（若有）
-          this.positionController.restoreSavedPosition(root);
-          this.resetCollapseTimer();
+      const bindBtn = (
+        sel: string,
+        fn: (e: Event, btn: HTMLButtonElement) => void
+      ) => {
+        const btn = renderRoot.querySelector<HTMLButtonElement>(sel);
+        btn?.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            if (!this.ctx.isSaving && !this.ctx.isClosing) fn(e, btn);
+          },
+          true
+        );
+      };
+      bindBtn("#__wbr_ticket_btn__", () => {
+        this.resetDiscardConfirm();
+        this.ctx.onStop("ticket", performance.now(), getEpochTimestampMs());
+      });
+      bindBtn("#__wbr_stop_btn__", () => {
+        this.resetDiscardConfirm();
+        this.ctx.onStop("ai", performance.now(), getEpochTimestampMs());
+      });
+      bindBtn("#__wbr_issue_btn__", (e) => {
+        this.resetDiscardConfirm();
+        const me = e as MouseEvent;
+        this.ctx.onMarkIssue({ x: me.clientX, y: me.clientY });
+      });
+      bindBtn("#__wbr_discard_btn__", (_e, btn) => {
+        if (!this.ctx.isConfirmingDiscard) {
+          btn.classList?.add("__wbr_confirming__");
+          btn.textContent = t("confirmDiscard");
+          this.startDiscardConfirmTimer();
+          return;
         }
+        this.resetDiscardConfirm();
+        this.ctx.onDiscard();
+      });
 
-        const ticketBtn = root.querySelector("#__wbr_ticket_btn__");
-        ticketBtn?.addEventListener(
-          "click",
-          (e) => {
-            e.stopPropagation();
-            e.preventDefault();
-            if (this._isSaving || this._isClosing) return;
-            this.resetDiscardConfirm();
-            const clickTimestamp = performance.now();
-            const clickEpochMs = getEpochTimestampMs();
-            this.callbacks.onStop({
-              clickTimestamp,
-              clickEpochMs,
-              exportMode: "ticket",
-            });
-          },
-          true
-        );
+      this.positionController.bindInteractions(root, renderRoot);
+      this.cleanupMobileModeObserver = observeMobileEmulationMode(
+        (isMobile) => {
+          if (this.ctx.isClosing || !this.ctx.container) return;
+          const changed = this.ctx.isMobileMode !== isMobile;
+          this.ctx.isMobileMode = isMobile;
+          this.syncLayout(this.ctx.container, isMobile);
+          if (changed) this.handleModeChange(isMobile);
+          else this.positionController.handleViewportResize(this.ctx.container);
+        }
+      );
 
-        const stopBtn = root.querySelector("#__wbr_stop_btn__");
-        stopBtn?.addEventListener(
-          "click",
-          (e) => {
-            e.stopPropagation();
-            e.preventDefault();
-            if (this._isSaving || this._isClosing) return;
-            this.resetDiscardConfirm();
-            const clickTimestamp = performance.now();
-            const clickEpochMs = getEpochTimestampMs();
-            this.callbacks.onStop({
-              clickTimestamp,
-              clickEpochMs,
-              exportMode: "ai",
-            });
-          },
-          true
-        );
-
-        const issueBtn = root.querySelector("#__wbr_issue_btn__");
-        issueBtn?.addEventListener(
-          "click",
-          (e: Event) => {
-            e.stopPropagation();
-            e.preventDefault();
-            if (this._isSaving || this._isClosing) return;
-            this.resetDiscardConfirm();
-            const me = e as MouseEvent;
-            this.callbacks.onMarkIssue({ x: me.clientX, y: me.clientY });
-          },
-          true
-        );
-
-        const discardBtn = root.querySelector<HTMLButtonElement>(
-          "#__wbr_discard_btn__"
-        );
-        discardBtn?.addEventListener(
-          "click",
-          (e) => {
-            e.stopPropagation();
-            e.preventDefault();
-            if (this._isSaving || this._isClosing) return;
-            if (!this.isConfirmingDiscard) {
-              this.isConfirmingDiscard = true;
-              discardBtn.classList?.add("__wbr_confirming__");
-              discardBtn.textContent = t("confirmDiscard");
-              if (this.discardConfirmTimer) {
-                window.clearTimeout(this.discardConfirmTimer);
-              }
-              this.discardConfirmTimer = window.setTimeout(() => {
-                this.resetDiscardConfirm();
-              }, 3000);
-              return;
-            }
-            this.resetDiscardConfirm();
-            this.callbacks.onDiscard?.();
-          },
-          true
-        );
-
-        const collapseToggleBtn = root.querySelector<HTMLButtonElement>(
-          "#__wbr_collapse_toggle_btn__"
-        );
-        collapseToggleBtn?.addEventListener(
-          "click",
-          (e) => {
-            e.stopPropagation();
-            e.preventDefault();
-            if (this._isSaving || this._isClosing) return;
-            this.toggleManualCollapse();
-          },
-          true
-        );
-
-        this.positionController.bindInteractions(root);
-
-        this.cleanupMobileModeObserver = observeMobileEmulationMode(
-          (isMobile: boolean, metrics: ViewportMetrics) => {
-            if (this._isClosing || !this.container) return;
-            const modeChanged = this.isMobileMode !== isMobile;
-            this.isMobileMode = isMobile;
-            syncMobileEmulationAttribute(this.container, isMobile);
-            if (modeChanged) {
-              this.handleModeChange(isMobile);
-            } else {
-              this.positionController.handleViewportResize(
-                this.container,
-                metrics
-              );
-            }
-          }
-        );
-
-        // PC 自动折叠逻辑（移动端不执行）
-        const onMouseEnter = () => {
-          if (this._isSaving || this._isClosing || this.isMobileMode) return;
-          if (this.isCoarseOrNoHoverPointer() || this.isManuallyCollapsed) {
-            return;
-          }
+      const canHover = () =>
+        !this.ctx.isSaving &&
+        !this.ctx.isClosing &&
+        !this.ctx.isMobileMode &&
+        !this.isCoarsePointer();
+      const onEnter = () => {
+        if (canHover()) {
           this.isHovering = true;
           this.keepExpanded();
-        };
-        const onMouseMove = () => {
-          if (this._isSaving || this._isClosing || this.isMobileMode) return;
-          if (this.isCoarseOrNoHoverPointer() || this.isManuallyCollapsed) {
-            return;
-          }
-          this.keepExpanded();
-        };
-        const onFocusIn = () => {
-          if (this._isSaving || this._isClosing || this.isMobileMode) return;
-          if (this.isManuallyCollapsed) return;
-          if (this.isHovering) {
-            this.keepExpanded();
-          } else {
-            this.resetCollapseTimer();
-          }
-        };
-
-        root.addEventListener("mouseenter", onMouseEnter);
-        root.addEventListener("mousemove", onMouseMove);
-        root.addEventListener("focusin", onFocusIn);
-
-        const onMouseLeave = () => {
-          if (this._isSaving || this._isClosing || this.isMobileMode) return;
-          this.isHovering = false;
-          if (this.isCoarseOrNoHoverPointer() || this.isManuallyCollapsed) {
-            return;
-          }
-          if (this.autoCollapseTimer) {
-            window.clearTimeout(this.autoCollapseTimer);
-          }
-          if (!this.isDragging) {
-            this.autoCollapseTimer = window.setTimeout(() => {
-              if (
-                this.container &&
-                !this.isDragging &&
-                !this._isSaving &&
-                !this.isMobileMode
-              ) {
-                this.resetDiscardConfirm();
-                this.container.classList.add("__wbr_collapsed__");
-                this.syncCollapseToggleState();
-              }
-            }, 1500);
-          }
-        };
-
-        root.addEventListener("mouseleave", onMouseLeave);
-
-        this.cleanupCollapseListeners = () => {
-          root.removeEventListener("mouseenter", onMouseEnter);
-          root.removeEventListener("mousemove", onMouseMove);
-          root.removeEventListener("focusin", onFocusIn);
-          root.removeEventListener("mouseleave", onMouseLeave);
-        };
-
-        this.isManuallyCollapsed = false;
-        if (!this.isMobileMode) {
-          this.resetCollapseTimer();
         }
+      };
+      const onMove = () => {
+        if (canHover()) this.keepExpanded();
+      };
+      const onFocus = () => {
+        if (
+          !this.ctx.isSaving &&
+          !this.ctx.isClosing &&
+          !this.ctx.isMobileMode
+        ) {
+          if (this.isHovering) this.keepExpanded();
+          else this.resetCollapseTimer();
+        }
+      };
+      const onLeave = () => {
+        if (
+          !this.ctx.isSaving &&
+          !this.ctx.isClosing &&
+          !this.ctx.isMobileMode
+        ) {
+          this.isHovering = false;
+          if (!this.isCoarsePointer()) this.scheduleAutoCollapse();
+        }
+      };
+      root.addEventListener("mouseenter", onEnter);
+      root.addEventListener("mousemove", onMove);
+      root.addEventListener("focusin", onFocus);
+      root.addEventListener("mouseleave", onLeave);
+      this.cleanupCollapseListeners = () => {
+        root.removeEventListener("mouseenter", onEnter);
+        root.removeEventListener("mousemove", onMove);
+        root.removeEventListener("focusin", onFocus);
+        root.removeEventListener("mouseleave", onLeave);
+      };
 
-        this.setIssueSelecting(false);
-        this.updateLanguage();
-        this.syncCollapseToggleState();
-
-        this.refreshTimerDisplay();
-        this.timerInterval = window.setInterval(
-          () => this.refreshTimerDisplay(),
-          1000
-        );
-
-        void this.guideBubbleController.checkAndShowInitial(root);
-      } else {
-        window.addEventListener("DOMContentLoaded", attach, { once: true });
-      }
+      if (!this.ctx.isMobileMode) this.resetCollapseTimer();
+      this.setIssueSelecting(false);
+      this.updateLanguage();
+      this.refreshTimerDisplay();
+      this.timerInterval = window.setInterval(
+        () => this.refreshTimerDisplay(),
+        1000
+      );
+      void this.guideBubbleController.checkAndShowInitial(root);
     };
     attach();
   }
 
-  private syncCollapseToggleState(): void {
-    const toggleBtn = this.container?.querySelector<HTMLButtonElement>(
-      "#__wbr_collapse_toggle_btn__"
-    );
-    if (!toggleBtn || !this.container) return;
-    const isCollapsed = this.container.classList.contains("__wbr_collapsed__");
-    const tooltip = isCollapsed
-      ? t("widgetExpandTooltip")
-      : t("widgetCollapseTooltip");
-    toggleBtn.textContent = isCollapsed ? "▴" : "▾";
-    toggleBtn.title = tooltip;
-    toggleBtn.setAttribute?.("aria-label", tooltip);
-    toggleBtn.setAttribute?.("aria-expanded", isCollapsed ? "false" : "true");
+  private clearAutoCollapseTimer(): void {
+    this.autoCollapseTimer = cancelTimer(this.autoCollapseTimer);
   }
 
-  private toggleManualCollapse(): void {
-    if (!this.container || this._isSaving || this._isClosing) return;
-    const isCollapsed = this.container.classList.contains("__wbr_collapsed__");
-    if (isCollapsed) {
-      this.isManuallyCollapsed = false;
-      this.container.classList.remove("__wbr_collapsed__");
-      this.syncCollapseToggleState();
-      this.positionController.applyPosition(this.container, {
-        right: this.container.style.right,
-        top: this.container.style.top,
-      });
-      this.guideBubbleController.syncPosition(this.container);
-      this.resetCollapseTimer();
-    } else {
-      this.isManuallyCollapsed = true;
-      if (this.autoCollapseTimer) {
-        window.clearTimeout(this.autoCollapseTimer);
-        this.autoCollapseTimer = undefined;
+  private scheduleAutoCollapse(): void {
+    this.clearAutoCollapseTimer();
+    if (this.ctx.isDragging || this.isHovering) return;
+    this.autoCollapseTimer = window.setTimeout(() => {
+      if (
+        this.ctx.container &&
+        !this.ctx.isDragging &&
+        !this.ctx.isSaving &&
+        !this.ctx.isMobileMode
+      ) {
+        this.resetDiscardConfirm();
+        this.ctx.container.classList.add("__wbr_collapsed__");
       }
-      this.resetDiscardConfirm();
-      this.container.classList.add("__wbr_collapsed__");
-      this.syncCollapseToggleState();
-      this.guideBubbleController.syncPosition(this.container);
-    }
+    }, 1500);
   }
 
   private resetCollapseTimer(): void {
-    if (this._isSaving || this.isMobileMode) return;
+    if (this.ctx.isSaving || this.ctx.isMobileMode) return;
     if (this.guideBubbleController.isShowing()) {
       this.keepExpanded();
       return;
     }
-    if (this.autoCollapseTimer) {
-      window.clearTimeout(this.autoCollapseTimer);
-      this.autoCollapseTimer = undefined;
-    }
-    if (this.isManuallyCollapsed) {
-      return;
-    }
-    if (this.container) {
-      this.container.classList.remove("__wbr_collapsed__");
-      this.syncCollapseToggleState();
-    }
-    if (this.isCoarseOrNoHoverPointer()) {
-      return;
-    }
-    if (!this.isDragging && !this.isHovering) {
-      this.autoCollapseTimer = window.setTimeout(() => {
-        if (
-          this.container &&
-          !this.isDragging &&
-          !this._isSaving &&
-          !this.isMobileMode
-        ) {
-          this.resetDiscardConfirm();
-          this.container.classList.add("__wbr_collapsed__");
-          this.syncCollapseToggleState();
-        }
-      }, 1500);
-    }
+    this.clearAutoCollapseTimer();
+    this.ctx.container?.classList.remove("__wbr_collapsed__");
+    if (!this.isCoarsePointer()) this.scheduleAutoCollapse();
+  }
+
+  private keepExpanded(): void {
+    this.clearAutoCollapseTimer();
+    this.ctx.container?.classList.remove("__wbr_collapsed__");
+  }
+
+  private startDiscardConfirmTimer(): void {
+    this.ctx.isConfirmingDiscard = true;
+    this.discardConfirmTimer = cancelTimer(this.discardConfirmTimer);
+    this.discardConfirmTimer = window.setTimeout(
+      () => this.resetDiscardConfirm(),
+      3000
+    );
   }
 
   private resetDiscardConfirm(): void {
-    if (this.discardConfirmTimer) {
-      window.clearTimeout(this.discardConfirmTimer);
-      this.discardConfirmTimer = undefined;
-    }
-    if (!this.isConfirmingDiscard) return;
-    this.isConfirmingDiscard = false;
-    const discardBtn = this.container?.querySelector<HTMLButtonElement>(
+    this.discardConfirmTimer = cancelTimer(this.discardConfirmTimer);
+    if (!this.ctx.isConfirmingDiscard) return;
+    this.ctx.isConfirmingDiscard = false;
+    const btn = this.ctx.renderRoot?.querySelector<HTMLButtonElement>(
       "#__wbr_discard_btn__"
     );
-    if (discardBtn) {
-      discardBtn.classList?.remove("__wbr_confirming__");
-      discardBtn.textContent = t("discardRecording");
+    if (btn) {
+      btn.classList?.remove("__wbr_confirming__");
+      btn.textContent = t("discardRecording");
     }
     this.mobileMenuController.resetDiscardConfirmUi();
   }
 
-  private keepExpanded(): void {
-    if (this.autoCollapseTimer) {
-      window.clearTimeout(this.autoCollapseTimer);
-      this.autoCollapseTimer = undefined;
-    }
-    if (this.container) {
-      this.container.classList.remove("__wbr_collapsed__");
-      this.syncCollapseToggleState();
-    }
-  }
-
-  /**
-   * 平滑淡出并卸载悬浮条挂件。
-   * 导出完成后展示 Toast 的同时触发，避免突然闪退消失。
-   */
   closeSmoothly(durationMs = 260): Promise<void> {
     if (this.closePromise) return this.closePromise;
-    if (!this.container) {
-      this.unmount();
-      return Promise.resolve();
-    }
-    const safeDuration = Number.isFinite(durationMs)
-      ? Math.max(0, durationMs)
-      : 260;
+    const safe = Number.isFinite(durationMs) ? Math.max(0, durationMs) : 260;
     if (
-      safeDuration <= 0 ||
+      !this.ctx.container ||
+      safe <= 0 ||
       (typeof document !== "undefined" && document.hidden)
     ) {
       this.unmount();
       return Promise.resolve();
     }
-    this._isClosing = true;
+    this.ctx.isClosing = true;
     this.mobileMenuController.close();
-    this.container.classList.add("__wbr_closing__");
+    this.ctx.container.classList.add("__wbr_closing__");
     this.closePromise = new Promise<void>((resolve) => {
       this.closeResolve = resolve;
-      this.closeTimer = window.setTimeout(() => {
-        this.finishClosing();
-      }, safeDuration);
+      this.closeTimer = window.setTimeout(() => this.unmount(), safe);
     });
     return this.closePromise;
   }
 
-  private finishClosing(): void {
-    if (this.closeTimer) {
-      window.clearTimeout(this.closeTimer);
-      this.closeTimer = undefined;
-    }
-    this.unmount();
-  }
-
   unmount(): void {
-    if (this.closeTimer) {
-      window.clearTimeout(this.closeTimer);
-      this.closeTimer = undefined;
-    }
+    this.closeTimer = cancelTimer(this.closeTimer);
     const resolve = this.closeResolve;
-    this.closeResolve = undefined;
-    this.closePromise = undefined;
-    this._isClosing = false;
-    this._isSaving = false;
-    this.isHovering = false;
-    this.isManuallyCollapsed = false;
-    this.isSelectingIssue = false;
+    this.closeResolve = this.closePromise = undefined;
+    this.ctx.isClosing =
+      this.ctx.isSaving =
+      this.ctx.isSelectingIssue =
+      this.isHovering =
+        false;
     this.resetDiscardConfirm();
-
     this.mobileMenuController.unmount();
-    if (this.cleanupMobileModeObserver) {
-      this.cleanupMobileModeObserver();
-      this.cleanupMobileModeObserver = undefined;
-    }
+    this.cleanupMobileModeObserver?.();
+    this.cleanupMobileModeObserver = undefined;
     this.positionController.teardown();
     this.guideBubbleController.unmount();
     if (this.timerInterval) {
       clearInterval(this.timerInterval);
       this.timerInterval = undefined;
     }
-    if (this.autoCollapseTimer) {
-      window.clearTimeout(this.autoCollapseTimer);
-      this.autoCollapseTimer = undefined;
-    }
-    if (this.cleanupCollapseListeners) {
-      this.cleanupCollapseListeners();
-      this.cleanupCollapseListeners = undefined;
-    }
-    if (this.container) {
-      this.container.remove();
-      this.container = undefined;
-    }
+    this.clearAutoCollapseTimer();
+    this.cleanupCollapseListeners?.();
+    this.cleanupCollapseListeners = undefined;
+    this.ctx.container?.remove();
+    this.ctx.container = this.ctx.renderRoot = undefined;
     resolve?.();
   }
 
   setSavingState(saving: boolean, messageText?: string): void {
-    if (this._isClosing) return;
-    this._isSaving = saving;
+    if (this.ctx.isClosing) return;
+    this.ctx.isSaving = saving;
     if (this.timerInterval) {
       clearInterval(this.timerInterval);
       this.timerInterval = undefined;
     }
-    if (this.autoCollapseTimer) {
-      window.clearTimeout(this.autoCollapseTimer);
-      this.autoCollapseTimer = undefined;
-    }
+    this.clearAutoCollapseTimer();
     this.mobileMenuController.clearIdleTimer();
-    if (!this.container) return;
+    const root = this.ctx.container;
+    if (!root) return;
     if (saving) {
       this.mobileMenuController.close();
-      this.isHovering = false;
-      this.positionController.setIsDragging(false);
-      this.isManuallyCollapsed = false;
+      this.isHovering = this.ctx.isDragging = false;
       this.resetDiscardConfirm();
-      this.container.classList.remove("__wbr_collapsed__");
-      this.container.classList.remove("__wbr_idle_dim__");
-      this.container.classList.add("__wbr_saving__");
-      this.syncCollapseToggleState();
-      const display = this.container.querySelector("#__wbr_timer_display__");
-      if (display) {
+      root.classList.remove("__wbr_collapsed__");
+      root.classList.remove("__wbr_idle_dim__");
+      root.classList.add("__wbr_saving__");
+      const display = this.ctx.renderRoot?.querySelector(
+        "#__wbr_timer_display__"
+      );
+      if (display)
         display.innerHTML = `<span class="__wbr_spinner"></span>${messageText || t("saving")}`;
-      }
     } else {
-      this.container.classList.remove("__wbr_saving__");
+      root.classList.remove("__wbr_saving__");
       this.refreshTimerDisplay();
-      if (!this.timerInterval) {
-        this.timerInterval = window.setInterval(
-          () => this.refreshTimerDisplay(),
-          1000
-        );
-      }
-      if (this.isMobileMode) {
-        this.mobileMenuController.resetIdleTimer();
-      } else {
-        this.resetCollapseTimer();
-      }
+      this.timerInterval = window.setInterval(
+        () => this.refreshTimerDisplay(),
+        1000
+      );
+      if (this.ctx.isMobileMode) this.mobileMenuController.resetIdleTimer();
+      else this.resetCollapseTimer();
     }
   }
 
-  /**
-   * 刷新录制计时显示（mm:ss）。供 1s 计时器与 setSavingState(false) 恢复共用；
-   * 保存期间（_isSaving）不更新，避免覆盖 spinner 文案。
-   */
   private refreshTimerDisplay(): void {
-    if (this._isSaving) return;
-    const isPaused =
-      this.callbacks.isPaused?.() || this.callbacks.isIdlePaused();
-    this.updatePauseState(isPaused);
-
-    const timerText = this.getFormattedTimerText();
-    const display = this.container?.querySelector("#__wbr_timer_display__");
-    if (display) {
-      display.textContent = timerText;
-    }
-    this.mobileMenuController.updateTimerText(timerText);
+    if (this.ctx.isSaving) return;
+    this.updatePauseState(
+      Boolean(this.callbacks.isPaused?.() || this.callbacks.isIdlePaused())
+    );
+    const text = this.ctx.getFormattedTimerText();
+    const display = this.ctx.renderRoot?.querySelector(
+      "#__wbr_timer_display__"
+    );
+    if (display) display.textContent = text;
+    this.mobileMenuController.updateTimerText(text);
   }
 
   setIssueSelecting(selecting: boolean): void {
-    this.isSelectingIssue = selecting;
-    const button =
-      this.container?.querySelector<HTMLButtonElement>("#__wbr_issue_btn__");
-    if (button) {
-      button.disabled = selecting;
-      button.textContent = selecting
+    this.ctx.isSelectingIssue = selecting;
+    const btn =
+      this.ctx.renderRoot?.querySelector<HTMLButtonElement>(
+        "#__wbr_issue_btn__"
+      );
+    if (btn) {
+      btn.disabled = selecting;
+      btn.textContent = selecting
         ? t("selecting")
-        : `${t("markIssue")} (${this.shortcutKeyText})`;
-      button.style.opacity = selecting ? ".72" : "1";
+        : `${t("markIssue")} (${this.ctx.shortcutKeyText})`;
+      btn.style.opacity = selecting ? ".72" : "1";
     }
     this.mobileMenuController.setIssueSelecting(selecting);
   }
 
   updateLanguage(): void {
-    if (this._isClosing || this._isSaving || !this.container) return;
-    const handle =
-      this.container.querySelector<HTMLElement>(".__wbr_drag_handle");
+    if (this.ctx.isClosing || this.ctx.isSaving || !this.ctx.renderRoot) return;
+    const rr = this.ctx.renderRoot;
+    const handle = rr.querySelector<HTMLElement>(".__wbr_drag_handle");
     if (handle) handle.title = t("dragToMove");
-
-    const issueBtn =
-      this.container.querySelector<HTMLButtonElement>("#__wbr_issue_btn__");
-    if (issueBtn) {
-      issueBtn.title = t("widgetToolbarIssueTooltip", [this.shortcutKeyText]);
-      issueBtn.textContent = this.isSelectingIssue
-        ? t("selecting")
-        : `${t("markIssue")} (${this.shortcutKeyText})`;
+    const items: Array<[string, string, string]> = [
+      [
+        "#__wbr_issue_btn__",
+        t("widgetToolbarIssueTooltip", [this.ctx.shortcutKeyText]),
+        this.ctx.isSelectingIssue
+          ? t("selecting")
+          : `${t("markIssue")} (${this.ctx.shortcutKeyText})`,
+      ],
+      [
+        "#__wbr_ticket_btn__",
+        t("widgetToolbarTicketTooltip"),
+        t("createTicket"),
+      ],
+      [
+        "#__wbr_stop_btn__",
+        t("widgetToolbarStopTooltip", [this.ctx.stopShortcutKeyText]),
+        t("stopRecording"),
+      ],
+      [
+        "#__wbr_discard_btn__",
+        t("widgetToolbarDiscardTooltip"),
+        this.ctx.isConfirmingDiscard
+          ? t("confirmDiscard")
+          : t("discardRecording"),
+      ],
+    ];
+    for (const [sel, title, text] of items) {
+      const btn = rr.querySelector<HTMLButtonElement>(sel);
+      if (btn) {
+        btn.title = title;
+        btn.textContent = text;
+      }
     }
-
-    const ticketBtn = this.container.querySelector<HTMLButtonElement>(
-      "#__wbr_ticket_btn__"
-    );
-    if (ticketBtn) {
-      ticketBtn.title = t("widgetToolbarTicketTooltip");
-      ticketBtn.textContent = t("createTicket");
-    }
-
-    const stopBtn =
-      this.container.querySelector<HTMLButtonElement>("#__wbr_stop_btn__");
-    if (stopBtn) {
-      stopBtn.title = t("widgetToolbarStopTooltip", [this.stopShortcutKeyText]);
-      stopBtn.textContent = t("stopRecording");
-    }
-
-    const discardBtn = this.container.querySelector<HTMLButtonElement>(
-      "#__wbr_discard_btn__"
-    );
-    if (discardBtn) {
-      discardBtn.title = t("widgetToolbarDiscardTooltip");
-      discardBtn.textContent = this.isConfirmingDiscard
-        ? t("confirmDiscard")
-        : t("discardRecording");
-    }
-
-    this.syncCollapseToggleState();
     this.mobileMenuController.updateLanguage();
     this.guideBubbleController.updateLanguage();
   }
 
-  updatePauseState(paused: boolean): void {
-    if (this._isClosing || this._isSaving || !this.container) return;
-    const dot = this.container.querySelector<HTMLElement>(".__wbr_dot");
-    const recTag =
-      this.container.querySelector<HTMLElement>("[data-wbr-rec-tag]");
+  private applyStatusBadge(
+    color: string,
+    pulsing: boolean,
+    text: string,
+    textColor: string
+  ): void {
+    const dot = this.ctx.renderRoot?.querySelector<HTMLElement>(".__wbr_dot");
+    const tag =
+      this.ctx.renderRoot?.querySelector<HTMLElement>("[data-wbr-rec-tag]");
     if (dot) {
-      dot.style.setProperty(
-        "background",
-        paused ? "#ffc107" : "#f53f3f",
-        "important"
-      );
-      dot.style.setProperty(
-        "animation",
-        paused ? "none" : "wbr-pulse 1.5s infinite",
-        "important"
-      );
+      dot.style.background = color;
+      dot.style.animation = pulsing ? "wbr-pulse 1.5s infinite" : "none";
     }
-    if (recTag) {
-      const isIdle = paused && this.callbacks.isIdlePaused();
-      recTag.textContent = paused
-        ? isIdle
-          ? t("idlePaused")
-          : t("widgetPaused")
-        : "REC";
-      recTag.style.color = paused ? "#ffc107" : "#fff";
+    if (tag) {
+      tag.textContent = text;
+      tag.style.color = textColor;
     }
   }
 
-  updateHealth(
-    health?: import("../../../shared/protocol").RecordingHealthInfo
-  ): void {
-    if (this._isClosing || this._isSaving || !health) return;
-    this.currentHealthMessage =
+  updatePauseState(paused: boolean): void {
+    if (this.ctx.isClosing || this.ctx.isSaving || !this.ctx.renderRoot) return;
+    this.applyStatusBadge(
+      paused ? "#ffc107" : "#f53f3f",
+      !paused,
+      paused
+        ? this.callbacks.isIdlePaused()
+          ? t("idlePaused")
+          : t("widgetPaused")
+        : "REC",
+      paused ? "#ffc107" : "#fff"
+    );
+  }
+
+  updateHealth(health?: RecordingHealthInfo): void {
+    if (this.ctx.isClosing || this.ctx.isSaving || !health) return;
+    this.ctx.currentHealthMessage =
       health.code !== "RECORDING" && health.message
         ? health.message
         : undefined;
-
-    if (!this.container) return;
-    const dot = this.container.querySelector<HTMLElement>(".__wbr_dot");
-    const recTag =
-      this.container.querySelector<HTMLElement>("[data-wbr-rec-tag]");
-    const msgEl = this.container.querySelector<HTMLElement>(
+    if (!this.ctx.renderRoot) return;
+    this.applyStatusBadge(
+      health.badgeColor,
+      health.code === "RECORDING",
+      health.badgeText,
+      health.badgeColor
+    );
+    const msg = this.ctx.renderRoot.querySelector<HTMLElement>(
       "#__wbr_health_msg__"
     );
-
-    if (dot) {
-      dot.style.setProperty("background", health.badgeColor, "important");
-      dot.style.setProperty(
-        "animation",
-        health.code === "RECORDING" ? "wbr-pulse 1.5s infinite" : "none",
-        "important"
-      );
+    if (msg) {
+      const show = Boolean(this.ctx.currentHealthMessage);
+      msg.style.display = show ? "inline-block" : "none";
+      msg.textContent = show ? `⚠️ ${this.ctx.currentHealthMessage}` : "";
+      if (show && this.ctx.currentHealthMessage)
+        msg.title = this.ctx.currentHealthMessage;
     }
-    if (recTag) {
-      recTag.textContent = health.badgeText;
-      recTag.style.color = health.badgeColor;
-    }
-    if (msgEl) {
-      if (health.code !== "RECORDING" && health.message) {
-        msgEl.style.display = "inline-block";
-        msgEl.textContent = `⚠️ ${health.message}`;
-        msgEl.title = health.message;
-      } else {
-        msgEl.style.display = "none";
-        msgEl.textContent = "";
-      }
-    }
-
-    this.mobileMenuController.updateHealth(this.currentHealthMessage);
+    this.mobileMenuController.updateHealth(this.ctx.currentHealthMessage);
   }
 
   showToast(
     message: string,
-    durationMs: number = 4000,
+    durationMs = 4000,
     tone: "normal" | "error" = "normal",
     action?: ToastAction
   ): void {

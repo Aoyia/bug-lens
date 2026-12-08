@@ -1,5 +1,6 @@
 import {
   message,
+  type MediaIntegrity,
   type RuntimeMessage,
   type VideoViewportCropPayload,
 } from "../../shared/protocol";
@@ -21,10 +22,60 @@ let recordingBlocked = false;
 const pendingWrites = new Set<Promise<void>>();
 let activeMediaHash: Sha256 | undefined;
 let activeMediaBytes = 0;
-const precomputedMediaIntegrityMap = new Map<
-  string,
-  { byteLength: number; sha256: string }
->();
+let unflushedMediaBytes = 0;
+let lastMediaUsageSyncAt = 0;
+let activeMaxSessionBytes = 536_870_912; // 512MB 兜底配额
+let mediaUsageSyncChain: Promise<void> = Promise.resolve();
+const MEDIA_USAGE_SYNC_BYTES_THRESHOLD = 2 * 1024 * 1024; // 2MB 低频批量回写阈值
+const MEDIA_USAGE_SYNC_INTERVAL_MS = 5_000; // 5s 低频批量回写周期
+const precomputedMediaIntegrityMap = new Map<string, MediaIntegrity>();
+
+/**
+ * 将已落盘的视频分片增量字节与最终媒体完整性摘要合并写入 RecordingSession，
+ * 既纳入会话总用量，又避免每个视频分片争抢 sessions 表排他锁。
+ */
+function syncSessionMediaStats(
+  sessionId: string,
+  finalIntegrity?: MediaIntegrity
+): Promise<void> {
+  const deltaBytes = unflushedMediaBytes;
+  if (deltaBytes === 0 && !finalIntegrity) {
+    return mediaUsageSyncChain;
+  }
+  unflushedMediaBytes = 0;
+  lastMediaUsageSyncAt = Date.now();
+  const task = mediaUsageSyncChain
+    .catch(() => undefined)
+    .then(async () => {
+      try {
+        await db.updateSession(sessionId, (current) => {
+          const prevUsed = current.storage?.usedBytes ?? 0;
+          const nextUsed = prevUsed + deltaBytes;
+          const maxBytes =
+            current.options?.maxSessionBytes ?? activeMaxSessionBytes;
+          const limitReached =
+            Boolean(current.storage?.limitReached) ||
+            nextUsed >= maxBytes * 0.9;
+          return {
+            ...current,
+            storage: {
+              ...current.storage,
+              usedBytes: nextUsed,
+              limitReached,
+            },
+            ...(finalIntegrity ? { mediaIntegrity: finalIntegrity } : {}),
+          };
+        });
+      } catch {
+        // 回写失败时归还未同步字节，待下个周期或停止录制时重试
+        if (activeSessionId === sessionId) {
+          unflushedMediaBytes += deltaBytes;
+        }
+      }
+    });
+  mediaUsageSyncChain = task;
+  return task;
+}
 
 export function getActiveSessionId(): string | undefined {
   return activeSessionId;
@@ -254,6 +305,13 @@ export async function startMedia(
   recordingBlocked = false;
   activeMediaHash = new Sha256();
   activeMediaBytes = 0;
+  unflushedMediaBytes = 0;
+  lastMediaUsageSyncAt = Date.now();
+  const currentSession = await db
+    .getSession(payload.sessionId)
+    .catch(() => undefined);
+  activeMaxSessionBytes =
+    currentSession?.options?.maxSessionBytes ?? 536_870_912;
   // 采集源模式：tab（单标签页）或 desktop（窗口/屏幕）+ 对应 streamId
   const sourceMode = payload.sourceType ?? "tab";
   const constraints: MediaStreamConstraints = {
@@ -340,12 +398,19 @@ export async function startMedia(
             throw writeError;
           }
 
-          // 累加哈希与媒体字节数
+          // 累加哈希与媒体字节数，并低频批量同步到会话存储用量
           activeMediaHash?.update(new Uint8Array(buffer));
           activeMediaBytes += buffer.byteLength;
+          unflushedMediaBytes += buffer.byteLength;
+          if (
+            unflushedMediaBytes >= MEDIA_USAGE_SYNC_BYTES_THRESHOLD ||
+            Date.now() - lastMediaUsageSyncAt >= MEDIA_USAGE_SYNC_INTERVAL_MS
+          ) {
+            void syncSessionMediaStats(sessionId);
+          }
 
           // 内存级配额防爆检查：超出最大限制时优雅停止，避免浏览器内存爆满
-          const maxBytes = 536_870_912; // 512MB 兜底配额
+          const maxBytes = activeMaxSessionBytes;
           if (activeMediaBytes >= maxBytes) {
             recordingBlocked = true;
             await chrome.runtime
@@ -437,6 +502,7 @@ export async function startMedia(
     activeSessionId = undefined;
     activeMediaHash = undefined;
     activeMediaBytes = 0;
+    unflushedMediaBytes = 0;
     await playbackContext?.close().catch(() => undefined);
     playbackContext = undefined;
     throw error;
@@ -472,12 +538,19 @@ export async function stopMedia(sessionId: string): Promise<void> {
     (result): result is PromiseRejectedResult => result.status === "rejected"
   );
 
-  // 记录该会话实时累加的最终媒体完整性校验哈希
-  if (activeMediaHash && sessionId) {
-    precomputedMediaIntegrityMap.set(sessionId, {
+  // 记录该会话实时累加的最终媒体完整性校验哈希，并将剩余媒体用量 + mediaIntegrity 持久化到 RecordingSession
+  let finalMediaIntegrity: MediaIntegrity | undefined;
+  if (activeMediaHash && sessionId && activeMediaBytes > 0) {
+    finalMediaIntegrity = {
       byteLength: activeMediaBytes,
       sha256: activeMediaHash.digestHex(),
-    });
+    };
+    precomputedMediaIntegrityMap.set(sessionId, finalMediaIntegrity);
+  }
+  if (sessionId) {
+    await syncSessionMediaStats(sessionId, finalMediaIntegrity).catch(
+      () => undefined
+    );
   }
 
   await teardownCropPipeline().catch(() => undefined);
@@ -490,6 +563,7 @@ export async function stopMedia(sessionId: string): Promise<void> {
   activeMediaHash = undefined;
   const savedBytes = activeMediaBytes;
   activeMediaBytes = 0;
+  unflushedMediaBytes = 0;
   storageWarningSent = false;
   recordingBlocked = false;
 

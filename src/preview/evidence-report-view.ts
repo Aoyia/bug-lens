@@ -76,8 +76,6 @@ export class EvidenceReportView {
   private readonly imageViewer: ImageViewer;
   private hasInitializedDefaultTab = false;
   private readonly dirtyTabs = new Set<PreviewTab>();
-  private idleFlushHandle: number | undefined;
-  private idleFlushUsesIdleCallback = false;
 
   // Preact 挂载容器
   private readonly consoleContainer: HTMLElement;
@@ -288,7 +286,6 @@ export class EvidenceReportView {
     }
 
     this.flushActiveTabIfDirty(snapshot);
-    this.scheduleIdleFlush();
   }
 
   private flushActiveTabIfDirty(snapshot?: EvidenceReportSnapshot): void {
@@ -298,39 +295,6 @@ export class EvidenceReportView {
     if (!snap) return;
     this.dirtyTabs.delete(activeTab);
     this.renderSingleTab(activeTab, snap);
-  }
-
-  private scheduleIdleFlush(): void {
-    if (this.dirtyTabs.size === 0 || this.idleFlushHandle !== undefined) return;
-    const flushRemaining = () => {
-      this.idleFlushHandle = undefined;
-      const snap = this.adapter.getSnapshot();
-      if (!snap) {
-        this.dirtyTabs.clear();
-        return;
-      }
-      const tabs = Array.from(this.dirtyTabs);
-      this.dirtyTabs.clear();
-      for (const tab of tabs) {
-        this.renderSingleTab(tab, snap);
-      }
-    };
-
-    const g = globalThis as unknown as {
-      requestIdleCallback?: (
-        cb: () => void,
-        opts?: { timeout: number }
-      ) => number;
-    };
-    if (typeof g.requestIdleCallback === "function") {
-      this.idleFlushUsesIdleCallback = true;
-      this.idleFlushHandle = g.requestIdleCallback(flushRemaining, {
-        timeout: 120,
-      });
-    } else {
-      this.idleFlushUsesIdleCallback = false;
-      this.idleFlushHandle = setTimeout(flushRemaining, 0) as unknown as number;
-    }
   }
 
   private renderSingleTab(

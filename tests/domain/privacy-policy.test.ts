@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { mock } from "node:test";
 
 import {
+  sanitizeDomSnapshot,
   sanitizeHeaders,
   sanitizeResponseBody,
   sanitizeText,
@@ -841,4 +842,145 @@ test("sanitizeText preserves stack frame :line:col suffixes and closing parens w
   );
   assert.ok(sanitized.includes("at http://localhost:5173/"));
   assert.doesNotMatch(sanitized, /%3A2%3A|my-secret/);
+});
+
+test("sanitizeResponseBody JSON fast path skips JSON.parse for clean large lists while preserving content", () => {
+  const cleanPayload = JSON.stringify({
+    statusCode: 200,
+    ok: true,
+    items: Array.from({ length: 2_000 }, (_, i) => ({
+      id: i + 1,
+      title: `Item #${i + 1}`,
+      category: "electronics",
+      inStock: i % 2 === 0,
+    })),
+  });
+
+  const parseSpy = mock.method(JSON, "parse");
+  try {
+    const result = sanitizeResponseBody({
+      body: cleanPayload,
+      mimeType: "application/json",
+      base64Encoded: false,
+      mode: "safe",
+      maxBytes: 2 * 1024 * 1024,
+    });
+    assert.equal(parseSpy.mock.callCount(), 0);
+    assert.equal(result.bodyStatus, "captured");
+    assert.equal(result.truncated, false);
+    assert.equal(result.body, cleanPayload);
+  } finally {
+    parseSpy.mock.restore();
+  }
+});
+
+test("sanitizeResponseBody JSON fast path falls back to deep sanitization for sensitive keys, values, unicode escapes, and depth limits", () => {
+  // 1. 敏感键名（含精确复合键 code 与下划线分隔键 api_key）
+  const withCodeAndApiKey = sanitizeResponseBody({
+    body: JSON.stringify({ code: "otp-9988", api_key: "sk-123", name: "ok" }),
+    mimeType: "application/json",
+    base64Encoded: false,
+    mode: "safe",
+  });
+  assert.deepEqual(JSON.parse(withCodeAndApiKey.body ?? "{}"), {
+    code: "[REDACTED:code]",
+    api_key: "[REDACTED:api_key]",
+    name: "ok",
+  });
+
+  // 2. Unicode 转义绕过敏感键名（\u0070assword -> password）
+  const withUnicodeKey = sanitizeResponseBody({
+    body: '{"\\u0070assword":"hunter2","safe":"ok"}',
+    mimeType: "application/json",
+    base64Encoded: false,
+    mode: "safe",
+  });
+  assert.deepEqual(JSON.parse(withUnicodeKey.body ?? "{}"), {
+    password: "[REDACTED:password]",
+    safe: "ok",
+  });
+
+  // 3. JSON 转义斜杠 URL（https:\/\/）与内联敏感值
+  const withEscapedUrl = sanitizeResponseBody({
+    body: '{"link":"https:\\/\\/example.test\\/cb?token=secret-1&v=2","note":"user@example.test"}',
+    mimeType: "application/json",
+    base64Encoded: false,
+    mode: "safe",
+  });
+  const parsedUrl = JSON.parse(withEscapedUrl.body ?? "{}");
+  assert.equal(parsedUrl.link, "https://example.test/cb?token=[REDACTED]&v=2");
+  assert.equal(parsedUrl.note, "[REDACTED:email]");
+
+  // 4. 超过 30 层深度的嵌套对象触发 depth-limit 保护
+  let deep: Record<string, unknown> = { leaf: "ok" };
+  for (let i = 0; i < 34; i += 1) deep = { child: deep };
+  const deepRes = sanitizeResponseBody({
+    body: JSON.stringify(deep),
+    mimeType: "application/json",
+    base64Encoded: false,
+    mode: "safe",
+  });
+  assert.match(deepRes.body ?? "", /\[REDACTED:depth-limit\]/);
+});
+
+test("sanitizeText bounds unclosed -----BEGIN payloads to safeWindow and redacts PEM crossing safeWindow boundary", () => {
+  // 1. 50MB 未闭合 -----BEGIN 不能绕过 safeWindow 导致全量扫描退化
+  const unclosedHuge = `prefix -----BEGIN PRIVATE KEY-----\n${"A".repeat(20 * 1024 * 1024)}`;
+  const t0 = performance.now();
+  const unclosedRes = sanitizeText(unclosedHuge, "safe", 4_096);
+  const elapsed = performance.now() - t0;
+  assert.ok(elapsed < 500, `Expected fast bounded scan, got ${elapsed}ms`);
+  assert.match(unclosedRes, /\[REDACTED:pem\]/);
+  assert.match(unclosedRes, /\[TRUNCATED\]$/);
+  assert.doesNotMatch(unclosedRes, /AAAAA{20}/);
+
+  // 2. 跨 safeWindow 边界但在 64KB 延伸窗内闭合的合法 PEM 块仍被完整脱敏
+  const crossing = `${"x".repeat(40_000)}-----BEGIN PRIVATE KEY-----\n${"B".repeat(2_000)}\n-----END PRIVATE KEY-----tail${"z".repeat(10_000)}`;
+  const crossingRes = sanitizeText(crossing, "safe", 4_096);
+  assert.doesNotMatch(crossingRes, /BEGIN PRIVATE KEY|BBBBBB/);
+  assert.match(crossingRes, /\[TRUNCATED\]$/);
+});
+
+test("sanitizeText handles long trailing paren sequences in URLs in linear time", () => {
+  const raw = `see (https://example.test/path?token=secret&v=1${")".repeat(4_000)}`;
+  const t0 = performance.now();
+  const sanitized = sanitizeText(raw, "safe", 8_192);
+  const elapsed = performance.now() - t0;
+  assert.ok(
+    elapsed < 500,
+    `Expected linear suffix stripping, got ${elapsed}ms`
+  );
+  assert.ok(
+    sanitized.startsWith("see (https://example.test/path?token=[REDACTED]&v=1)")
+  );
+  assert.ok(sanitized.endsWith(")".repeat(4_000)));
+  assert.doesNotMatch(sanitized, /secret/);
+});
+
+test("sanitizeDomSnapshot redacts password inputs in raw and safe modes without shell overhead", () => {
+  const pwdSnapshot = {
+    capturedAtEpochMs: Date.now(),
+    element: {
+      tagName: "input",
+      id: "login-pwd",
+      classNames: ["field"],
+      attributes: { type: "password", value: "s3cr3t" },
+      text: "s3cr3t",
+      accessibleName: "Password",
+      boundingBox: { x: 0, y: 0, width: 100, height: 30 },
+      locators: [],
+    },
+    ancestors: [],
+    state: {},
+    computedStyle: {},
+  } as Parameters<typeof sanitizeDomSnapshot>[0];
+
+  const rawSanitized = sanitizeDomSnapshot(pwdSnapshot, "raw");
+  assert.equal(rawSanitized.element.attributes.value, "[REDACTED]");
+  assert.equal(rawSanitized.element.text, "[REDACTED]");
+  assert.equal(rawSanitized.element.accessibleName, "[REDACTED]");
+
+  const safeSanitized = sanitizeDomSnapshot(pwdSnapshot, "safe");
+  assert.equal(safeSanitized.element.attributes.value, "[REDACTED]");
+  assert.equal(safeSanitized.element.text, "[REDACTED]");
 });

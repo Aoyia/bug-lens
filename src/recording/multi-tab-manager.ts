@@ -18,6 +18,7 @@ export type MultiTabRepository = {
 export class MultiTabManager {
   private readonly targets = new Map<number, TargetTabInfo>();
   private readonly pendingAddTabs = new Map<number, Promise<TargetTabInfo[]>>();
+  private readonly lastTabSyncAt = new Map<number, number>();
   private activeSessionId: string | undefined;
   private attached = false;
 
@@ -53,6 +54,7 @@ export class MultiTabManager {
   initSession(session: RecordingSession): void {
     this.targets.clear();
     this.pendingAddTabs.clear();
+    this.lastTabSyncAt.clear();
     this.activeSessionId = session.id;
     const initialTarget: TargetTabInfo = {
       tabId: session.target.tabId,
@@ -122,6 +124,7 @@ export class MultiTabManager {
     }
     this.targets.clear();
     this.pendingAddTabs.clear();
+    this.lastTabSyncAt.clear();
     this.activeSessionId = undefined;
   }
 
@@ -246,8 +249,7 @@ export class MultiTabManager {
     return true;
   }
 
-  /** 向所有受纳管的标签页广播状态同步（保持挂件计时与操作双向同步） */
-  broadcastStateSync(session: RecordingSession): void {
+  private createStateSyncMessage(session: RecordingSession) {
     const targets = this.getTargets();
     const durationMs = session.timeline.startedAtEpochMs
       ? Date.now() -
@@ -255,19 +257,35 @@ export class MultiTabManager {
         (session.timeline.pausedDurationMs ?? 0)
       : 0;
 
-    const syncMessage = message(
-      "tab/state-sync",
-      {
-        sessionId: session.id,
-        isPaused: Boolean(session.timeline.isPaused),
-        durationMs: Math.max(0, durationMs),
-        targets,
-      },
-      session.id,
-      "content"
-    );
+    return {
+      targets,
+      syncMessage: message(
+        "tab/state-sync",
+        {
+          sessionId: session.id,
+          isPaused: Boolean(session.timeline.isPaused),
+          durationMs: Math.max(0, durationMs),
+          targets,
+        },
+        session.id,
+        "content"
+      ),
+    };
+  }
 
+  /** 向单个受纳管标签页定向同步状态，避免导航/切 Tab 时向所有无关标签页广播冗余 IPC。 */
+  private sendStateSyncToTab(tabId: number, session: RecordingSession): void {
+    const { syncMessage } = this.createStateSyncMessage(session);
+    this.lastTabSyncAt.set(tabId, Date.now());
+    chrome.tabs.sendMessage(tabId, syncMessage).catch(() => undefined);
+  }
+
+  /** 向所有受纳管的标签页广播状态同步（仅在 targets 列表增减时全量广播）。 */
+  broadcastStateSync(session: RecordingSession): void {
+    const { targets, syncMessage } = this.createStateSyncMessage(session);
+    const now = Date.now();
     for (const target of targets) {
+      this.lastTabSyncAt.set(target.tabId, now);
       chrome.tabs.sendMessage(target.tabId, syncMessage).catch(() => undefined);
     }
   }
@@ -312,20 +330,23 @@ export class MultiTabManager {
       existing.url = details.url;
       this.targets.set(details.tabId, existing);
 
-      // 重新注入 content script 与 CDP
-      await this.contentScripts.restore(details.tabId).catch(() => undefined);
-      if (session.options.captureConsole || session.options.captureNetwork) {
-        const isOwner = await this.cdpCollector
-          .verifyOwnership(details.tabId)
-          .catch(() => false);
-        if (!isOwner) {
-          await this.cdpCollector
-            .attach(details.tabId, session)
-            .catch(() => undefined);
+      // 主标签页导航恢复由 background/events.ts -> bootstrap.restoreAfterNavigation 统一承接，
+      // 此处仅对副标签页执行重注入与 CDP 重连，消除主标签页导航期的重复 restore/verifyOwnership。
+      if (details.tabId !== session.target.tabId) {
+        await this.contentScripts.restore(details.tabId).catch(() => undefined);
+        if (session.options.captureConsole || session.options.captureNetwork) {
+          const isOwner = await this.cdpCollector
+            .verifyOwnership(details.tabId)
+            .catch(() => false);
+          if (!isOwner) {
+            await this.cdpCollector
+              .attach(details.tabId, session)
+              .catch(() => undefined);
+          }
         }
       }
 
-      this.broadcastStateSync(session);
+      this.sendStateSyncToTab(details.tabId, session);
     } else if (isWebUrl) {
       // 新打开并导航到普通网页的标签页，全自动纳管（支持同窗口及跨窗口/分屏）
       await this.addTab(details.tabId);
@@ -379,7 +400,7 @@ export class MultiTabManager {
     if (session.options.autoTrackDerivedTabs === false) return;
 
     if (this.targets.has(activeInfo.tabId)) {
-      this.broadcastStateSync(session);
+      this.sendStateSyncToTab(activeInfo.tabId, session);
       return;
     }
 
@@ -415,8 +436,11 @@ export class MultiTabManager {
 
     if (!this.targets.has(tabId)) {
       await this.addTab(tabId);
-    } else if (changeInfo.status === "complete") {
-      this.broadcastStateSync(session);
+    } else if (
+      changeInfo.status === "complete" &&
+      Date.now() - (this.lastTabSyncAt.get(tabId) ?? 0) >= 500
+    ) {
+      this.sendStateSyncToTab(tabId, session);
     }
   }
 }

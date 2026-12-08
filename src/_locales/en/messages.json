@@ -29,9 +29,6 @@
   "backToRecord": {
     "message": "Back"
   },
-  "refreshList": {
-    "message": "Refresh List"
-  },
   "cleanupExpired": {
     "message": "Clear History"
   },
@@ -46,18 +43,6 @@
   },
   "recording": {
     "message": "Recording"
-  },
-  "recordingOtherTabBanner": {
-    "message": "Recording another tab: \"$TAB_TITLE$\" ($DURATION$)",
-    "description": "Warning banner when popup opens on a non-recording tab",
-    "placeholders": {
-      "tab_title": {
-        "content": "$1"
-      },
-      "duration": {
-        "content": "$2"
-      }
-    }
   },
   "switchToRecordingTab": {
     "message": "Switch to Recording Tab"
@@ -320,26 +305,8 @@
   "responseBodiesNeedNetwork": {
     "message": "Response bodies require network recording"
   },
-  "fullResponseBody": {
-    "message": "Full bodies (no truncation)"
-  },
-  "fullResponseBodyNeedsBodies": {
-    "message": "Full bodies requires response bodies recording"
-  },
   "frameworkStates": {
     "message": "Framework"
-  },
-  "videoQuality": {
-    "message": "Video quality"
-  },
-  "videoQualityHigh": {
-    "message": "High (larger file)"
-  },
-  "videoQualityBalanced": {
-    "message": "Balanced"
-  },
-  "videoQualitySmall": {
-    "message": "Small (lower quality)"
   },
   "privacyModeLabel": {
     "message": "Masking"
@@ -379,12 +346,6 @@
   },
   "saving": {
     "message": "Saving..."
-  },
-  "stopAndExport": {
-    "message": "Stop & Export AI Prompt"
-  },
-  "stopAndDiscard": {
-    "message": "Discard Recording"
   },
   "discardRecording": {
     "message": "Discard"
@@ -437,9 +398,6 @@
   "previewTitle": {
     "message": "Bug Lens Workspace"
   },
-  "exportPackage": {
-    "message": "Export Package"
-  },
   "exportReport": {
     "message": "Export Offline Report"
   },
@@ -449,17 +407,11 @@
   "renameSession": {
     "message": "Rename Session"
   },
-  "renameSessionPlaceholder": {
-    "message": "Enter session name..."
-  },
   "clickToRename": {
     "message": "Click to rename session"
   },
   "renameFailed": {
     "message": "Failed to rename session"
-  },
-  "originalPage": {
-    "message": "Original Page"
   },
   "save": {
     "message": "Save"
@@ -488,17 +440,8 @@
   "evidenceBatchWriteError": {
     "message": "Evidence batch write transaction error"
   },
-  "evidenceSummary": {
-    "message": "Evidence Summary"
-  },
   "markIssue": {
     "message": "Mark Screenshot"
-  },
-  "pauseRecording": {
-    "message": "Pause"
-  },
-  "resumeRecording": {
-    "message": "Resume"
   },
   "resumeSessionNotFound": {
     "message": "Interrupted session not found (SESSION_NOT_FOUND: $ID$)",
@@ -537,9 +480,6 @@
         "content": "$1"
       }
     }
-  },
-  "widgetToolbarStopTooltipNoKey": {
-    "message": "Stop Recording & Copy AI Prompt"
   },
   "widgetBubbleGotIt": {
     "message": "Start reproducing"
@@ -591,9 +531,6 @@
   "shortcut": {
     "message": "Shortcut"
   },
-  "popupTitle": {
-    "message": "Bug Lens"
-  },
   "recordingStarting": {
     "message": "Starting recording…"
   },
@@ -620,12 +557,6 @@
   },
   "delete": {
     "message": "Delete"
-  },
-  "deleteSessionConfirm": {
-    "message": "Delete session and all local evidence? This action cannot be undone."
-  },
-  "clearHistoryConfirm": {
-    "message": "Are you sure you want to clear all history? (Active recordings will be preserved, this cannot be undone)"
   },
   "clearHistoryFailed": {
     "message": "Failed to clear history"
@@ -806,9 +737,6 @@
   },
   "generatePlaywrightTitle": {
     "message": "Generate a Playwright automation test script draft"
-  },
-  "loadingMedia": {
-    "message": "Loading media chunks…"
   },
   "restoreIssues": {
     "message": "Restore deleted scenes"
@@ -1055,12 +983,6 @@
   },
   "copyCurl": {
     "message": "Copy cURL"
-  },
-  "curlCopied": {
-    "message": "cURL copied"
-  },
-  "curlCopiedNotify": {
-    "message": "cURL command copied to clipboard"
   },
   "snippetTargetLabel": {
     "message": "Target format:"
@@ -1555,15 +1477,6 @@
   "issueRemoveExpected": {
     "message": "Remove expectation"
   },
-  "issueExpectedPlaceholder": {
-    "message": "Expected: e.g., a success message appears"
-  },
-  "issueNoteLabel": {
-    "message": "Additional notes (optional) · cause, repro steps, impact"
-  },
-  "issueNotePlaceholder": {
-    "message": "Additional context"
-  },
   "issueSaveContinue": {
     "message": "Save & continue (Enter)"
   },
@@ -1923,9 +1836,6 @@
   "screenshotStorageLimitReached": {
     "message": "Session storage limit reached; additional click screenshots were not saved."
   },
-  "screenshotMarkFailed": {
-    "message": "Screenshot annotation failed"
-  },
   "iframeCaptureUnsupported": {
     "message": "This area is an embedded page (iframe); click screenshots are not supported yet. The action was logged."
   },
@@ -2099,14 +2009,6 @@
   "mediaAlreadyRecording": {
     "message": "Media recording is already in progress (MEDIA_ALREADY_RECORDING)"
   },
-  "mediaChunkWriteFailed": {
-    "message": "Media chunk write failed: $REASON$",
-    "placeholders": {
-      "reason": {
-        "content": "$1"
-      }
-    }
-  },
   "mediaDataChunkWriteFailed": {
     "message": "Media data chunk write failed (MEDIA_CHUNK_WRITE_FAILED:$reasons$)",
     "placeholders": {
@@ -2128,9 +2030,6 @@
   },
   "mediaStorageLimitReached": {
     "message": "Recording stopped to comply with the single-session size limit."
-  },
-  "mediaTrackEndedUnexpectedly": {
-    "message": "Media track ended unexpectedly"
   },
   "clipboardPermissionDenied": {
     "message": "The browser did not grant clipboard permission"
@@ -2436,9 +2335,6 @@
   "openChromeShortcuts": {
     "message": "Open Chrome Shortcuts Settings"
   },
-  "saveSettings": {
-    "message": "Save Settings"
-  },
   "resetDefaults": {
     "message": "Reset to Defaults"
   },
@@ -2447,9 +2343,6 @@
   },
   "savedSuccess": {
     "message": "Auto-saved"
-  },
-  "autoSaveActive": {
-    "message": "Auto-save active"
   },
   "createTicket": {
     "message": "Ticket"

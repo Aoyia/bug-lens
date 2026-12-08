@@ -136,3 +136,47 @@ test("fetchStyleSourceInfoWithCDP 在未附着时正常 attach -> sendCommand ->
     }
   }
 });
+
+test("fetchStyleSourceInfoWithCDP 对 selectors 去重、限制上限 40 且并发不超过 8", async () => {
+  const originalChrome = (globalThis as { chrome?: unknown }).chrome;
+  let queryCount = 0;
+  let inFlight = 0;
+  let maxInFlight = 0;
+
+  (globalThis as { chrome?: unknown }).chrome = {
+    debugger: {
+      getTargets: async () => [],
+      attach: async () => {},
+      sendCommand: async (_target: unknown, method: string) => {
+        if (method === "DOM.getDocument") return { root: { nodeId: 1 } };
+        if (method === "DOM.querySelector") {
+          queryCount += 1;
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          await new Promise((r) => setTimeout(r, 5));
+          inFlight -= 1;
+          return { nodeId: 100 + queryCount };
+        }
+        return {};
+      },
+      detach: async () => {},
+    },
+  };
+
+  try {
+    const selectors = [
+      ".dup",
+      ".dup",
+      ...Array.from({ length: 60 }, (_, i) => `.sel-${i}`),
+    ];
+    await fetchStyleSourceInfoWithCDP(123, selectors);
+    assert.equal(queryCount, 40);
+    assert.ok(maxInFlight <= 8, `并发数 ${maxInFlight} 不应超过 8`);
+  } finally {
+    if (originalChrome === undefined) {
+      delete (globalThis as { chrome?: unknown }).chrome;
+    } else {
+      (globalThis as { chrome?: unknown }).chrome = originalChrome;
+    }
+  }
+});

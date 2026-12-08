@@ -4,6 +4,11 @@ import { resolve } from "node:path";
 import test from "node:test";
 
 import {
+  getActiveExportCountForTesting,
+  registerTemporaryExportHandle,
+  releaseExport,
+} from "../../src/entrypoints/offscreen/pack-exporter.ts";
+import {
   buildEvidencePackage,
   type EvidencePackageSnapshot,
   type StaticReportAssets,
@@ -131,4 +136,47 @@ test("buildEvidencePackage 在传入静态模板时输出完整非空的 report.
   assert.equal(script, "console.log('report init');");
   assert.equal(styles, "body { background: #000; }");
   assert.deepEqual(icon, new Uint8Array([1, 2, 3]));
+});
+
+test("registerTemporaryExportHandle 与 releaseExport 正确撤销 BlobURL 并清理 OPFS 临时归档", async () => {
+  const originalRevoke = URL.revokeObjectURL;
+  const revokedUrls: string[] = [];
+  URL.revokeObjectURL = (url: string) => {
+    revokedUrls.push(url);
+  };
+
+  let cleaned = 0;
+  const mockArchive = {
+    storage: "opfs" as const,
+    sink: {
+      write: async () => {},
+      close: async () => {},
+      abort: async () => {},
+    },
+    getFile: async () => new File([], "test.zip"),
+    cleanup: async () => {
+      cleaned += 1;
+    },
+  };
+
+  try {
+    const before = getActiveExportCountForTesting();
+    const exportId = registerTemporaryExportHandle(
+      "blob:chrome-extension://test/pack-1",
+      mockArchive,
+      60_000
+    );
+    assert.equal(getActiveExportCountForTesting(), before + 1);
+
+    await releaseExport(exportId);
+    assert.deepEqual(revokedUrls, ["blob:chrome-extension://test/pack-1"]);
+    assert.equal(cleaned, 1);
+    assert.equal(getActiveExportCountForTesting(), before);
+
+    // 幂等重复调用不会重复清理
+    await releaseExport(exportId);
+    assert.equal(cleaned, 1);
+  } finally {
+    URL.revokeObjectURL = originalRevoke;
+  }
 });

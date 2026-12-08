@@ -3,21 +3,18 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 0 6px 0;
-  background: transparent;
+  padding-bottom: 6px;
   flex-shrink: 0;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.03);
+  border-bottom: 1px solid var(--bl-border-subtle);
   margin-bottom: 4px;
 }
-
 .stream-filter-tags {
   display: flex;
   align-items: center;
   gap: 4px;
   font-size: 11px;
-  color: var(--zen-text-muted);
+  color: var(--bl-ink-muted);
 }
-
 .stream-filter-label {
   display: inline-flex;
   align-items: center;
@@ -25,41 +22,32 @@
   padding: 2px 8px;
   border-radius: 99px;
   font-size: 11px;
-  font-weight: 400;
-  color: #8c97a8;
-  background: rgba(0, 0, 0, 0.03);
+  color: var(--bl-ink-muted);
+  background: var(--bl-surface-subtle);
+  border: 1px solid transparent;
   cursor: pointer;
   user-select: none;
   transition: all 0.12s ease;
 }
-
 .stream-filter-label input[type="checkbox"] {
   display: none;
 }
-
 .stream-filter-label:hover {
-  background: rgba(0, 0, 0, 0.06);
-  color: var(--zen-text-main);
+  background: var(--bl-surface-hover);
+  color: var(--bl-ink-main);
 }
-
 .stream-filter-label:has(input:checked) {
-  background: rgba(22, 93, 255, 0.08);
-  color: #165dff;
+  background: var(--bl-primary-light);
+  color: var(--bl-primary);
   font-weight: 500;
 }
-
 .stream-filter-label.error-chip {
   margin-left: 4px;
 }
-
-.stream-filter-label.error-chip:hover {
-  background: rgba(245, 63, 63, 0.08);
-  color: #f53f3f;
-}
-
+.stream-filter-label.error-chip:hover,
 .stream-filter-label.error-chip:has(input:checked) {
-  background: rgba(245, 63, 63, 0.1);
-  color: #f53f3f;
+  background: var(--bl-danger-soft);
+  color: var(--bl-danger);
   font-weight: 500;
 }
 
@@ -71,56 +59,40 @@
   flex-direction: column;
   gap: 4px;
 }
-
 .stream-empty-text {
   padding: 20px;
-  color: var(--bl-text-muted, #86909c);
+  color: var(--bl-ink-muted);
   text-align: center;
 }
-
 .stream-icon-svg {
   margin-right: 2px;
 }
-
-.stream-timeline::-webkit-scrollbar {
-  width: 5px;
-}
-
-.stream-timeline::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.15);
-  border-radius: 3px;
-}
-
 .stream-node {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 5px 0;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.04);
+  border-bottom: 1px solid var(--bl-border-subtle);
   content-visibility: auto;
   contain-intrinsic-size: auto 28px;
-  font-size: var(--font-xs);
+  font-size: var(--bl-font-xs);
   cursor: pointer;
   transition: background 0.1s ease;
   user-select: none;
 }
-
 .stream-node:hover {
-  background: rgba(0, 0, 0, 0.02);
+  background: var(--bl-row-hover);
 }
-
 .stream-node.active {
-  background: var(--zen-primary-light);
+  background: var(--bl-row-selected);
 }
-
 .stream-node-time {
   width: 72px;
   flex-shrink: 0;
-  color: var(--zen-text-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--bl-ink-muted);
+  font-family: var(--bl-font-mono);
   font-size: 11px;
 }
-
 .stream-node-badge {
   display: inline-flex;
   align-items: center;
@@ -132,87 +104,65 @@
   flex-shrink: 0;
   line-height: 1.4;
 }
-
 .stream-node-badge.kind-interaction {
   background: #e8f3ff;
   color: #165dff;
 }
-
 .stream-node-badge.kind-console-log {
   background: #f2f3f5;
   color: #4e5969;
 }
-
-.stream-node-badge.kind-console-error {
-  background: #ffece6;
-  color: #f53f3f;
-}
-
-.stream-node-badge.kind-console-warn {
-  background: #fff7e6;
-  color: #ff7d00;
-}
-
-.stream-node-badge.kind-network-success {
-  background: #e8ffea;
-  color: #00b42a;
-}
-
+.stream-node-badge.kind-console-error,
 .stream-node-badge.kind-network-error {
   background: #ffece6;
-  color: #f53f3f;
+  color: var(--bl-danger);
 }
-
+.stream-node-badge.kind-console-warn {
+  background: #fff7e6;
+  color: var(--bl-warn);
+}
+.stream-node-badge.kind-network-success {
+  background: #e8ffea;
+  color: var(--bl-success);
+}
 .stream-node-content {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--zen-text-main);
-  font-family:
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    Roboto,
-    sans-serif;
+  color: var(--bl-ink-main);
+  font-family: var(--bl-font-sans);
 }
-
 .stream-node-meta {
-  color: var(--zen-text-muted);
+  color: var(--bl-ink-muted);
   font-size: 11px;
   margin-left: 6px;
 }
-
 .stream-clip-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 2px 7px;
+  height: auto;
   font-size: 10.5px;
-  color: var(--zen-text-muted);
+  color: var(--bl-ink-muted);
   background: transparent;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  border-radius: 4px;
-  cursor: pointer;
-  opacity: 0.6;
-  transition: all 0.12s ease;
+  border: 1px solid var(--bl-border);
+  border-radius: var(--bl-radius-btn);
+  opacity: 0.65;
   margin-left: auto;
   flex-shrink: 0;
 }
-
 .stream-node:hover .stream-clip-btn {
   opacity: 1;
-  background: rgba(0, 0, 0, 0.03);
+  background: var(--bl-row-hover);
 }
-
 .stream-clip-btn:hover {
-  background: rgba(22, 93, 255, 0.08) !important;
-  color: #165dff !important;
-  border-color: rgba(22, 93, 255, 0.2) !important;
+  background: var(--bl-primary-light) !important;
+  color: var(--bl-primary) !important;
+  border-color: var(--bl-primary-border) !important;
 }
-
 .stream-clip-btn:disabled {
   opacity: 0.5;
   cursor: wait;

@@ -204,4 +204,105 @@ describe("runMainWorldFrameworkStateProbe (MAIN world self-contained probe)", ()
     const res = invokeViaSerializedFunction();
     assert.deepEqual(res, {});
   });
+
+  test("采集 Vue 3 Pinia ($pinia) 与 Vuex ($store) 状态摘要并对敏感字段脱敏", () => {
+    const piniaInstance = {
+      state: {
+        value: {
+          user: {
+            displayName: "Alice",
+            accessToken: "secret-pinia-token",
+            role: "admin",
+          },
+          cart: {
+            itemCount: 3,
+          },
+        },
+      },
+    };
+    const vuexStore = {
+      state: {
+        theme: "dark",
+        authPassword: "vuex-password-123",
+      },
+    };
+
+    const appMount = {
+      id: "app",
+      __vue_app__: {
+        version: "3.5.45",
+        config: {
+          globalProperties: {
+            $pinia: piniaInstance,
+            $store: vuexStore,
+          },
+        },
+        _instance: {
+          type: { __name: "App" },
+        },
+      },
+    };
+
+    (globalThis as any).document = {
+      body: { children: [] },
+      getElementById: (id: string) => (id === "app" ? appMount : null),
+      querySelectorAll: (sel: string) =>
+        sel === "[data-v-app]" ? [appMount] : [],
+    };
+
+    const res = invokeViaSerializedFunction();
+    assert.ok(res.globalState?.$pinia, "应检测到 $pinia 状态摘要");
+    assert.equal(res.globalState.$pinia.user.displayName, "Alice");
+    assert.equal(
+      res.globalState.$pinia.user.accessToken,
+      "[REDACTED:sensitive-store-key]"
+    );
+    assert.equal(res.globalState.$pinia.cart.itemCount, 3);
+
+    assert.ok(res.globalState?.$store, "应检测到 $store (Vuex) 状态摘要");
+    assert.equal(res.globalState.$store.theme, "dark");
+    assert.equal(
+      res.globalState.$store.authPassword,
+      "[REDACTED:sensitive-store-key]"
+    );
+  });
+
+  test("Pinia 仅暴露 _s Map 且 Vue 2 根挂 $store 时均可安全采集脱敏", () => {
+    const piniaMap = new Map<string, any>([
+      [
+        "session",
+        {
+          $state: {
+            locale: "zh-CN",
+            apiKey: "k-secret",
+          },
+        },
+      ],
+    ]);
+    const vue2Root = {
+      $options: { name: "LegacyApp" },
+      $children: [],
+      $pinia: { _s: piniaMap },
+      $store: { state: { env: "staging", cookie: "sid=abc" } },
+    };
+
+    (globalThis as any).document = {
+      body: { children: [{ __vue__: vue2Root }] },
+      getElementById: () => null,
+      querySelectorAll: () => [],
+    };
+
+    const res = invokeViaSerializedFunction();
+    assert.equal(res.snapshot?.rootComponent?.componentName, "LegacyApp");
+    assert.equal(res.globalState?.$pinia?.session?.locale, "zh-CN");
+    assert.equal(
+      res.globalState?.$pinia?.session?.apiKey,
+      "[REDACTED:sensitive-store-key]"
+    );
+    assert.equal(res.globalState?.$store?.env, "staging");
+    assert.equal(
+      res.globalState?.$store?.cookie,
+      "[REDACTED:sensitive-store-key]"
+    );
+  });
 });

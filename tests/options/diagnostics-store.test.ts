@@ -3,11 +3,15 @@ import assert from "node:assert/strict";
 import { unzipSync, strFromU8 } from "fflate";
 import {
   DEFAULT_DIAGNOSTICS_DATA,
+  DIAGNOSTICS_STORAGE_KEY,
+  MAX_FLIGHT_RECORDER_LOGS,
   MAX_RECENT_PROFILES,
+  PROMPT_COPIES_STORAGE_KEY,
   clearDiagnosticsData,
   enrichDiagnosticsWithSessionOverviews,
   exportSanitizedDiagnostics,
   getDiagnosticsData,
+  getRuntimeContext,
   incrementPromptCopyCount,
   recordFlightLog,
   recordMicroOp,
@@ -124,21 +128,22 @@ test("diagnostics-store: 100% 原始无损保留真实 URL/路径，自动归集
     profile.context.targetUrl,
     "https://app.internal.com/dashboard?projectId=9981"
   );
-  // 验证切 Tab 次数自动从微操作归集
+  // 验证切 Tab 次数自动从微操作归集，且微操作仅累计计数不再全量落盘 500 条明细
   assert.equal(profile.context.tabSwitchCount, 1);
-  // 验证微操作自动归档进该任务的 microOps
-  assert.equal(profile.microOps?.length, 3);
+  assert.equal(profile.microOps, undefined);
+  assert.equal(data.metrics.totalMicroOpsRecorded, 3);
   // 验证自动识别瓶颈阶段为 Stage4: 流式ZIP封包
   assert.ok(profile.bottleneckStage?.includes("Stage4"));
 });
 
-test("diagnostics-store: 200 条大容量 FIFO 限制与幂等合并", async () => {
+test("diagnostics-store: 50 条轻量化 FIFO 限制与幂等合并", async () => {
   setupMockChromeStorage();
   await clearDiagnosticsData();
 
-  assert.equal(MAX_RECENT_PROFILES, 200);
+  assert.equal(MAX_RECENT_PROFILES, 50);
+  assert.equal(MAX_FLIGHT_RECORDER_LOGS, 200);
 
-  for (let i = 1; i <= 205; i++) {
+  for (let i = 1; i <= 55; i++) {
     await recordTaskProfile({
       id: `task_${i}`,
       taskType: "screenshot",
@@ -148,13 +153,13 @@ test("diagnostics-store: 200 条大容量 FIFO 限制与幂等合并", async () 
   }
 
   let data = await getDiagnosticsData();
-  assert.equal(data.recentProfiles.length, 200);
+  assert.equal(data.recentProfiles.length, 50);
   assert.equal(data.recentProfiles[0].id, "task_6");
-  assert.equal(data.recentProfiles[199].id, "task_205");
+  assert.equal(data.recentProfiles[49].id, "task_55");
 
-  // 幂等更新 task_205
+  // 幂等更新 task_55
   await recordTaskProfile({
-    id: "task_205",
+    id: "task_55",
     taskType: "screenshot",
     status: "success",
     durationMs: 305,
@@ -165,8 +170,8 @@ test("diagnostics-store: 200 条大容量 FIFO 限制与幂等合并", async () 
   });
 
   data = await getDiagnosticsData();
-  assert.equal(data.metrics.totalScreenshots, 205);
-  assert.equal(data.recentProfiles[199].screenshotDetail?.domNodesCount, 420);
+  assert.equal(data.metrics.totalScreenshots, 55);
+  assert.equal(data.recentProfiles[49].screenshotDetail?.domNodesCount, 420);
 });
 
 test("diagnostics-zip-builder: 构建分层结构化 ZIP 诊断包与 O(1) AI 引导指令", async () => {
@@ -247,7 +252,7 @@ test("diagnostics-zip-builder: 构建分层结构化 ZIP 诊断包与 O(1) AI �
     strFromU8(unzipped["profiles/tasks/sess_zip_1.json"])
   );
   assert.equal(taskDetail.id, "sess_zip_1");
-  assert.equal(taskDetail.microOps.length, 1);
+  assert.equal(taskDetail.microOps, undefined);
   assert.ok(taskDetail.error.stack.includes("/Users/dev/lifecycle.ts:500:12"));
 
   // 验证 AI 引导 Prompt
@@ -400,4 +405,42 @@ test("diagnostics-store: 历史旧版记录动态补齐瓶颈阶段与 IndexedDB
     afterConcurrent.recentProfiles[0].breakdown?.stage6_feedbackMs,
     18.4
   );
+});
+
+test("diagnostics-store: incrementPromptCopyCount 独立轻量 Key 写入且不重写大诊断 JSON，版本 fallback 为 0.0.0", async () => {
+  const writes: string[] = [];
+  const store: Record<string, any> = {
+    [DIAGNOSTICS_STORAGE_KEY]: {
+      metrics: { totalPromptCopies: 3 },
+      recentProfiles: [],
+      flightRecorderLogs: [],
+    },
+  };
+  (globalThis as any).chrome = {
+    storage: {
+      local: {
+        get: async (key: string) => ({ [key]: store[key] }),
+        set: async (items: Record<string, any>) => {
+          writes.push(...Object.keys(items));
+          Object.assign(store, items);
+        },
+      },
+    },
+    runtime: {},
+  };
+
+  // 无 manifest 时不再硬编码旧版本，回退 "0.0.0"
+  assert.equal(getRuntimeContext().extensionVersion, "0.0.0");
+
+  // 首次递增兼容读取旧 totalPromptCopies=3，仅写入独立轻量 key
+  await incrementPromptCopyCount();
+  await incrementPromptCopyCount();
+  assert.deepEqual(writes, [
+    PROMPT_COPIES_STORAGE_KEY,
+    PROMPT_COPIES_STORAGE_KEY,
+  ]);
+  assert.equal(store[PROMPT_COPIES_STORAGE_KEY], 5);
+
+  const data = await getDiagnosticsData();
+  assert.equal(data.metrics.totalPromptCopies, 5);
 });

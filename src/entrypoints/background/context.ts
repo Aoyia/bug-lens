@@ -2,6 +2,7 @@ import {
   type CaptureIssue,
   type RecordingSession,
 } from "../../shared/protocol";
+import { buildCaptureIssue } from "../../shared/utils";
 import {
   applySessionEvent as reduceSession,
   type RecordingSessionEvent,
@@ -89,24 +90,25 @@ export function createBackgroundContext(
     applySessionEvent: (sessionId, event) =>
       applySessionEvent(deps.db, sessionId, event),
     issue(code, messageText, source, recoverable = true): CaptureIssue {
-      return {
-        code,
-        message: messageText,
-        source,
-        recoverable,
-        occurredAt: Date.now(),
-      };
+      return buildCaptureIssue(code, messageText, source, recoverable);
     },
     async resolveDownloadedFilePath(
       downloadId,
       maxWaitMs = 15000,
       onTimingStats
     ) {
+      // 真实 Chrome 环境已由 waitForDownloadCompletion 监听 chrome.downloads.onChanged 实现零等待感知，
+      // 轮询间隔收敛至 1000ms 仅作低频兜底；测试桩无 onChanged 时保留 100ms 兼容回退。
+      const fallbackPollMs =
+        typeof chrome !== "undefined" &&
+        typeof chrome.downloads?.onChanged?.addListener === "function"
+          ? 1000
+          : 100;
       const result = await waitForDownloadCompletion(
         downloadId,
         searchDownload,
         maxWaitMs,
-        50,
+        fallbackPollMs,
         onTimingStats
       );
       return result.state === "complete" ? result.filename : undefined;

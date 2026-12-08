@@ -122,11 +122,37 @@ declare const process: {
 
 /** 首次安装引导页：GitHub Pages 托管的产品介绍与上手引导（引导已从扩展内迁移至网页）。 */
 const ONBOARDING_PAGE_URL = "https://aoyia.github.io/bug-lens/";
+/** Offscreen 录制期 SW 保活端口名。 */
+export const RECORDING_KEEPALIVE_PORT_NAME = "recording-keepalive";
 
-/** 注册全部 chrome 事件监听（debugger / tabs / startup / installed / alarms / commands / onMessage）。 */
+/** 注册全部 chrome 事件监听（debugger / tabs / startup / installed / alarms / commands / onConnect / onMessage）。 */
 export function registerBackgroundEvents(
   handlers: BackgroundEventHandlers
 ): void {
+  // MV3 SW 录制期保活通道：接收 Offscreen 周期心跳，防止 30s 空闲终止丢失内存状态与待落盘队列
+  const activeKeepalivePorts = new Set<chrome.runtime.Port>();
+  chrome.runtime.onConnect?.addListener((port) => {
+    if (port.name !== RECORDING_KEEPALIVE_PORT_NAME) return;
+    activeKeepalivePorts.add(port);
+    port.onMessage.addListener((msg: unknown) => {
+      const payload = msg as { type?: string; sessionId?: string } | undefined;
+      if (payload?.type === "keepalive-ping") {
+        try {
+          port.postMessage({
+            type: "keepalive-pong",
+            sessionId: payload.sessionId,
+            ts: Date.now(),
+          });
+        } catch {
+          activeKeepalivePorts.delete(port);
+        }
+      }
+    });
+    port.onDisconnect.addListener(() => {
+      activeKeepalivePorts.delete(port);
+    });
+  });
+
   chrome.debugger.onEvent.addListener((source, method, params) => {
     handlers.handleDebuggerEvent(source, method, params);
   });

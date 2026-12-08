@@ -1,7 +1,6 @@
 import type {
   DomAncestorSnapshot,
   ElementDescriptor,
-  FrameworkSnapshot,
   TargetDomSnapshot,
 } from "../../../shared/protocol";
 import {
@@ -9,27 +8,32 @@ import {
   isSensitiveKeyName,
   containsSensitiveData,
 } from "../../../domain/privacy-policy";
-import { detectVue } from "../vue-detector";
-import { detectReact } from "../react-detector";
+import {
+  elementAtPoint,
+  isIgnoredOverlayElement,
+} from "../../../shared/dom/element-picker";
+
+export type RectLike = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
 
 // ─── Utilities ───
 
-export function isWidgetElement(el: Element | null): boolean {
-  if (!el) return false;
-  const target =
-    el instanceof Element ? el : (el as unknown as Node).parentElement;
-  if (!target) return false;
-  return Boolean(
-    target.closest("#__wbr_recording_widget__") ||
-    target.closest("#__wbr_issue_selection__") ||
-    target.closest("#__wbr_issue_editor__") ||
-    target.closest("#__wbr_overlay_container__") ||
-    target.closest('[data-wbr-ignore="true"]')
-  );
-}
+export const isWidgetElement = isIgnoredOverlayElement;
 
 export function cssEscape(value: string): string {
   return value.replace(/[^a-zA-Z0-9_-]/g, "\\$&");
+}
+
+function isIconLikeElement(element: Element, tag: string): boolean {
+  return (
+    tag === "i" ||
+    tag === "svg" ||
+    Array.from(element.classList).some((c) => /icon|ico\b/i.test(c))
+  );
 }
 
 export function textOf(
@@ -49,33 +53,27 @@ export function textOf(
   if (
     isInput &&
     (element as HTMLInputElement).type?.toLowerCase() === "password"
-  )
+  ) {
     return undefined;
-  if (privacyMode === "strict" && (isInput || isTextarea || isSelect))
+  }
+  if (privacyMode === "strict" && (isInput || isTextarea || isSelect)) {
     return undefined;
+  }
   if (privacyMode === "safe" && (isInput || isTextarea || isSelect)) {
-    const name = element.getAttribute("name");
-    const id = element.id || element.getAttribute("id");
-    const autocomplete = element.getAttribute("autocomplete");
-    const ariaLabel = element.getAttribute("aria-label");
-    if (
-      (name && isSensitiveKeyName(name)) ||
-      (id && isSensitiveKeyName(id)) ||
-      (autocomplete && isSensitiveKeyName(autocomplete)) ||
-      (ariaLabel && isSensitiveKeyName(ariaLabel))
-    ) {
-      return undefined;
-    }
+    const attrs = [
+      element.getAttribute("name"),
+      element.id || element.getAttribute("id"),
+      element.getAttribute("autocomplete"),
+      element.getAttribute("aria-label"),
+    ];
+    if (attrs.some((v) => v && isSensitiveKeyName(v))) return undefined;
     const val =
       isInput || isTextarea
         ? (element as HTMLInputElement | HTMLTextAreaElement).value
-        : isSelect
-          ? (element as HTMLSelectElement).value
-          : undefined;
-    if (containsSensitiveData(val)) {
-      return undefined;
-    }
+        : (element as HTMLSelectElement).value;
+    if (containsSensitiveData(val)) return undefined;
   }
+
   const labelled =
     element.getAttribute("aria-label") ||
     element.getAttribute("alt") ||
@@ -88,14 +86,9 @@ export function textOf(
   const clean = text?.replace(/\s+/g, " ").trim().slice(0, 256) || undefined;
   if (!clean) return undefined;
 
-  // 图标类元素（i/svg/class包含icon）的无意义占位符过滤（如字体图标 "i"、"I" 或私有区代码点）
   const tag = element.tagName.toLowerCase();
-  const isIconLike =
-    tag === "i" ||
-    tag === "svg" ||
-    Array.from(element.classList).some((c) => /icon|ico\b/i.test(c));
   if (
-    isIconLike &&
+    isIconLikeElement(element, tag) &&
     !labelled &&
     (clean.length <= 1 || /^[\ue000-\uf8ff]$/u.test(clean))
   ) {
@@ -110,14 +103,10 @@ export function getFrameSelector(frameEl: Element): string {
   }
   for (const attr of ["data-testid", "data-test", "data-cy"]) {
     const val = frameEl.getAttribute(attr);
-    if (val) {
-      return `iframe[${attr}="${cssEscape(val)}"]`;
-    }
+    if (val) return `iframe[${attr}="${cssEscape(val)}"]`;
   }
   const name = frameEl.getAttribute("name");
-  if (name) {
-    return `iframe[name="${cssEscape(name)}"]`;
-  }
+  if (name) return `iframe[name="${cssEscape(name)}"]`;
   const rawSrc = frameEl.getAttribute("src");
   if (
     rawSrc &&
@@ -137,18 +126,14 @@ export function getFrameSelector(frameEl: Element): string {
   const validClass = Array.from(frameEl.classList).find(
     (c) => !/[0-9a-f]{8,}|uuid|random/i.test(c)
   );
-  if (validClass) {
-    return `iframe.${cssEscape(validClass)}`;
-  }
+  if (validClass) return `iframe.${cssEscape(validClass)}`;
   const parent = frameEl.parentElement;
   if (parent) {
     const iframes = Array.from(
       parent.querySelectorAll(":scope > iframe, iframe")
     );
     const idx = iframes.indexOf(frameEl);
-    if (idx >= 0) {
-      return `iframe:nth-of-type(${idx + 1})`;
-    }
+    if (idx >= 0) return `iframe:nth-of-type(${idx + 1})`;
   }
   return "iframe";
 }
@@ -198,7 +183,6 @@ export function getFrameSelectorChain(win: Window | null): string[] {
         selector = "iframe";
       }
       chain.unshift(selector);
-
       try {
         curr = curr.parent !== curr ? curr.parent : null;
       } catch {
@@ -213,9 +197,27 @@ export function getFrameSelectorChain(win: Window | null): string[] {
 
 // ─── Locators ───
 
+function prefixLocatorsWithFrameChain(
+  locators: ElementDescriptor["locators"],
+  element: Element
+): ElementDescriptor["locators"] {
+  const frameChain = getFrameSelectorChain(
+    element.ownerDocument?.defaultView ?? null
+  );
+  if (frameChain.length === 0) return locators;
+  const prefix = `${frameChain.join(" >>> ")} >>> `;
+  const frameReason = `位于子 Frame (${frameChain.join(" >>> ")})`;
+  for (const c of locators) {
+    c.expression = `${prefix}${c.expression}`;
+    c.reasons = [frameReason, ...c.reasons];
+  }
+  return locators;
+}
+
 export function buildLocators(
   element: Element,
-  privacyMode: PrivacyMode
+  privacyMode: PrivacyMode,
+  cachedText?: string | null
 ): ElementDescriptor["locators"] {
   const candidates: ElementDescriptor["locators"] = [];
   const root = element.getRootNode() as Document | ShadowRoot;
@@ -231,37 +233,56 @@ export function buildLocators(
     } catch {
       matchCount = 0;
     }
-    candidates.push({
+    const loc = {
       kind,
       expression,
       matchCount,
       stabilityScore: score,
       reasons,
-    });
+    };
+    candidates.push(loc);
+    return loc;
   };
+
   for (const attr of ["data-testid", "data-test", "data-cy"]) {
     const value = element.getAttribute(attr);
-    if (value)
-      add("testId", `[${attr}="${cssEscape(value)}"]`, 0.98, [
+    if (value) {
+      const loc = add("testId", `[${attr}="${cssEscape(value)}"]`, 0.98, [
         `${attr} 是测试属性`,
       ]);
+      if (loc.matchCount === 1) {
+        return prefixLocatorsWithFrameChain([loc], element);
+      }
+    }
   }
+
+  if (element.id && !/[0-9a-f]{8,}|uuid|random/i.test(element.id)) {
+    const loc = add("id", `#${cssEscape(element.id)}`, 0.9, ["稳定 ID"]);
+    if (loc.matchCount === 1) {
+      const sorted = candidates
+        .sort((a, b) => b.stabilityScore - a.stabilityScore)
+        .slice(0, 8);
+      return prefixLocatorsWithFrameChain(sorted, element);
+    }
+  }
+
+  const tag = element.tagName.toLowerCase();
   const role =
-    element.getAttribute("role") ||
-    (element.tagName.toLowerCase() === "button" ? "button" : undefined);
-  if (role) add("role", `role=${role}`, 0.86, ["语义角色"]);
-  if (element.id && !/[0-9a-f]{8,}|uuid|random/i.test(element.id))
-    add("id", `#${cssEscape(element.id)}`, 0.9, ["稳定 ID"]);
+    element.getAttribute("role") || (tag === "button" ? "button" : undefined);
+  if (role) {
+    add("role", `[role="${cssEscape(role)}"]`, 0.86, ["语义角色"]);
+  }
+
   const name = element.getAttribute("name");
-  if (name)
-    add(
-      "attribute",
-      `${element.tagName.toLowerCase()}[name="${cssEscape(name)}"]`,
-      0.78,
-      ["name 属性"]
-    );
-  const text = textOf(element, privacyMode);
-  if (text && text.length < 80)
+  if (name) {
+    add("attribute", `${tag}[name="${cssEscape(name)}"]`, 0.78, ["name 属性"]);
+  }
+
+  const text =
+    cachedText !== undefined
+      ? (cachedText ?? undefined)
+      : textOf(element, privacyMode);
+  if (text && text.length < 80) {
     candidates.push({
       kind: "text",
       expression: text,
@@ -269,113 +290,92 @@ export function buildLocators(
       stabilityScore: 0.6,
       reasons: ["可见文本摘要"],
     });
-  const tag = element.tagName.toLowerCase();
+  }
   add("css", tag, 0.25, ["CSS 兜底定位器"]);
 
   const sorted = candidates
     .sort((a, b) => b.stabilityScore - a.stabilityScore)
     .slice(0, 8);
-
-  const win = element.ownerDocument?.defaultView ?? null;
-  const frameChain = getFrameSelectorChain(win);
-  if (frameChain.length > 0) {
-    const prefix = `${frameChain.join(" >>> ")} >>> `;
-    const frameReason = `位于子 Frame (${frameChain.join(" >>> ")})`;
-    for (const c of sorted) {
-      c.expression = `${prefix}${c.expression}`;
-      c.reasons = [frameReason, ...c.reasons];
-    }
-  }
-
-  return sorted;
+  return prefixLocatorsWithFrameChain(sorted, element);
 }
 
-// ─── Framework Detection ───
+const ICON_SEMANTIC_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/close|cancel/i, "关闭图标"],
+  [/arrow-left|prev|back|fold|collapse/i, "返回/折叠"],
+  [/arrow-right|next|expand|unfold/i, "前进/展开"],
+  [/arrow-down|caret-down/i, "下拉"],
+  [/arrow-up|caret-up/i, "收起"],
+  [/delete|remove|trash/i, "删除"],
+  [/edit|pencil/i, "编辑"],
+  [/search/i, "搜索"],
+  [/refresh|reload/i, "刷新"],
+  [/info|help|question/i, "详情/提示"],
+  [/check|success/i, "确认"],
+  [/more/i, "更多"],
+];
 
-function probeElement(element: HTMLElement): FrameworkSnapshot | undefined {
-  return detectVue(element) ?? detectReact(element);
+function cleanLabelText(raw: string | null | undefined): string | undefined {
+  const cleaned = raw
+    ?.replace(/\s+/g, " ")
+    .replace(/[:：]\s*$/, "")
+    .trim();
+  return cleaned ? cleaned.slice(0, 256) : undefined;
 }
 
 export function resolveAccessibleName(element: Element): string | undefined {
-  // 1. 直接属性
   const ariaLabel = element.getAttribute("aria-label")?.trim();
   if (ariaLabel) return ariaLabel.slice(0, 256);
 
   const title = element.getAttribute("title")?.trim();
   if (title) return title.slice(0, 256);
 
-  // 2. aria-labelledby
   const labelledBy = element.getAttribute("aria-labelledby");
   if (labelledBy && element.ownerDocument) {
-    const ids = labelledBy.split(/\s+/).filter(Boolean);
-    const texts = ids
+    const texts = labelledBy
+      .split(/\s+/)
+      .filter(Boolean)
       .map((id) =>
         element.ownerDocument.getElementById(id)?.textContent?.trim()
       )
       .filter(Boolean);
-    if (texts.length > 0) {
-      return texts.join(" ").slice(0, 256);
-    }
+    if (texts.length > 0) return texts.join(" ").slice(0, 256);
   }
 
-  // 3. 表单项关联 label
   const tag = element.tagName.toLowerCase();
   if (tag === "input" || tag === "textarea" || tag === "select") {
     if (element.id && element.ownerDocument) {
-      const labelEl = element.ownerDocument.querySelector(
-        `label[for="${cssEscape(element.id)}"]`
+      const labelText = cleanLabelText(
+        element.ownerDocument.querySelector(
+          `label[for="${cssEscape(element.id)}"]`
+        )?.textContent
       );
-      const labelText = labelEl?.textContent
-        ?.replace(/\s+/g, " ")
-        .replace(/[:：]\s*$/, "")
-        .trim();
-      if (labelText) return labelText.slice(0, 256);
+      if (labelText) return labelText;
     }
-    const parentLabel = element.closest("label");
-    if (parentLabel) {
-      const parentLabelText = parentLabel.textContent
-        ?.replace(/\s+/g, " ")
-        .replace(/[:：]\s*$/, "")
-        .trim();
-      if (parentLabelText) return parentLabelText.slice(0, 256);
-    }
+    const parentLabelText = cleanLabelText(
+      element.closest("label")?.textContent
+    );
+    if (parentLabelText) return parentLabelText;
+
     const formItem = element.closest(
       ".el-form-item, .ant-form-item, .form-group, .form-item, [class*='form-item']"
     );
     if (formItem) {
-      const labelEl = formItem.querySelector(
-        ".el-form-item__label, .ant-form-item-label, label, [class*='label']"
+      const formLabelText = cleanLabelText(
+        formItem.querySelector(
+          ".el-form-item__label, .ant-form-item-label, label, [class*='label']"
+        )?.textContent
       );
-      const formLabelText = labelEl?.textContent
-        ?.replace(/\s+/g, " ")
-        .replace(/[:：]\s*$/, "")
-        .trim();
-      if (formLabelText) return formLabelText.slice(0, 256);
+      if (formLabelText) return formLabelText;
     }
     const placeholder = element.getAttribute("placeholder")?.trim();
     if (placeholder) return placeholder.slice(0, 256);
   }
 
-  // 4. 图标类语义嗅探（从类名中解析意图）
-  const isIconLike =
-    tag === "i" ||
-    tag === "svg" ||
-    Array.from(element.classList).some((c) => /icon|ico\b/i.test(c));
-  if (isIconLike) {
+  if (isIconLikeElement(element, tag)) {
     const classStr = Array.from(element.classList).join(" ").toLowerCase();
-    if (/close|cancel/i.test(classStr)) return "关闭图标";
-    if (/arrow-left|prev|back|fold|collapse/i.test(classStr))
-      return "返回/折叠";
-    if (/arrow-right|next|expand|unfold/i.test(classStr)) return "前进/展开";
-    if (/arrow-down|caret-down/i.test(classStr)) return "下拉";
-    if (/arrow-up|caret-up/i.test(classStr)) return "收起";
-    if (/delete|remove|trash/i.test(classStr)) return "删除";
-    if (/edit|pencil/i.test(classStr)) return "编辑";
-    if (/search/i.test(classStr)) return "搜索";
-    if (/refresh|reload/i.test(classStr)) return "刷新";
-    if (/info|help|question/i.test(classStr)) return "详情/提示";
-    if (/check|success/i.test(classStr)) return "确认";
-    if (/more/i.test(classStr)) return "更多";
+    for (const [pattern, label] of ICON_SEMANTIC_PATTERNS) {
+      if (pattern.test(classStr)) return label;
+    }
   }
 
   return undefined;
@@ -383,40 +383,63 @@ export function resolveAccessibleName(element: Element): string | undefined {
 
 // ─── Element Descriptor ───
 
+export interface DescribeOptions {
+  /** 复用外部已计算的 getBoundingClientRect，避免重复触发 Reflow */
+  rect?: RectLike;
+  /** 对根文档（如 documentElement 滚动）跳过全页 textContent 扫描与全量 buildLocators */
+  minimal?: boolean;
+}
+
 export function describe(
   element: Element,
-  privacyMode: PrivacyMode
+  privacyMode: PrivacyMode,
+  options?: DescribeOptions
 ): ElementDescriptor {
-  const rect = element.getBoundingClientRect();
+  const rect = options?.rect ?? element.getBoundingClientRect();
   const attributes: Record<string, string> = {};
   for (const attr of Array.from(element.attributes)) {
     if (
-      /^(data-testid|data-test|data-cy|name|type|role|aria-|href)$/.test(
-        attr.name
-      ) ||
+      /^(data-testid|data-test|data-cy|name|type|role|href)$/.test(attr.name) ||
       attr.name.startsWith("aria-")
-    )
+    ) {
       attributes[attr.name] = attr.value.slice(0, 512);
+    }
   }
+  const tagName = element.tagName.toLowerCase();
   const role = element.getAttribute("role") || undefined;
-  const framework =
-    element instanceof HTMLElement ? probeElement(element) : undefined;
+  const isMinimal = Boolean(options?.minimal || tagName === "html");
+  const text = isMinimal ? undefined : textOf(element, privacyMode);
+  const locators = isMinimal
+    ? prefixLocatorsWithFrameChain(
+        [
+          {
+            kind: "css",
+            expression: tagName,
+            matchCount: 1,
+            stabilityScore: 0.25,
+            reasons: ["CSS 兜底定位器"],
+          },
+        ],
+        element
+      )
+    : buildLocators(element, privacyMode, text ?? null);
+
   return {
-    tagName: element.tagName.toLowerCase(),
+    tagName,
     id: element.id || undefined,
     classNames: Array.from(element.classList).slice(0, 12),
     attributes,
-    text: textOf(element, privacyMode),
+    text,
     role,
-    accessibleName: resolveAccessibleName(element),
+    accessibleName: isMinimal ? undefined : resolveAccessibleName(element),
     boundingBox: {
       x: rect.x,
       y: rect.y,
       width: rect.width,
       height: rect.height,
     },
-    locators: buildLocators(element, privacyMode),
-    framework,
+    locators,
+    framework: undefined,
   };
 }
 
@@ -436,9 +459,7 @@ export function snapshotHtml(element: Element): {
       node.textContent = "";
     });
     const iframes: Element[] = [];
-    if (clone.tagName.toLowerCase() === "iframe") {
-      iframes.push(clone);
-    }
+    if (clone.tagName.toLowerCase() === "iframe") iframes.push(clone);
     clone.querySelectorAll("iframe").forEach((node) => iframes.push(node));
     for (const iframe of iframes) {
       iframe.setAttribute("data-bug-lens-frame", "true");
@@ -450,10 +471,11 @@ export function snapshotHtml(element: Element): {
         if (
           /^on/i.test(attribute.name) ||
           /^(value|srcdoc|nonce)$/i.test(attribute.name)
-        )
+        ) {
           node.removeAttribute(attribute.name);
-        else if (attribute.value.length > 512)
+        } else if (attribute.value.length > 512) {
           node.setAttribute(attribute.name, attribute.value.slice(0, 512));
+        }
       }
     });
     const html = clone.outerHTML;
@@ -470,42 +492,53 @@ export function snapshotHtml(element: Element): {
 
 // ─── DOM Snapshot ───
 
+const SNAPSHOT_STYLE_KEYS = [
+  "display",
+  "visibility",
+  "opacity",
+  "position",
+  "z-index",
+  "width",
+  "height",
+  "color",
+  "background-color",
+  "pointer-events",
+  "overflow",
+] as const;
+
+function toAncestorSnapshot(el: Element): DomAncestorSnapshot {
+  return {
+    tagName: el.tagName.toLowerCase(),
+    id: el.id || undefined,
+    classNames: Array.from(el.classList).slice(0, 12),
+    role: el.getAttribute("role") || undefined,
+    accessibleName: el.getAttribute("aria-label") || undefined,
+  };
+}
+
 export function buildDomSnapshot(
   element: Element,
-  privacyMode: PrivacyMode
+  privacyMode: PrivacyMode,
+  precomputedRect?: RectLike
 ): TargetDomSnapshot {
   const ancestors: DomAncestorSnapshot[] = [];
   let currEl: Element | null = element;
   let parent = element.parentElement;
   while (ancestors.length < 5) {
     if (parent) {
-      ancestors.push({
-        tagName: parent.tagName.toLowerCase(),
-        id: parent.id || undefined,
-        classNames: Array.from(parent.classList).slice(0, 12),
-        role: parent.getAttribute("role") || undefined,
-        accessibleName: parent.getAttribute("aria-label") || undefined,
-      });
+      ancestors.push(toAncestorSnapshot(parent));
       currEl = parent;
       parent = parent.parentElement;
     } else {
       const win: Window | null = currEl?.ownerDocument?.defaultView ?? null;
       let frameEl: Element | null = null;
       try {
-        if (win && win !== win.top) {
-          frameEl = (win as any).frameElement;
-        }
+        if (win && win !== win.top) frameEl = (win as any).frameElement;
       } catch {
         frameEl = null;
       }
       if (frameEl && ancestors.length < 5) {
-        ancestors.push({
-          tagName: frameEl.tagName.toLowerCase(),
-          id: frameEl.id || undefined,
-          classNames: Array.from(frameEl.classList).slice(0, 12),
-          role: frameEl.getAttribute("role") || undefined,
-          accessibleName: frameEl.getAttribute("aria-label") || undefined,
-        });
+        ancestors.push(toAncestorSnapshot(frameEl));
         currEl = frameEl;
         parent = frameEl.parentElement;
       } else {
@@ -517,19 +550,7 @@ export function buildDomSnapshot(
     typeof getComputedStyle !== "undefined" ? getComputedStyle(element) : null;
   const computedStyle: Record<string, string> = {};
   if (rawStyle) {
-    for (const key of [
-      "display",
-      "visibility",
-      "opacity",
-      "position",
-      "z-index",
-      "width",
-      "height",
-      "color",
-      "background-color",
-      "pointer-events",
-      "overflow",
-    ]) {
+    for (const key of SNAPSHOT_STYLE_KEYS) {
       computedStyle[key] =
         typeof rawStyle.getPropertyValue === "function"
           ? rawStyle.getPropertyValue(key) || ""
@@ -542,9 +563,14 @@ export function buildDomSnapshot(
   );
   const frameSelector =
     frameChain.length > 0 ? frameChain.join(" >>> ") : undefined;
-  const snapshot: TargetDomSnapshot & { frameSelector?: string } = {
+
+  return {
     capturedAtEpochMs: Date.now(),
-    element: describe(element, privacyMode),
+    element: describe(
+      element,
+      privacyMode,
+      precomputedRect ? { rect: precomputedRect } : undefined
+    ),
     ...snapshotHtml(element),
     ancestors,
     frameSelector,
@@ -553,10 +579,7 @@ export function buildDomSnapshot(
         "disabled" in element
           ? Boolean((element as HTMLButtonElement).disabled)
           : undefined,
-      checked:
-        "checked" in element
-          ? Boolean((input as HTMLInputElement).checked)
-          : undefined,
+      checked: "checked" in element ? Boolean(input.checked) : undefined,
       selected:
         "selected" in element
           ? Boolean((element as HTMLOptionElement).selected)
@@ -572,8 +595,7 @@ export function buildDomSnapshot(
         : false,
     },
     computedStyle,
-  };
-  return snapshot;
+  } as TargetDomSnapshot & { frameSelector?: string };
 }
 
 // ─── Element at Point ───
@@ -582,19 +604,10 @@ export function pageElementAtPoint(
   clientX: number,
   clientY: number,
   selectionLayer: HTMLElement | undefined,
-  editorEl: HTMLElement | undefined
+  _editorEl: HTMLElement | undefined
 ): Element | undefined {
-  const previousPointerEvents = selectionLayer?.style.pointerEvents;
-  if (selectionLayer) selectionLayer.style.pointerEvents = "none";
-  const candidate = document
-    .elementsFromPoint(clientX, clientY)
-    .find(
-      (item) =>
-        !item.closest("#__wbr_issue_selection__") &&
-        !item.closest("#__wbr_issue_editor__") &&
-        !isWidgetElement(item)
-    );
-  if (selectionLayer && previousPointerEvents != null)
-    selectionLayer.style.pointerEvents = previousPointerEvents;
-  return candidate;
+  return (
+    elementAtPoint(clientX, clientY, { hideElement: selectionLayer }) ??
+    undefined
+  );
 }

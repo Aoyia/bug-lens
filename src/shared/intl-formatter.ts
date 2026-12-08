@@ -218,6 +218,14 @@ export function formatDuration(
   return `${mins}m ${remSec}s`;
 }
 
+/** 格式化录制计时器文本（mm:ss）。 */
+export function formatRecordingTimer(elapsedMs: number): string {
+  const seconds = Math.max(0, Math.floor(elapsedMs / 1000));
+  const minutes = String(Math.floor(seconds / 60)).padStart(2, "0");
+  const remainSeconds = String(seconds % 60).padStart(2, "0");
+  return `${minutes}:${remainSeconds}`;
+}
+
 /**
  * 测试/重置缓存接口
  */

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  RECORDING_KEEPALIVE_PORT_NAME,
+  registerBackgroundEvents,
+} from "../../src/entrypoints/background/events.ts";
+import {
   createTestRuntime,
   makeSession,
 } from "../helpers/background-runtime-harness.ts";
@@ -465,4 +469,74 @@ test("stopSession: 多标签页录制停止时，全量清理所有副标签页�
       `Expected streamHealthMonitor.reset(${tid}) to be called`
     );
   }
+});
+
+test("startSession: 新会话自动初始化 evidenceCounts 摘要", async () => {
+  const { runtime } = createTestRuntime();
+  const started = await runtime.startSession({
+    tabId: 42,
+    options: makeSession().options,
+    commandId: "cmd-ev-counts-init",
+  });
+  assert.deepEqual(started.evidenceCounts, {
+    networkCount: 0,
+    failedNetworkCount: 0,
+    bodyBytes: 0,
+    redactedBodyCount: 0,
+    truncatedBodyCount: 0,
+    issueSceneCount: 0,
+    frameworkStateCount: 0,
+  });
+});
+
+test("registerBackgroundEvents: 接收 recording-keepalive 保活心跳并回发 pong", () => {
+  const connectListeners: Array<(port: any) => void> = [];
+  const { chrome } = installChromeMock();
+  (chrome.runtime as any).onConnect = {
+    addListener: (fn: (port: any) => void) => connectListeners.push(fn),
+  };
+  (chrome.runtime as any).onStartup = { addListener: () => {} };
+  (chrome.runtime as any).onInstalled = { addListener: () => {} };
+  (chrome.tabs as any).onRemoved = { addListener: () => {} };
+  (chrome.tabs as any).onUpdated = { addListener: () => {} };
+
+  const { runtime } = createTestRuntime();
+  registerBackgroundEvents(runtime as any);
+
+  assert.equal(connectListeners.length, 1);
+  const onConnect = connectListeners[0];
+
+  const postedMessages: any[] = [];
+  const msgListeners: Array<(msg: any) => void> = [];
+  const disconnectListeners: Array<() => void> = [];
+  const keepalivePort = {
+    name: RECORDING_KEEPALIVE_PORT_NAME,
+    postMessage: (m: any) => postedMessages.push(m),
+    onMessage: {
+      addListener: (fn: (msg: any) => void) => msgListeners.push(fn),
+    },
+    onDisconnect: {
+      addListener: (fn: () => void) => disconnectListeners.push(fn),
+    },
+  };
+  onConnect(keepalivePort);
+
+  assert.equal(msgListeners.length, 1);
+  msgListeners[0]({ type: "keepalive-ping", sessionId: "sess-ka", ts: 1234 });
+  assert.equal(postedMessages.length, 1);
+  assert.equal(postedMessages[0].type, "keepalive-pong");
+  assert.equal(postedMessages[0].sessionId, "sess-ka");
+
+  // 忽略其他名称端口
+  const otherMsgListeners: Array<(msg: any) => void> = [];
+  onConnect({
+    name: "other-port",
+    postMessage: () => {},
+    onMessage: { addListener: (fn: any) => otherMsgListeners.push(fn) },
+    onDisconnect: { addListener: () => {} },
+  });
+  assert.equal(otherMsgListeners.length, 0);
+
+  // 端口断开不抛错
+  disconnectListeners[0]?.();
 });

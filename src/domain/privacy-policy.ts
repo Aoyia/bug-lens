@@ -1,6 +1,7 @@
 import type {
   ConsoleEntry,
   DiagnosticStackFrame,
+  ElementDescriptor,
   ExpectedStatement,
   InteractionRecord,
   IssueScene,
@@ -200,40 +201,129 @@ export interface SanitizedTextResult {
   truncated: boolean;
 }
 
+const PROTOTYPE_POLLUTION_KEYS = new Set([
+  "__proto__",
+  "prototype",
+  "constructor",
+]);
+
+/**
+ * JSON 响应体值级敏感特征单遍快筛正则：
+ * 覆盖 URL、PEM、Data URL、Bearer/Basic、JWT、内联键值/引号敏感字段、13~19 位卡号、邮箱及 Unicode 转义。
+ * 只要未命中此正则，且后续单遍扫描确认无敏感键名/超长字段/超深嵌套，即可安全跳过 JSON.parse 与递归深拷贝。
+ */
+const JSON_VALUE_SENSITIVE_FAST_REGEX =
+  /https?:\\?\/\\?\/|-----BEGIN |data:[^\s,;]+(?:;[^\s,]*)?,[^\s]+|\b(?:Bearer|Basic)(?:\s|\\[tnrf])+[A-Za-z0-9._~+/=-]+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|\b(?:password|passwd|passcode|token|access[_-]?token|refresh[_-]?token|secret|api[_-]?key|x[_-]?api[_-]?key|x[_-]?auth[_-]?token|apikey)(?:\s|\\[tnrf])*[:=]|\\?["'](?:password|passwd|passcode|token|access[_-]?token|refresh[_-]?token|secret|api[_-]?key|x[_-]?api[_-]?key|x[_-]?auth[_-]?token|apikey|authorization|cookie|session|email|phone|address|card|cvv|ssn)\\?["'](?:\s|\\[tnrf])*:(?:\s|\\[tnrf])*\\?["']|\b\d(?:[ -]*\d){12,18}\b|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|\\u[0-9a-fA-F]{4}/i;
+
+function canSkipJsonDeepSanitize(
+  raw: string,
+  checkFieldLength: boolean,
+  fieldMaxLength: number
+): boolean {
+  if (JSON_VALUE_SENSITIVE_FAST_REGEX.test(raw)) return false;
+
+  const checkedKeys = new Set<string>();
+  const len = raw.length;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let strStart = 0;
+  let strLen = 0;
+  let keyHasEscape = false;
+
+  for (let i = 0; i < len; i += 1) {
+    const code = raw.charCodeAt(i);
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+        strLen += 1;
+        if (checkFieldLength && strLen > fieldMaxLength) return false;
+      } else if (code === 92 /* \ */) {
+        escaped = true;
+        keyHasEscape = true;
+      } else if (code === 34 /* " */) {
+        inString = false;
+        let next = i + 1;
+        while (next < len) {
+          const ws = raw.charCodeAt(next);
+          if (ws !== 32 && ws !== 9 && ws !== 10 && ws !== 13) break;
+          next += 1;
+        }
+        if (next < len && raw.charCodeAt(next) === 58 /* : */) {
+          if (keyHasEscape) return false;
+          const key = raw.slice(strStart, i);
+          if (!checkedKeys.has(key)) {
+            if (PROTOTYPE_POLLUTION_KEYS.has(key) || isSensitiveKeyName(key)) {
+              return false;
+            }
+            checkedKeys.add(key);
+          }
+        }
+      } else {
+        strLen += 1;
+        if (checkFieldLength && strLen > fieldMaxLength) return false;
+      }
+    } else if (code === 34 /* " */) {
+      inString = true;
+      escaped = false;
+      keyHasEscape = false;
+      strStart = i + 1;
+      strLen = 0;
+    } else if (code === 123 /* { */ || code === 91 /* [ */) {
+      depth += 1;
+      if (depth > 30) return false;
+    } else if (code === 125 /* } */ || code === 93 /* ] */) {
+      depth -= 1;
+      if (depth < 0) return false;
+    }
+  }
+
+  return !inString && depth === 0;
+}
+
 function splitTrailingUrlSuffix(rawMatch: string): {
   url: string;
   suffix: string;
 } {
-  let url = rawMatch;
-  let suffix = "";
+  let end = rawMatch.length;
+  if (end > 0) {
+    const tail = rawMatch.charCodeAt(end - 1);
+    if (tail === 44 || tail === 59 || tail === 41 || tail === 93) {
+      let openParen = 0;
+      let closeParen = 0;
+      let openBracket = 0;
+      let closeBracket = 0;
+      for (let i = 0; i < end; i += 1) {
+        const code = rawMatch.charCodeAt(i);
+        if (code === 40 /* ( */) openParen += 1;
+        else if (code === 41 /* ) */) closeParen += 1;
+        else if (code === 91 /* [ */) openBracket += 1;
+        else if (code === 93 /* ] */) closeBracket += 1;
+      }
 
-  const countChar = (str: string, ch: string): number => {
-    let count = 0;
-    for (let i = 0; i < str.length; i++) {
-      if (str[i] === ch) count += 1;
+      while (end > 0) {
+        const last = rawMatch.charCodeAt(end - 1);
+        if (last === 44 /* , */ || last === 59 /* ; */) {
+          end -= 1;
+          continue;
+        }
+        if (last === 41 /* ) */ && closeParen > openParen) {
+          closeParen -= 1;
+          end -= 1;
+          continue;
+        }
+        if (last === 93 /* ] */ && closeBracket > openBracket) {
+          closeBracket -= 1;
+          end -= 1;
+          continue;
+        }
+        break;
+      }
     }
-    return count;
-  };
-
-  while (url.length > 0) {
-    const last = url[url.length - 1];
-    if (last === "," || last === ";") {
-      suffix = `${last}${suffix}`;
-      url = url.slice(0, -1);
-      continue;
-    }
-    if (last === ")" && countChar(url, ")") > countChar(url, "(")) {
-      suffix = `${last}${suffix}`;
-      url = url.slice(0, -1);
-      continue;
-    }
-    if (last === "]" && countChar(url, "]") > countChar(url, "[")) {
-      suffix = `${last}${suffix}`;
-      url = url.slice(0, -1);
-      continue;
-    }
-    break;
   }
+
+  let url = end === rawMatch.length ? rawMatch : rawMatch.slice(0, end);
+  let suffix = end === rawMatch.length ? "" : rawMatch.slice(end);
 
   // 仅剥离位于 host 路径 `/` 之后的堆栈行列号后缀（避免误剥离 http://localhost:5173 端口）
   const stackMatch = url.match(/^(https?:\/\/[^/]+\/.*?)(:\d+(?::\d+)?)$/);
@@ -258,8 +348,30 @@ export function sanitizeTextWithDetails(
     maxLength < 1_000_000
       ? Math.max(maxLength * 4, maxLength + 32_768)
       : Number.MAX_SAFE_INTEGER;
-  if (result.length > safeWindow && !result.includes("-----BEGIN ")) {
-    result = result.slice(0, safeWindow);
+  if (result.length > safeWindow) {
+    let cutAt = safeWindow;
+    const pemStart = result.indexOf("-----BEGIN ");
+    if (pemStart !== -1 && pemStart < safeWindow) {
+      // 允许在有限延伸窗口（最多 64KB）内寻找合法 PEM 闭合标记，
+      // 防止未闭合的 -----BEGIN 绕过 safeWindow 导致全量正则扫描退化
+      const PEM_EXTENSION_LIMIT = 64 * 1024;
+      const searchEnd = Math.min(
+        result.length,
+        safeWindow + PEM_EXTENSION_LIMIT
+      );
+      const lastBeginInWindow = result.lastIndexOf(
+        "-----BEGIN ",
+        safeWindow - 1
+      );
+      const endMarkerIdx = result.indexOf("-----END ", lastBeginInWindow);
+      if (endMarkerIdx !== -1 && endMarkerIdx < searchEnd) {
+        const endLineFinish = result.indexOf("-----", endMarkerIdx + 9);
+        if (endLineFinish !== -1 && endLineFinish + 5 <= searchEnd) {
+          cutAt = Math.max(safeWindow, endLineFinish + 5);
+        }
+      }
+    }
+    result = result.slice(0, cutAt);
     preTruncated = true;
   }
   if (sanitizeUrls) {
@@ -268,11 +380,14 @@ export function sanitizeTextWithDetails(
       return `${sanitizeUrl(url, mode)}${suffix}`;
     });
   }
+  result = result.replace(
+    /-----BEGIN [^-]+-----[\s\S]*?-----END [^-]+-----/g,
+    "[REDACTED:pem]"
+  );
+  if (preTruncated && result.includes("-----BEGIN ")) {
+    result = result.replace(/-----BEGIN [^-]+-----[\s\S]*$/g, "[REDACTED:pem]");
+  }
   result = result
-    .replace(
-      /-----BEGIN [^-]+-----[\s\S]*?-----END [^-]+-----/g,
-      "[REDACTED:pem]"
-    )
     .replace(/data:[^\s,;]+(?:;[^\s,]*)?,[^\s]+/gi, "[REDACTED:data-url]")
     .replace(
       /\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi,
@@ -441,51 +556,58 @@ export function sanitizeResponseBody(input: {
   }
 
   let body: string;
+  let knownBodyByteLength: number | undefined;
   let fieldTruncated = false;
   if (input.mimeType?.includes("json") || /^[\s]*[\[{]/.test(input.body)) {
-    try {
-      const fieldMaxLength = isFullCapture ? Number.MAX_SAFE_INTEGER : 8_192;
-      const redactValue = (value: unknown, depth = 0): unknown => {
-        if (depth > 30) return "[REDACTED:depth-limit]";
-        if (Array.isArray(value))
-          return value.map((item) => redactValue(item, depth + 1));
-        if (value && typeof value === "object") {
-          const result: Record<string, unknown> = {};
-          for (const [key, child] of Object.entries(
-            value as Record<string, unknown>
-          )) {
-            if (["__proto__", "prototype", "constructor"].includes(key))
-              continue;
-            result[key] = isSensitiveKeyName(key)
-              ? `[REDACTED:${key}]`
-              : redactValue(child, depth + 1);
+    const fieldMaxLength = isFullCapture ? Number.MAX_SAFE_INTEGER : 8_192;
+    if (canSkipJsonDeepSanitize(input.body, !isFullCapture, fieldMaxLength)) {
+      body = input.body;
+      knownBodyByteLength = byteLength;
+    } else {
+      try {
+        const redactValue = (value: unknown, depth = 0): unknown => {
+          if (depth > 30) return "[REDACTED:depth-limit]";
+          if (Array.isArray(value))
+            return value.map((item) => redactValue(item, depth + 1));
+          if (value && typeof value === "object") {
+            const result: Record<string, unknown> = {};
+            for (const [key, child] of Object.entries(
+              value as Record<string, unknown>
+            )) {
+              if (PROTOTYPE_POLLUTION_KEYS.has(key)) continue;
+              result[key] = isSensitiveKeyName(key)
+                ? `[REDACTED:${key}]`
+                : redactValue(child, depth + 1);
+            }
+            return result;
           }
-          return result;
-        }
-        if (typeof value === "string") {
-          const sanitized = sanitizeTextWithDetails(
-            value,
-            "safe",
-            fieldMaxLength
-          );
-          if (!isFullCapture && sanitized.truncated) {
-            fieldTruncated = true;
+          if (typeof value === "string") {
+            const sanitized = sanitizeTextWithDetails(
+              value,
+              "safe",
+              fieldMaxLength
+            );
+            if (!isFullCapture && sanitized.truncated) {
+              fieldTruncated = true;
+            }
+            return sanitized.text;
           }
-          return sanitized.text;
+          return value;
+        };
+        body = JSON.stringify(redactValue(JSON.parse(input.body)));
+      } catch {
+        const maxTextLength = isFullCapture
+          ? Number.MAX_SAFE_INTEGER
+          : maxBytes;
+        const sanitized = sanitizeTextWithDetails(
+          input.body,
+          "safe",
+          maxTextLength
+        );
+        body = sanitized.text;
+        if (!isFullCapture && sanitized.truncated) {
+          fieldTruncated = true;
         }
-        return value;
-      };
-      body = JSON.stringify(redactValue(JSON.parse(input.body)));
-    } catch {
-      const maxTextLength = isFullCapture ? Number.MAX_SAFE_INTEGER : maxBytes;
-      const sanitized = sanitizeTextWithDetails(
-        input.body,
-        "safe",
-        maxTextLength
-      );
-      body = sanitized.text;
-      if (!isFullCapture && sanitized.truncated) {
-        fieldTruncated = true;
       }
     }
   } else {
@@ -500,7 +622,7 @@ export function sanitizeResponseBody(input: {
       fieldTruncated = true;
     }
   }
-  const captured = truncate(body);
+  const captured = truncate(body, knownBodyByteLength);
   return {
     bodyStatus: "captured",
     body: captured.value,
@@ -512,14 +634,99 @@ export function sanitizeResponseBody(input: {
   };
 }
 
+function isPasswordInputElement(
+  element: ElementDescriptor,
+  inputType?: string
+): boolean {
+  return (
+    (element.tagName || "").toUpperCase() === "INPUT" &&
+    (element.attributes?.type === "password" || inputType === "password")
+  );
+}
+
+function sanitizeElementDescriptor(
+  element: ElementDescriptor,
+  mode: PrivacyMode,
+  options?: { isPasswordInput?: boolean; shouldRedactValue?: boolean }
+): ElementDescriptor {
+  const isPasswordInput =
+    options?.isPasswordInput ?? isPasswordInputElement(element);
+
+  if (mode === "raw") {
+    if (!isPasswordInput) return element;
+    return {
+      ...element,
+      attributes: element.attributes
+        ? {
+            ...element.attributes,
+            ...(element.attributes.value != null
+              ? { value: "[REDACTED]" }
+              : {}),
+          }
+        : element.attributes,
+      text: "[REDACTED]",
+      accessibleName: "[REDACTED]",
+    };
+  }
+
+  const shouldRedactValue =
+    options?.shouldRedactValue ??
+    (mode === "strict" || isPasswordInput || isSensitiveInputElement(element));
+
+  const attributes = Object.fromEntries(
+    Object.entries(element.attributes).map(([key, value]) => {
+      const normKey = normalizeName(key);
+      let sanitizedValue: string;
+      if (normKey === "value") {
+        sanitizedValue = shouldRedactValue
+          ? "[REDACTED]"
+          : sanitizeText(value, mode, 512);
+      } else if (isSensitiveKeyName(key) || isSensitiveKeyName(normKey)) {
+        sanitizedValue = "[REDACTED]";
+      } else if (/^(?:href|src|action|formaction)$/i.test(key)) {
+        sanitizedValue = sanitizeUrl(value, mode);
+      } else {
+        sanitizedValue = sanitizeText(value, mode, 512);
+      }
+      return [key, sanitizedValue];
+    })
+  );
+
+  return {
+    ...element,
+    id: element.id ? sanitizeText(element.id, mode, 128) : undefined,
+    classNames: element.classNames.map((value) =>
+      sanitizeText(value, mode, 128)
+    ),
+    attributes,
+    text: shouldRedactValue
+      ? "[REDACTED]"
+      : element.text
+        ? sanitizeText(element.text, mode, 256)
+        : undefined,
+    accessibleName: shouldRedactValue
+      ? "[REDACTED]"
+      : element.accessibleName
+        ? sanitizeText(element.accessibleName, mode, 256)
+        : undefined,
+    locators: element.locators.map((locator) => ({
+      ...locator,
+      expression: shouldRedactValue
+        ? locator.expression.replace(/['"][^'"]+['"]/g, "'[REDACTED]'")
+        : sanitizeText(locator.expression, mode, 512),
+      reasons: locator.reasons.map((reason) => sanitizeText(reason, mode, 256)),
+    })),
+  };
+}
+
 export function sanitizeInteractionRecord(
   record: InteractionRecord,
   mode: PrivacyMode
 ): InteractionRecord {
-  const isPasswordInput =
-    (record.element.tagName || "").toUpperCase() === "INPUT" &&
-    (record.element.attributes.type === "password" ||
-      record.metadata?.inputType === "password");
+  const isPasswordInput = isPasswordInputElement(
+    record.element,
+    record.metadata?.inputType
+  );
 
   if (mode === "raw") {
     if (!isPasswordInput) return record;
@@ -540,19 +747,9 @@ export function sanitizeInteractionRecord(
                 : undefined),
           }
         : undefined,
-      element: {
-        ...record.element,
-        attributes: record.element.attributes
-          ? {
-              ...record.element.attributes,
-              ...(record.element.attributes.value != null
-                ? { value: "[REDACTED]" }
-                : {}),
-            }
-          : record.element.attributes,
-        text: "[REDACTED]",
-        accessibleName: "[REDACTED]",
-      },
+      element: sanitizeElementDescriptor(record.element, mode, {
+        isPasswordInput,
+      }),
     };
   }
 
@@ -561,25 +758,6 @@ export function sanitizeInteractionRecord(
   const isValSensitive = containsSensitiveData(record.metadata?.value);
   const shouldRedactValue =
     mode === "strict" || isSensitiveElement || isValSensitive;
-
-  const attributes = Object.fromEntries(
-    Object.entries(record.element.attributes).map(([key, value]) => {
-      const normKey = normalizeName(key);
-      let sanitizedValue: string;
-      if (normKey === "value") {
-        sanitizedValue = shouldRedactValue
-          ? "[REDACTED]"
-          : sanitizeText(value, mode, 512);
-      } else if (isSensitiveKeyName(key) || isSensitiveKeyName(normKey)) {
-        sanitizedValue = "[REDACTED]";
-      } else if (/^(?:href|src|action|formaction)$/i.test(key)) {
-        sanitizedValue = sanitizeUrl(value, mode);
-      } else {
-        sanitizedValue = sanitizeText(value, mode, 512);
-      }
-      return [key, sanitizedValue];
-    })
-  );
 
   return {
     ...record,
@@ -651,35 +829,10 @@ export function sanitizeInteractionRecord(
             : undefined,
         }
       : undefined,
-    element: {
-      ...record.element,
-      id: record.element.id
-        ? sanitizeText(record.element.id, mode, 128)
-        : undefined,
-      classNames: record.element.classNames.map((value) =>
-        sanitizeText(value, mode, 128)
-      ),
-      attributes,
-      text: shouldRedactValue
-        ? "[REDACTED]"
-        : record.element.text
-          ? sanitizeText(record.element.text, mode, 256)
-          : undefined,
-      accessibleName: shouldRedactValue
-        ? "[REDACTED]"
-        : record.element.accessibleName
-          ? sanitizeText(record.element.accessibleName, mode, 256)
-          : undefined,
-      locators: record.element.locators.map((locator) => ({
-        ...locator,
-        expression: shouldRedactValue
-          ? locator.expression.replace(/['"][^'"]+['"]/g, "'[REDACTED]'")
-          : sanitizeText(locator.expression, mode, 512),
-        reasons: locator.reasons.map((reason) =>
-          sanitizeText(reason, mode, 256)
-        ),
-      })),
-    },
+    element: sanitizeElementDescriptor(record.element, mode, {
+      isPasswordInput,
+      shouldRedactValue,
+    }),
   };
 }
 
@@ -702,33 +855,9 @@ export function sanitizeDomSnapshot(
   snapshot: TargetDomSnapshot,
   mode: PrivacyMode
 ): TargetDomSnapshot {
-  const sanitizeElement = sanitizeInteractionRecord(
-    {
-      id: "dom-snapshot",
-      sessionId: "dom-snapshot",
-      kind: "click",
-      status: "confirmed",
-      createdAt: snapshot.capturedAtEpochMs,
-      page: { url: "", title: "", frameId: 0 },
-      input: { pointerType: "unknown", button: 0, isTrusted: false },
-      coordinates: {
-        clientX: 0,
-        clientY: 0,
-        pageX: 0,
-        pageY: 0,
-        scrollX: 0,
-        scrollY: 0,
-        devicePixelRatio: 1,
-        viewport: { width: 1, height: 1 },
-      },
-      element: snapshot.element,
-      screenshot: { status: "disabled" },
-    },
-    mode
-  ).element;
   return {
     ...snapshot,
-    element: sanitizeElement,
+    element: sanitizeElementDescriptor(snapshot.element, mode),
     sanitizedHtml: snapshot.sanitizedHtml
       ? sanitizeText(snapshot.sanitizedHtml, mode, 32_768, false)
       : undefined,

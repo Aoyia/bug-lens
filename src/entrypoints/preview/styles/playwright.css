@@ -1,34 +1,9 @@
-.playwright-modal {
-  position: fixed;
-  inset: 0;
-  z-index: 2000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  animation: playwright-fade-in 0.15s ease;
-}
-.playwright-modal[hidden] {
-  display: none !important;
-}
-@keyframes playwright-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
+/* Playwright 脚本导出弹窗（遮罩与外框由 tokens.css / base.css 统一提供） */
 .playwright-modal-content {
-  background: #ffffff;
-  border-radius: 10px;
   width: min(90vw, 900px);
   max-height: 85vh;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
   animation: playwright-slide-up 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 @keyframes playwright-slide-up {
@@ -46,50 +21,49 @@
   align-items: center;
   gap: 8px;
   padding: 14px 18px;
-  border-bottom: 1px solid #e2e8f0;
+  background: var(--bl-surface);
+  border-bottom: 1px solid var(--bl-border);
   flex-shrink: 0;
 }
 .playwright-modal-header h2 {
   margin: 0;
   font-size: 13px;
   font-weight: 700;
-  color: #1e293b;
+  color: var(--bl-ink-main);
   white-space: nowrap;
 }
 .playwright-modal-subtitle {
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--bl-ink-muted);
   flex: 1;
 }
 .playwright-modal-header button {
   margin-left: auto;
   font-size: 18px;
-  color: #94a3b8;
+  color: var(--bl-ink-muted);
   background: none;
-  border: none;
-  cursor: pointer;
   padding: 2px 6px;
-  border-radius: 4px;
+  height: auto;
+  border-radius: 50%;
   line-height: 1;
 }
 .playwright-modal-header button:hover {
-  background: #f1f5f9;
-  color: #475569;
+  background: var(--bl-primary-light);
+  color: var(--bl-ink-main);
 }
 .playwright-modal-body {
   flex: 1;
   overflow: auto;
-  padding: 0;
   min-height: 200px;
 }
 .playwright-script-output {
   margin: 0;
   padding: 16px 18px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--bl-font-mono);
   font-size: 12px;
   line-height: 1.6;
-  color: #1e293b;
-  background: #f8fafc;
+  color: var(--bl-ink-main);
+  background: var(--bl-surface-code);
   white-space: pre;
   overflow-x: auto;
   tab-size: 2;
@@ -120,6 +94,7 @@
   justify-content: flex-end;
   gap: 8px;
   padding: 10px 18px;
-  border-top: 1px solid #e2e8f0;
+  background: var(--bl-surface);
+  border-top: 1px solid var(--bl-border);
   flex-shrink: 0;
 }
