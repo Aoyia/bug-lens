@@ -39,4 +39,54 @@ describe("SourceMapFetcher", () => {
       assert.deepEqual(res.mapData.sources, ["test.ts"]);
     }
   });
+
+  test("buildDefaultMapUrl strips query/hash and appends .map to pathname", () => {
+    assert.equal(
+      SourceMapFetcher.buildDefaultMapUrl(
+        "https://devtest3.buildingqm.com/public/zims/prods/finder/chunk/index-page-vue.page.js?ec3742fe0948065be171#hash"
+      ),
+      "https://devtest3.buildingqm.com/public/zims/prods/finder/chunk/index-page-vue.page.js.map"
+    );
+    assert.equal(
+      SourceMapFetcher.buildDefaultMapUrl(
+        "chrome-extension://abcdef/assets/app.js?v=1"
+      ),
+      "chrome-extension://abcdef/assets/app.js.map"
+    );
+    const dataUri = "data:application/json;base64,e30=";
+    assert.equal(SourceMapFetcher.buildDefaultMapUrl(dataUri), dataUri);
+  });
+
+  test("fetchMap classifies 200 HTML/JS fallback and non-SourceMap JSON as INVALID_MAP", async () => {
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = (async () =>
+        new Response("console.log('not a map');", {
+          status: 200,
+          headers: { "content-type": "application/javascript; charset=utf-8" },
+        })) as any;
+      const jsRes = await SourceMapFetcher.fetchMap(
+        "https://example.com/a.js.map"
+      );
+      assert.equal(jsRes.success, false);
+      if (!jsRes.success) {
+        assert.equal(jsRes.reason, "INVALID_MAP");
+      }
+
+      globalThis.fetch = (async () =>
+        new Response('{"hello":"world"}', {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })) as any;
+      const badJsonRes = await SourceMapFetcher.fetchMap(
+        "https://example.com/b.js.map"
+      );
+      assert.equal(badJsonRes.success, false);
+      if (!badJsonRes.success) {
+        assert.equal(badJsonRes.reason, "INVALID_MAP");
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

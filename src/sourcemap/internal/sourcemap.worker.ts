@@ -24,16 +24,24 @@ export interface ResolveBatchResponse {
   results: Record<string, SourceMappedLocation>;
 }
 
+type FetchFailureReason =
+  "FETCH_FAILED" | "INVALID_MAP" | "SIZE_EXCEEDED" | "TIMEOUT";
+
+type EngineResolution = {
+  engine: TraceMappingEngine | null;
+  failureReason?: FetchFailureReason;
+};
+
 // In-Worker LRU Cache
 const engineCache = new Map<string, TraceMappingEngine>();
 const MAX_CACHE_SIZE = 10;
 
 // 确定性负缓存（针对明确返回 HTTP 404/410、格式损坏或体积超限的脚本 URL，避免重复无效拉取）
-const missingMapCache = new Set<string>();
+const missingMapCache = new Map<string, FetchFailureReason>();
 const MAX_MISSING_CACHE_SIZE = 200;
 
 // 在途请求合并（防止并发请求同一 scriptUrl 时重复发起网络拉取）
-const inFlightEngineMap = new Map<string, Promise<TraceMappingEngine | null>>();
+const inFlightEngineMap = new Map<string, Promise<EngineResolution>>();
 
 export function clearSourceMapWorkerCache(): void {
   engineCache.clear();
@@ -59,31 +67,32 @@ function setCachedEngine(mapUrlOrScript: string, engine: TraceMappingEngine) {
   engineCache.set(mapUrlOrScript, engine);
 }
 
-function recordMissingMap(scriptUrl: string) {
+function recordMissingMap(scriptUrl: string, reason: FetchFailureReason) {
   if (missingMapCache.has(scriptUrl)) return;
   if (missingMapCache.size >= MAX_MISSING_CACHE_SIZE) {
-    const oldest = missingMapCache.values().next().value;
+    const oldest = missingMapCache.keys().next().value;
     if (oldest) missingMapCache.delete(oldest);
   }
-  missingMapCache.add(scriptUrl);
+  missingMapCache.set(scriptUrl, reason);
 }
 
 async function resolveOrFetchEngine(
   scriptUrl: string,
   timeoutMs: number
-): Promise<TraceMappingEngine | null> {
+): Promise<EngineResolution> {
   // 1. O(1) 过滤非网络/内联可拉取协议（如 <anonymous>, eval, blob:, extensions:: 等）
   if (!SourceMapFetcher.isFetchableScriptUrl(scriptUrl)) {
-    return null;
+    return { engine: null, failureReason: "FETCH_FAILED" };
   }
 
   // 2. 命中正缓存
   const cached = getCachedEngine(scriptUrl);
-  if (cached) return cached;
+  if (cached) return { engine: cached };
 
   // 3. 命中确定性负缓存（404 / 410 / INVALID_MAP / SIZE_EXCEEDED）
-  if (missingMapCache.has(scriptUrl)) {
-    return null;
+  const missingReason = missingMapCache.get(scriptUrl);
+  if (missingReason) {
+    return { engine: null, failureReason: missingReason };
   }
 
   // 4. 命中在途请求合并
@@ -92,11 +101,9 @@ async function resolveOrFetchEngine(
     return existingInFlight;
   }
 
-  const fetchPromise = (async (): Promise<TraceMappingEngine | null> => {
+  const fetchPromise = (async (): Promise<EngineResolution> => {
     try {
-      const candidateMapUrl = scriptUrl.startsWith("data:")
-        ? scriptUrl
-        : `${scriptUrl}.map`;
+      const candidateMapUrl = SourceMapFetcher.buildDefaultMapUrl(scriptUrl);
       const fetchRes = await SourceMapFetcher.fetchMap(
         candidateMapUrl,
         timeoutMs
@@ -106,10 +113,10 @@ async function resolveOrFetchEngine(
         try {
           const engine = new TraceMappingEngine(fetchRes.mapData);
           setCachedEngine(scriptUrl, engine);
-          return engine;
+          return { engine };
         } catch {
-          recordMissingMap(scriptUrl);
-          return null;
+          recordMissingMap(scriptUrl, "INVALID_MAP");
+          return { engine: null, failureReason: "INVALID_MAP" };
         }
       }
 
@@ -120,9 +127,9 @@ async function resolveOrFetchEngine(
         fetchRes.reason === "INVALID_MAP" ||
         fetchRes.reason === "SIZE_EXCEEDED"
       ) {
-        recordMissingMap(scriptUrl);
+        recordMissingMap(scriptUrl, fetchRes.reason);
       }
-      return null;
+      return { engine: null, failureReason: fetchRes.reason };
     } finally {
       inFlightEngineMap.delete(scriptUrl);
     }
@@ -155,11 +162,11 @@ export async function processBatchResolution(
   // 并行拉取所有独立 scriptUrl 的 SourceMap，将总耗时从 O(∑ Ti) 降为 O(max Ti)
   await Promise.all(
     Array.from(byUrl.entries()).map(async ([scriptUrl, scriptItems]) => {
-      const engine = await resolveOrFetchEngine(scriptUrl, timeoutMs);
+      const resolution = await resolveOrFetchEngine(scriptUrl, timeoutMs);
 
       for (const item of scriptItems) {
-        if (engine) {
-          results[item.id] = engine.resolve(
+        if (resolution.engine) {
+          results[item.id] = resolution.engine.resolve(
             item.line,
             item.column || 1,
             snippetLinesBefore,
@@ -168,7 +175,7 @@ export async function processBatchResolution(
         } else {
           results[item.id] = {
             resolved: false,
-            failureReason: "FETCH_FAILED",
+            failureReason: resolution.failureReason ?? "FETCH_FAILED",
           };
         }
       }

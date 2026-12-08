@@ -619,7 +619,13 @@ export function runMainWorldFrameworkProbe(
       const hook = (window as any).__VUE_DEVTOOLS_GLOBAL_HOOK__;
       if (hook && hook.apps && hook.apps.length > 0) {
         for (let a = 0; a < hook.apps.length; a++) {
-          const appInstance = hook.apps[a]._instance;
+          const rawEntry = hook.apps[a];
+          const rawApp =
+            rawEntry?.app && typeof rawEntry.app === "object"
+              ? rawEntry.app
+              : rawEntry;
+          const appInstance =
+            rawApp?._instance || rawApp?._container?._vnode?.component;
           if (appInstance) {
             let vnode = appInstance;
             let hops = 0;

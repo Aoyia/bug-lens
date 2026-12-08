@@ -380,3 +380,86 @@ test("路由: session/open-preview 透传 fromStopExport 与 exportMode，且复
   assert.equal(emptyRes.ok, false);
   assert.equal(emptyRes.error, "MISSING_SESSION_ID");
 });
+
+test("路由: framework/state 通过 MAIN world 探针补齐 snapshot 与 globalState，并在 requireMeaningful 时过滤全空静态快照", async () => {
+  const { runtime, db } = createTestRuntime();
+  const session = makeSession({ id: "sess-mw-probe", status: "RECORDING" });
+  db.sessions.set(session.id, session);
+  db.activeSessionId = session.id;
+
+  const savedStates: any[] = [];
+  db.saveFrameworkStateWithinBudget = async (st: any) => {
+    savedStates.push(st);
+    return { stored: true };
+  };
+
+  const { handlers } = installChromeMock();
+  let capturedExecuteDetails: any = null;
+  handlers.executeScript = async (details: any) => {
+    capturedExecuteDetails = details;
+    return [
+      {
+        result: {
+          snapshot: {
+            rootComponent: {
+              framework: "vue",
+              version: 3,
+              componentName: "FinderApp",
+              isTarget: false,
+            },
+            parentChain: [],
+          },
+          globalState: { __INITIAL_STATE__: { ok: true } },
+        },
+      },
+    ];
+  };
+
+  const filledRes = (await runtime.handleMessage(
+    message("framework/state", {
+      requireMeaningful: true,
+      state: {
+        id: "fs-1",
+        sessionId: "sess-mw-probe",
+        capturedAtEpochMs: 1_700_000_000_000,
+        trigger: "start",
+        page: { url: "https://example.com/", title: "Finder" },
+      },
+    }),
+    sender(42)
+  )) as { ok: boolean; stored: boolean };
+
+  assert.equal(filledRes.ok, true);
+  assert.equal(filledRes.stored, true);
+  assert.equal(capturedExecuteDetails?.world, "MAIN");
+  assert.equal(capturedExecuteDetails?.target?.tabId, 42);
+  assert.equal(savedStates.length, 1);
+  assert.equal(
+    savedStates[0].snapshot?.rootComponent?.componentName,
+    "FinderApp"
+  );
+  assert.deepEqual(savedStates[0].globalState, {
+    __INITIAL_STATE__: { ok: true },
+  });
+
+  // executeScript 失败时：无 webStorage / snapshot / globalState 且 requireMeaningful=true 应被过滤
+  handlers.executeScript = async () => {
+    throw new Error("Cannot access contents of url");
+  };
+  const emptyRes = (await runtime.handleMessage(
+    message("framework/state", {
+      requireMeaningful: true,
+      state: {
+        id: "fs-empty",
+        sessionId: "sess-mw-probe",
+        capturedAtEpochMs: 1_700_000_001_000,
+        trigger: "interaction",
+        page: { url: "https://example.com/", title: "Static" },
+      },
+    }),
+    sender(42)
+  )) as { ok: boolean; stored: boolean };
+  assert.equal(emptyRes.ok, true);
+  assert.equal(emptyRes.stored, false);
+  assert.equal(savedStates.length, 1);
+});

@@ -121,11 +121,25 @@ export function sanitizeUrl(value: string, mode: PrivacyMode): string {
       })
       .join("/");
 
+    const rawQuery = parsed.search.startsWith("?")
+      ? parsed.search.slice(1)
+      : parsed.search;
+    const safeDecode = (segment: string): string => {
+      try {
+        return decodeURIComponent(segment.replace(/\+/g, " "));
+      } catch {
+        return segment;
+      }
+    };
+    const rawParts = rawQuery ? rawQuery.split("&").filter(Boolean) : [];
+
     if (mode === "strict") {
       const queryKeys: string[] = [];
-      parsed.searchParams.forEach((_value, key) => {
+      for (const part of rawParts) {
+        const eqIdx = part.indexOf("=");
+        const key = safeDecode(eqIdx === -1 ? part : part.slice(0, eqIdx));
         if (!queryKeys.includes(key)) queryKeys.push(key);
-      });
+      }
       const query = queryKeys
         .map((key) => `${encodeURIComponent(key)}=[REDACTED]`)
         .join("&");
@@ -133,7 +147,21 @@ export function sanitizeUrl(value: string, mode: PrivacyMode): string {
     }
 
     const queryEntries: string[] = [];
-    parsed.searchParams.forEach((val, key) => {
+    for (const part of rawParts) {
+      const eqIdx = part.indexOf("=");
+      if (eqIdx === -1) {
+        const key = safeDecode(part);
+        const isSensitive =
+          isSensitiveKeyName(key) || containsSensitiveData(key);
+        queryEntries.push(
+          isSensitive
+            ? `${encodeURIComponent(key)}=[REDACTED]`
+            : encodeURIComponent(key)
+        );
+        continue;
+      }
+      const key = safeDecode(part.slice(0, eqIdx));
+      const val = safeDecode(part.slice(eqIdx + 1));
       const isKeySensitive = isSensitiveKeyName(key);
       const isValSensitive = containsSensitiveData(val);
       const sanitizedVal =
@@ -141,7 +169,7 @@ export function sanitizeUrl(value: string, mode: PrivacyMode): string {
           ? "[REDACTED]"
           : encodeURIComponent(val);
       queryEntries.push(`${encodeURIComponent(key)}=${sanitizedVal}`);
-    });
+    }
     const query = queryEntries.join("&");
     return `${parsed.protocol}//${parsed.host}${pathname}${query ? `?${query}` : ""}`;
   } catch {
@@ -172,6 +200,51 @@ export interface SanitizedTextResult {
   truncated: boolean;
 }
 
+function splitTrailingUrlSuffix(rawMatch: string): {
+  url: string;
+  suffix: string;
+} {
+  let url = rawMatch;
+  let suffix = "";
+
+  const countChar = (str: string, ch: string): number => {
+    let count = 0;
+    for (let i = 0; i < str.length; i++) {
+      if (str[i] === ch) count += 1;
+    }
+    return count;
+  };
+
+  while (url.length > 0) {
+    const last = url[url.length - 1];
+    if (last === "," || last === ";") {
+      suffix = `${last}${suffix}`;
+      url = url.slice(0, -1);
+      continue;
+    }
+    if (last === ")" && countChar(url, ")") > countChar(url, "(")) {
+      suffix = `${last}${suffix}`;
+      url = url.slice(0, -1);
+      continue;
+    }
+    if (last === "]" && countChar(url, "]") > countChar(url, "[")) {
+      suffix = `${last}${suffix}`;
+      url = url.slice(0, -1);
+      continue;
+    }
+    break;
+  }
+
+  // 仅剥离位于 host 路径 `/` 之后的堆栈行列号后缀（避免误剥离 http://localhost:5173 端口）
+  const stackMatch = url.match(/^(https?:\/\/[^/]+\/.*?)(:\d+(?::\d+)?)$/);
+  if (stackMatch) {
+    url = stackMatch[1];
+    suffix = `${stackMatch[2]}${suffix}`;
+  }
+
+  return { url, suffix };
+}
+
 export function sanitizeTextWithDetails(
   value: string,
   mode: PrivacyMode,
@@ -190,9 +263,10 @@ export function sanitizeTextWithDetails(
     preTruncated = true;
   }
   if (sanitizeUrls) {
-    result = result.replace(/https?:\/\/[^\s<>"']+/gi, (url) =>
-      sanitizeUrl(url, mode)
-    );
+    result = result.replace(/https?:\/\/[^\s<>"']+/gi, (rawMatch) => {
+      const { url, suffix } = splitTrailingUrlSuffix(rawMatch);
+      return `${sanitizeUrl(url, mode)}${suffix}`;
+    });
   }
   result = result
     .replace(

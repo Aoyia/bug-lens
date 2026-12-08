@@ -134,4 +134,60 @@ describe("SourceMapWorker & Client", () => {
       clearSourceMapWorkerCache();
     }
   });
+
+  test("对带 query 的 scriptUrl 剥离 query 后拼接 .map，并透传与负缓存 INVALID_MAP", async () => {
+    clearSourceMapWorkerCache();
+    const originalFetchMap = SourceMapFetcher.fetchMap.bind(SourceMapFetcher);
+    const requestedMapUrls: string[] = [];
+
+    SourceMapFetcher.fetchMap = async (url: string) => {
+      requestedMapUrls.push(url);
+      return {
+        success: false,
+        reason: "INVALID_MAP",
+        status: 200,
+      };
+    };
+
+    try {
+      const first = await processBatchResolution({
+        type: "RESOLVE_BATCH_REQUEST",
+        requestId: "req_invalid_map_1",
+        items: [
+          {
+            id: "k1",
+            scriptUrl:
+              "https://devtest3.buildingqm.com/public/chunk/app.js?ec3742fe0948065be171",
+            line: 2,
+            column: 10,
+          },
+        ],
+      });
+      assert.deepEqual(requestedMapUrls, [
+        "https://devtest3.buildingqm.com/public/chunk/app.js.map",
+      ]);
+      assert.equal(first.results["k1"].resolved, false);
+      assert.equal(first.results["k1"].failureReason, "INVALID_MAP");
+
+      // 再次请求应直接命中 INVALID_MAP 负缓存，不再重复拉取
+      const second = await processBatchResolution({
+        type: "RESOLVE_BATCH_REQUEST",
+        requestId: "req_invalid_map_2",
+        items: [
+          {
+            id: "k2",
+            scriptUrl:
+              "https://devtest3.buildingqm.com/public/chunk/app.js?ec3742fe0948065be171",
+            line: 5,
+            column: 1,
+          },
+        ],
+      });
+      assert.equal(requestedMapUrls.length, 1);
+      assert.equal(second.results["k2"].failureReason, "INVALID_MAP");
+    } finally {
+      SourceMapFetcher.fetchMap = originalFetchMap;
+      clearSourceMapWorkerCache();
+    }
+  });
 });

@@ -355,4 +355,33 @@ describe("runMainWorldFrameworkProbe", () => {
       assert.equal(state.deep.l1, "[Truncated]");
     });
   });
+
+  test("Vue3 DevTools v6 hook.apps[{ app: { _instance } }] 包装兜底解包", () => {
+    const savedWindow = (globalThis as any).window;
+    const el = fakeEl("blp-v6-hook");
+    (globalThis as any).window = {
+      __VUE_DEVTOOLS_GLOBAL_HOOK__: {
+        apps: [
+          {
+            app: {
+              _instance: {
+                type: { __name: "RootShell" },
+                parent: null,
+              },
+            },
+            version: "3.5.45",
+          },
+        ],
+      },
+    };
+    try {
+      withDocument([el], () => {
+        const results = runMainWorldFrameworkProbe(["blp-v6-hook"]);
+        assert.equal(results["blp-v6-hook"]?.framework, "vue");
+        assert.equal(results["blp-v6-hook"]?.componentName, "RootShell");
+      });
+    } finally {
+      (globalThis as any).window = savedWindow;
+    }
+  });
 });

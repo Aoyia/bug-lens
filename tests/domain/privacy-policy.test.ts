@@ -788,3 +788,57 @@ test("sanitizeResponseBody handles 50MB single JSON field by capping at 8192 cha
   assert.ok(parsed.data.endsWith("[TRUNCATED]"));
   assert.ok(duration < 3_000, `Expected duration < 3000ms, got ${duration}ms`);
 });
+
+test("sanitizeUrl preserves valueless webpack cache query parameters in safe mode while redacting sensitive ones", () => {
+  assert.equal(
+    sanitizeUrl(
+      "https://devtest3.buildingqm.com/public/zims/prods/finder/chunk/index-page-vue.page.js?ec3742fe0948065be171",
+      "safe"
+    ),
+    "https://devtest3.buildingqm.com/public/zims/prods/finder/chunk/index-page-vue.page.js?ec3742fe0948065be171"
+  );
+  assert.equal(
+    sanitizeUrl(
+      "https://devtest3.buildingqm.com/public/zims/portals/chunk/vendors.js?022968cd7f4db2463db2&022968cd7f4db2463db2",
+      "safe"
+    ),
+    "https://devtest3.buildingqm.com/public/zims/portals/chunk/vendors.js?022968cd7f4db2463db2&022968cd7f4db2463db2"
+  );
+  assert.equal(
+    sanitizeUrl("https://example.test/chunk.js?ec3742fe0948065be171", "strict"),
+    "https://example.test/chunk.js?ec3742fe0948065be171=[REDACTED]"
+  );
+  assert.equal(
+    sanitizeUrl("https://example.test/auth?token", "safe"),
+    "https://example.test/auth?token=[REDACTED]"
+  );
+});
+
+test("sanitizeText preserves stack frame :line:col suffixes and closing parens without merging them into query params", () => {
+  const stackText = [
+    "TypeError: e.subjectKey is not a function",
+    "    at https://devtest3.buildingqm.com/public/zims/prods/finder/chunk/index-page-vue.page.js?ec3742fe0948065be171:2:747410",
+    "    at Proxy.<anonymous> (https://devtest3.buildingqm.com/public/zims/portals/chunk/vendors.js?022968cd7f4db2463db2&022968cd7f4db2:2:443204)",
+    "    at https://example.test/api.js?token=my-secret&v=1:10:5",
+    "    at http://localhost:5173",
+  ].join("\n");
+
+  const sanitized = sanitizeText(stackText, "safe");
+  assert.ok(
+    sanitized.includes(
+      "at https://devtest3.buildingqm.com/public/zims/prods/finder/chunk/index-page-vue.page.js?ec3742fe0948065be171:2:747410"
+    )
+  );
+  assert.ok(
+    sanitized.includes(
+      "at Proxy.<anonymous> (https://devtest3.buildingqm.com/public/zims/portals/chunk/vendors.js?022968cd7f4db2463db2&022968cd7f4db2:2:443204)"
+    )
+  );
+  assert.ok(
+    sanitized.includes(
+      "at https://example.test/api.js?token=[REDACTED]&v=1:10:5"
+    )
+  );
+  assert.ok(sanitized.includes("at http://localhost:5173/"));
+  assert.doesNotMatch(sanitized, /%3A2%3A|my-secret/);
+});

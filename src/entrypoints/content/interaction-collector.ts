@@ -4,10 +4,7 @@ import {
   onLanguagePreferenceChange,
   t,
 } from "../../shared/i18n";
-import {
-  captureFrameworkState,
-  isMeaningfulFrameworkState,
-} from "../../domain/framework-state-capture";
+import { captureFrameworkState } from "../../domain/framework-state-capture";
 import { captureEnvironment } from "../../domain/environment-capture";
 import type { FrameworkStateTrigger } from "../../shared/protocol";
 import {
@@ -226,10 +223,16 @@ if (typeof window !== "undefined") {
         trigger,
         privacyMode: session.privacyMode,
       });
-      if (!isMeaningfulFrameworkState(state)) return;
+      // 隔离世界无法读取页面主世界的框架组件树与全局状态，
+      // 统一上送 background 在 MAIN world 补齐后再由 requireMeaningful 过滤空快照。
       void chrome.runtime
         .sendMessage(
-          message("framework/state", { state }, session.sessionId, "background")
+          message(
+            "framework/state",
+            { state, requireMeaningful: true },
+            session.sessionId,
+            "background"
+          )
         )
         .catch(() => undefined);
     }

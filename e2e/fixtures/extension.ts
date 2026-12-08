@@ -277,12 +277,35 @@ export const test = base.extend<ExtensionFixtures>({
         console.error("Auto-building fixture apps failed:", e);
       }
     }
+    const sourceMapRequests: string[] = [];
     const server = http.createServer((req, res) => {
       const parsedUrl = new URL(
         req.url || "/",
         `http://${req.headers.host || "127.0.0.1"}`
       );
       const pathname = parsedUrl.pathname;
+
+      if ((req.url || "").includes(".map")) {
+        sourceMapRequests.push(req.url || pathname);
+      }
+
+      if (pathname === "/api/e2e/sourcemap-requests") {
+        if (req.method === "POST") {
+          sourceMapRequests.length = 0;
+          res.writeHead(200, {
+            "Content-Type": "application/json; charset=utf-8",
+            "Access-Control-Allow-Origin": "*",
+          });
+          res.end(JSON.stringify({ ok: true }));
+          return;
+        }
+        res.writeHead(200, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Access-Control-Allow-Origin": "*",
+        });
+        res.end(JSON.stringify({ requests: [...sourceMapRequests] }));
+        return;
+      }
 
       if (pathname === "/api/large-json") {
         res.writeHead(200, {
@@ -457,6 +480,132 @@ export const test = base.extend<ExtensionFixtures>({
         );
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
         res.end(fs.readFileSync(previewHtmlPath));
+        return;
+      }
+      if (pathname === "/micro-app-vue3-host.html") {
+        const html = `<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Micro-App Vue 2 Host + Vue 3 Sub-App Fixture</title>
+  </head>
+  <body>
+    <div id="host-shell" class="host-shell">Host Vue 2 Shell</div>
+    <micro-app name="finder-sub" url="/apps/vue3/dev/index.html">
+      <micro-app-body>
+        <div id="app"></div>
+      </micro-app-body>
+    </micro-app>
+    <script>
+      try {
+        window.localStorage.clear();
+        window.sessionStorage.clear();
+      } catch {}
+      // 模拟微前端宿主壳的 Vue 2 根实例
+      const hostEl = document.getElementById("host-shell");
+      if (hostEl) {
+        hostEl.__vue__ = {
+          $options: { name: "HostVue2Shell" },
+          $props: { hostRegion: "cn-east" },
+          _data: { hostReady: true },
+          $children: [
+            {
+              $options: { name: "HostSidebar" },
+              $children: [],
+            },
+          ],
+        };
+      }
+      // 主世界全局状态（含敏感字段，验证脱敏）
+      window.__INITIAL_STATE__ = {
+        tenant: "e2e-micro",
+        accessToken: "secret-e2e-jwt",
+      };
+    </script>
+    <script src="/apps/vue3/dev/bundle.js"></script>
+    <script>
+      // 模拟 Vue DevTools v6 包装格式 { app, version, types }，验证主世界探针解包
+      (function wrapDevtoolsApps() {
+        const appEl = document.getElementById("app");
+        const vueApp = appEl && appEl.__vue_app__;
+        const hook = window.__VUE_DEVTOOLS_GLOBAL_HOOK__;
+        if (vueApp && hook && Array.isArray(hook.apps)) {
+          hook.apps.splice(0, hook.apps.length, {
+            app: vueApp,
+            version: vueApp.version || "3.5.42",
+            types: {},
+          });
+        }
+      })();
+    </script>
+  </body>
+</html>`;
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(html);
+        return;
+      }
+      if (
+        pathname === "/sourcemap-query-fixture" ||
+        pathname === "/sourcemap-query-fixture/" ||
+        pathname === "/sourcemap-query-fixture/index.html"
+      ) {
+        const html = `<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SourceMap Query Hash & Fallback Fixture</title>
+    <link rel="stylesheet" href="/triage-workbench/base.css" />
+    <link rel="stylesheet" href="/triage-workbench/table-override.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <section style="padding: 12px 24px;">
+      <button id="btn-fallback-err-1" type="button">Trigger Fallback Error 1</button>
+      <button id="btn-fallback-err-2" type="button">Trigger Fallback Error 2</button>
+    </section>
+    <script src="/triage-workbench/bundle.js?ec3742fe0948065be171"></script>
+    <script src="/sourcemap-query-fixture/no-map-fallback.js?deadbeef0123456789ab"></script>
+  </body>
+</html>`;
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(html);
+        return;
+      }
+      if (pathname === "/sourcemap-query-fixture/no-map-fallback.js") {
+        const js = [
+          "(function () {",
+          "  function triggerFirstFallbackError() {",
+          '    throw new Error("FALLBACK_MAP_ERR_1");',
+          "  }",
+          "  function triggerSecondFallbackError() {",
+          '    throw new Error("FALLBACK_MAP_ERR_2");',
+          "  }",
+          '  var b1 = document.getElementById("btn-fallback-err-1");',
+          '  if (b1) b1.addEventListener("click", function () {',
+          "    setTimeout(triggerFirstFallbackError, 0);",
+          "  });",
+          '  var b2 = document.getElementById("btn-fallback-err-2");',
+          '  if (b2) b2.addEventListener("click", function () {',
+          "    setTimeout(triggerSecondFallbackError, 0);",
+          "  });",
+          "})();",
+        ].join("\n");
+        res.writeHead(200, {
+          "Content-Type": "application/javascript; charset=utf-8",
+          "Access-Control-Allow-Origin": "*",
+        });
+        res.end(js);
+        return;
+      }
+      if (pathname === "/sourcemap-query-fixture/no-map-fallback.js.map") {
+        // 模拟 nginx SPA fallback：对缺失的 .map 返回 HTTP 200 text/html
+        res.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Access-Control-Allow-Origin": "*",
+        });
+        res.end("<!doctype html><html><body>SPA Fallback</body></html>");
         return;
       }
       if (

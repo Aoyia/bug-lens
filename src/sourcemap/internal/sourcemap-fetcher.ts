@@ -31,6 +31,22 @@ export class SourceMapFetcher {
     return match && match[1] ? match[1].trim() : null;
   }
 
+  public static buildDefaultMapUrl(scriptUrl: string): string {
+    if (!scriptUrl) return scriptUrl;
+    if (scriptUrl.startsWith("data:")) {
+      return scriptUrl;
+    }
+    try {
+      const parsed = new URL(scriptUrl);
+      const pathname = parsed.pathname.endsWith(".map")
+        ? parsed.pathname
+        : `${parsed.pathname}.map`;
+      return `${parsed.protocol}//${parsed.host}${pathname}`;
+    } catch {
+      return `${scriptUrl}.map`;
+    }
+  }
+
   public static resolveMapUrl(
     scriptUrl: string,
     sourceMappingUrl: string
@@ -41,7 +57,7 @@ export class SourceMapFetcher {
     try {
       return new URL(sourceMappingUrl, scriptUrl).toString();
     } catch {
-      return `${scriptUrl}.map`;
+      return this.buildDefaultMapUrl(scriptUrl);
     }
   }
 
@@ -78,7 +94,21 @@ export class SourceMapFetcher {
         };
       }
 
-      const contentLength = response.headers.get("content-length");
+      const contentType = (
+        response.headers?.get?.("content-type") ?? ""
+      ).toLowerCase();
+      if (
+        contentType.includes("javascript") ||
+        contentType.includes("text/html")
+      ) {
+        return {
+          success: false,
+          reason: "INVALID_MAP",
+          status: response.status,
+        };
+      }
+
+      const contentLength = response.headers?.get?.("content-length");
       if (contentLength && parseInt(contentLength, 10) > MAX_MAP_SIZE_BYTES) {
         return { success: false, reason: "SIZE_EXCEEDED" };
       }
@@ -88,7 +118,30 @@ export class SourceMapFetcher {
         return { success: false, reason: "SIZE_EXCEEDED" };
       }
 
-      const mapData = JSON.parse(text);
+      let mapData: any;
+      try {
+        mapData = JSON.parse(text);
+      } catch {
+        return {
+          success: false,
+          reason: "INVALID_MAP",
+          status: response.status,
+        };
+      }
+
+      if (
+        !mapData ||
+        typeof mapData !== "object" ||
+        typeof mapData.version !== "number" ||
+        (!("mappings" in mapData) && !Array.isArray(mapData.sections))
+      ) {
+        return {
+          success: false,
+          reason: "INVALID_MAP",
+          status: response.status,
+        };
+      }
+
       return { success: true, mapData };
     } catch (err: any) {
       if (err.name === "AbortError") {

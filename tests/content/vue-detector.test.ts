@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   isVueProject,
   detectVue,
+  captureVueTree,
 } from "../../src/entrypoints/content/vue-detector.ts";
 
 describe("Vue Detector", () => {
@@ -200,6 +201,111 @@ describe("Vue Detector", () => {
 
       assert.equal(result.parentChain.length, 1);
       assert.equal(result.parentChain[0].componentName, "ParentVue2");
+    });
+  });
+
+  describe("captureVueTree - Vue 3 unwrapping & VNode traversal", () => {
+    test("unwraps DevTools v6 { app, version, types } wrapper and traverses AsyncComponentWrapper + Fragment + div subTrees", () => {
+      const dialogComp = {
+        type: { __name: "PermissionDialog" },
+        props: { visible: true, authToken: "tok" },
+        setupState: {},
+        devtoolsRawSetupState: { allowEdit: false },
+      };
+      const pageComp = {
+        type: { __name: "page" },
+        props: {},
+        setupState: { activeTab: "files" },
+        subTree: {
+          type: "div",
+          children: [
+            {
+              type: Symbol("v-fgt"),
+              children: [{ component: dialogComp }],
+            },
+          ],
+        },
+      };
+      const asyncWrapperComp = {
+        type: { name: "AsyncComponentWrapper" },
+        subTree: { component: pageComp },
+      };
+      const rootAppInstance = {
+        type: {},
+        subTree: { component: asyncWrapperComp },
+      };
+
+      mockWindow.__VUE_DEVTOOLS_GLOBAL_HOOK__ = {
+        devtoolsVersion: "6.0",
+        apps: [
+          {
+            app: {
+              version: "3.5.45",
+              _instance: rootAppInstance,
+            },
+            version: "3.5.45",
+            types: {},
+          },
+        ],
+      };
+
+      const snapshot = captureVueTree();
+      assert.ok(snapshot?.rootComponent);
+      assert.equal(
+        snapshot!.rootComponent!.children?.[0]?.componentName,
+        "AsyncComponentWrapper"
+      );
+      const pageNode = snapshot!.rootComponent!.children?.[0]?.children?.[0];
+      assert.equal(pageNode?.componentName, "page");
+      assert.deepEqual(pageNode?.state, { activeTab: "files" });
+      const dialogNode = pageNode?.children?.[0];
+      assert.equal(dialogNode?.componentName, "PermissionDialog");
+      assert.equal(
+        (dialogNode?.props as any)?.authToken,
+        "[REDACTED:sensitive-store-key]"
+      );
+      assert.deepEqual(dialogNode?.state, { allowEdit: false });
+    });
+
+    test("prefers richer Vue 3 micro-app tree mounted on #app.__vue_app__ over Vue 2 host root", () => {
+      const vue2HostVm = {
+        $options: { name: "HostApp" },
+        $children: [],
+      };
+      const finderTableComp = {
+        type: { __name: "FinderTable" },
+        props: { loading: false },
+        data: { rowCount: 12 },
+      };
+      const vue3RootInst = {
+        type: { name: "FinderApp" },
+        subTree: {
+          type: "div",
+          children: [{ component: finderTableComp }],
+        },
+      };
+      const microAppEl: any = {
+        id: "app",
+        __vue_app__: { _instance: vue3RootInst },
+      };
+      mockDocument.body = {
+        parentElement: null,
+        children: [{ __vue__: vue2HostVm }],
+      };
+      mockDocument.getElementById = (id: string) =>
+        id === "app" ? microAppEl : null;
+
+      const snapshot = captureVueTree();
+      assert.ok(snapshot?.rootComponent);
+      assert.equal(snapshot!.rootComponent!.componentName, "FinderApp");
+      assert.equal(snapshot!.rootComponent!.version, 3);
+      assert.equal(
+        snapshot!.rootComponent!.children?.[0]?.componentName,
+        "FinderTable"
+      );
+      assert.deepEqual(snapshot!.rootComponent!.children?.[0]?.state, {
+        rowCount: 12,
+      });
     });
   });
 });

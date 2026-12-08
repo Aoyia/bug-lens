@@ -6,10 +6,12 @@ import {
   type RuntimeMessage,
 } from "../../shared/protocol";
 import { sanitizeText } from "../../domain/privacy-policy";
+import { isMeaningfulFrameworkState } from "../../domain/framework-state-capture";
 import { isTrackedTab } from "../../domain/session-admission";
 import { loadLocaleDict, t } from "../../shared/i18n";
 import { validateStorageHealthUpdate } from "../../storage/storage-health-coordinator";
 import { runMainWorldFrameworkProbe } from "../../screenshot/probes/main-world-probe";
+import { runMainWorldFrameworkStateProbe } from "./main-world-framework-state-probe";
 import { getEpochTimestampMs } from "../../export/export-trace";
 import type { BackgroundContext } from "./context";
 import type { SessionLifecycle } from "./lifecycle";
@@ -506,6 +508,46 @@ export function createMessageRouter(
               ...(state.page || {}),
               frameId: sender.frameId,
             };
+          }
+          if (
+            (!state.snapshot || !state.globalState) &&
+            typeof sender.tab?.id === "number" &&
+            typeof chrome !== "undefined" &&
+            typeof chrome.scripting?.executeScript === "function"
+          ) {
+            try {
+              const target: chrome.scripting.InjectionTarget =
+                sender.frameId !== undefined
+                  ? { tabId: sender.tab.id, frameIds: [sender.frameId] }
+                  : { tabId: sender.tab.id };
+              const injected = await chrome.scripting.executeScript({
+                target,
+                world: "MAIN",
+                func: runMainWorldFrameworkStateProbe,
+              });
+              const mainResult = injected?.[0]?.result as
+                | {
+                    snapshot?: typeof state.snapshot;
+                    globalState?: typeof state.globalState;
+                  }
+                | undefined;
+              if (mainResult && typeof mainResult === "object") {
+                if (!state.snapshot && mainResult.snapshot) {
+                  state.snapshot = mainResult.snapshot;
+                }
+                if (!state.globalState && mainResult.globalState) {
+                  state.globalState = mainResult.globalState;
+                }
+              }
+            } catch {
+              // 受限页面或无 host 权限时静默降级，保留隔离世界已采到的 webStorage 等字段
+            }
+          }
+          if (
+            incoming.payload.requireMeaningful === true &&
+            !isMeaningfulFrameworkState(state)
+          ) {
+            return { ok: true, stored: false };
           }
           const result = await db.saveFrameworkStateWithinBudget(state);
           return { ok: true, stored: result.stored };

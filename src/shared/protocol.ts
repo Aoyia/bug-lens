@@ -1011,7 +1011,10 @@ export type RuntimeMessage =
         atEpochMs: number;
       }
     >
-  | Envelope<"framework/state", { state: FrameworkStateEvidence }>
+  | Envelope<
+      "framework/state",
+      { state: FrameworkStateEvidence; requireMeaningful?: boolean }
+    >
   | Envelope<
       "offscreen/start-media",
       {
