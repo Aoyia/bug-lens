@@ -2352,6 +2352,9 @@
   "settingCustomInstructionsDesc": {
     "message": "追加到 AI_PROMPT.md 中的团队技术栈规范或专属排查指引（最多 4000 字符）"
   },
+  "settingCustomInstructionsPlaceholder": {
+    "message": "例如：优先分析 React 组件渲染时序；重点排查 Authorization 与跨域 header..."
+  },
   "settingPromptTemplate": {
     "message": "剪贴板提示词模板"
   },

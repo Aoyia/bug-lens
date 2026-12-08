@@ -227,3 +227,44 @@ test("预览页 document lang 必须随当前 locale 同步", () => {
     "preview/index.ts 应在初始化与语言切换后同步 document.documentElement.lang"
   );
 });
+
+test("预览页语言热切换必须刷新隐私角标且设置页自定义指令占位符已国际化", () => {
+  const previewSource = readFileSync(
+    resolve(process.cwd(), "src/entrypoints/preview/index.ts"),
+    "utf8"
+  );
+  const langChangeBlockMatch = previewSource.match(
+    /changes\["user_language_preference"\][\s\S]*?reportView\.render\(\);/
+  );
+  assert.ok(langChangeBlockMatch, "preview/index.ts 应包含语言热切换监听块");
+  assert.ok(
+    langChangeBlockMatch[0].includes(
+      "applyPrivacyBadge(document, runtime.currentSession)"
+    ),
+    "语言热切换时必须重新渲染 privacy-badge 文本与 tooltip"
+  );
+
+  const optionsSource = readFileSync(
+    resolve(process.cwd(), "src/options/OptionsApp.tsx"),
+    "utf8"
+  );
+  assert.ok(
+    optionsSource.includes('t("settingCustomInstructionsPlaceholder")'),
+    "OptionsApp.tsx 自定义指令 placeholder 应走 i18n"
+  );
+  assert.ok(
+    !optionsSource.includes('placeholder="例如：优先分析 React'),
+    "OptionsApp.tsx 不得硬编码中文 placeholder"
+  );
+
+  const zhDict = loadDict("zh_CN");
+  const enDict = loadDict("en");
+  assert.ok(zhDict.settingCustomInstructionsPlaceholder?.message);
+  assert.ok(enDict.settingCustomInstructionsPlaceholder?.message);
+  assert.ok(
+    !/[\u4e00-\u9fff]/.test(
+      enDict.settingCustomInstructionsPlaceholder.message
+    ),
+    "en settingCustomInstructionsPlaceholder 不得包含中文"
+  );
+});

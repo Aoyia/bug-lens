@@ -552,12 +552,13 @@ html[data-theme="sunset"] #fullscreen-btn.player-btn {
   flex-shrink: 0;
 }
 
-html[data-theme="sunset"] #fullscreen-btn.player-btn:hover {
+html[data-theme="sunset"] #fullscreen-btn.player-btn:not(.active):hover {
   background: var(--bl-primary-soft, rgba(26, 23, 33, 0.07));
   color: var(--bl-ink-main, #17151c);
 }
 
-html[data-theme="sunset"] #fullscreen-btn.player-btn.active {
+html[data-theme="sunset"] #fullscreen-btn.player-btn.active,
+html[data-theme="sunset"] #fullscreen-btn.player-btn.active:hover {
   background: var(--bl-primary, #1a1721);
   color: #ffffff;
 }
@@ -662,12 +663,13 @@ html[data-theme="sunset"] .zen-tab-btn:first-child {
   font-weight: 500;
 }
 
-html[data-theme="sunset"] .zen-tab-btn:hover {
+html[data-theme="sunset"] .zen-tab-btn:not(.active):hover {
   background: rgba(255, 255, 255, 0.76);
   color: var(--bl-ink-main, #17151c);
 }
 
-html[data-theme="sunset"] .zen-tab-btn.active {
+html[data-theme="sunset"] .zen-tab-btn.active,
+html[data-theme="sunset"] .zen-tab-btn.active:hover {
   background: var(--bl-primary, #1a1721);
   color: var(--bl-primary-fg, #ffffff);
   font-weight: 600;

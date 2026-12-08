@@ -726,12 +726,13 @@ html[data-theme="neko"] #fullscreen-btn.player-btn {
   flex-shrink: 0;
 }
 
-html[data-theme="neko"] #fullscreen-btn.player-btn:hover {
+html[data-theme="neko"] #fullscreen-btn.player-btn:not(.active):hover {
   background: var(--bl-primary-light, rgba(74, 56, 48, 0.08));
   color: var(--bl-ink-main, #38312e);
 }
 
-html[data-theme="neko"] #fullscreen-btn.player-btn.active {
+html[data-theme="neko"] #fullscreen-btn.player-btn.active,
+html[data-theme="neko"] #fullscreen-btn.player-btn.active:hover {
   background: var(--bl-primary, #4a3830);
   color: #fffefb;
 }
@@ -831,12 +832,13 @@ html[data-theme="neko"] .zen-tab-btn:first-child {
   font-weight: 500;
 }
 
-html[data-theme="neko"] .zen-tab-btn:hover {
+html[data-theme="neko"] .zen-tab-btn:not(.active):hover {
   background: var(--bl-surface-hover, #efe6da);
   color: var(--bl-ink-main, #38312e);
 }
 
-html[data-theme="neko"] .zen-tab-btn.active {
+html[data-theme="neko"] .zen-tab-btn.active,
+html[data-theme="neko"] .zen-tab-btn.active:hover {
   background: var(--bl-primary, #4a3830);
   color: var(--bl-primary-fg, #fffefb);
   font-weight: 600;

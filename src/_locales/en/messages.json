@@ -2352,6 +2352,9 @@
   "settingCustomInstructionsDesc": {
     "message": "Custom directives appended to AI_PROMPT.md (up to 4000 characters)"
   },
+  "settingCustomInstructionsPlaceholder": {
+    "message": "e.g. Prioritize React render timing; check Authorization and CORS headers..."
+  },
   "settingPromptTemplate": {
     "message": "Clipboard Prompt Template"
   },

@@ -21,16 +21,22 @@ export function applyPrivacyBadge(
   badge.hidden = false;
   const isRaw = mode === "raw";
   const isStrict = mode === "strict";
-  if (isRaw) {
-    badge.textContent = t("privacyModeRaw");
-    badge.title = t("privacyModeRawDesc");
-  } else if (isStrict) {
-    badge.textContent = t("privacyModeStrict");
-    badge.title = t("privacyModeStrictDesc");
-  } else {
-    badge.textContent = t("privacyModeSafe");
-    badge.title = t("privacyModeSafeDesc");
+  const labelKey = isRaw
+    ? "privacyModeRaw"
+    : isStrict
+      ? "privacyModeStrict"
+      : "privacyModeSafe";
+  const descKey = isRaw
+    ? "privacyModeRawDesc"
+    : isStrict
+      ? "privacyModeStrictDesc"
+      : "privacyModeSafeDesc";
+  if (typeof badge.setAttribute === "function") {
+    badge.setAttribute("data-i18n", labelKey);
+    badge.setAttribute("data-i18n-title", descKey);
   }
+  badge.textContent = t(labelKey);
+  badge.title = t(descKey);
   badge.classList.toggle("is-raw", isRaw);
   badge.classList.toggle("is-safe", !isRaw);
 }

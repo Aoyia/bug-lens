@@ -14,8 +14,10 @@ import {
 } from "../shared/settings";
 import {
   applyI18n,
+  getLanguagePreference,
   getLocale,
   initI18nPreference,
+  onLanguagePreferenceChange,
   setUserLanguagePreference,
   t,
   isEn,
@@ -309,10 +311,27 @@ export function OptionsApp() {
   const [customKeysText, setCustomKeysText] = useState("");
   const [excludeUrlsText, setExcludeUrlsText] = useState("");
   const [customInstructionsText, setCustomInstructionsText] = useState("");
+  const [localeVersion, setLocaleVersion] = useState(0);
 
   const saveTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    const unsubLang = onLanguagePreferenceChange((nextPref) => {
+      applyI18n();
+      document.documentElement.lang = getLocale();
+      setSettings((prev) =>
+        prev.workflow.language === nextPref
+          ? prev
+          : {
+              ...prev,
+              workflow: {
+                ...prev.workflow,
+                language: nextPref,
+              },
+            }
+      );
+      setLocaleVersion((v) => v + 1);
+    });
     void (async () => {
       await initI18nPreference();
       applyI18n();
@@ -327,6 +346,9 @@ export function OptionsApp() {
       setCustomInstructionsText(loadedSettings.ai.customInstructions);
       setLoaded(true);
     })();
+    return () => {
+      unsubLang();
+    };
   }, []);
 
   useEffect(() => {
@@ -350,10 +372,11 @@ export function OptionsApp() {
     applyTheme(next.workflow.theme);
     await saveAppSettings(next);
 
-    if (next.workflow.language !== getLocale()) {
+    if (next.workflow.language !== getLanguagePreference()) {
       await setUserLanguagePreference(next.workflow.language);
       applyI18n();
       document.documentElement.lang = getLocale();
+      setLocaleVersion((v) => v + 1);
     }
 
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
@@ -522,6 +545,7 @@ export function OptionsApp() {
     settings.ai.promptLanguage,
     settings.ai.targetAssistant,
     customInstructionsText,
+    localeVersion,
   ]);
 
   const handleSelectTheme = useCallback(
@@ -1119,7 +1143,7 @@ export function OptionsApp() {
                   <textarea
                     className="textarea-input"
                     style={{ marginTop: 10, minHeight: 110 }}
-                    placeholder="例如：优先分析 React 组件渲染时序；重点排查 Authorization 与跨域 header..."
+                    placeholder={t("settingCustomInstructionsPlaceholder")}
                     value={customInstructionsText}
                     onInput={(e) =>
                       setCustomInstructionsText(e.currentTarget.value)

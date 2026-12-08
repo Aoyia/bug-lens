@@ -395,4 +395,27 @@ describe("theme helpers", () => {
     assert.match(issuesPanelMatch[1], /height:\s*auto/);
     assert.match(issuesPanelMatch[1], /overflow:\s*visible/);
   });
+
+  test("sunset and neko themes guard active tab/button hover states against white-on-white overrides", () => {
+    for (const [theme, relPath] of [
+      ["sunset", "../src/entrypoints/preview/styles/theme-sunset.css"],
+      ["neko", "../src/entrypoints/preview/styles/theme-neko.css"],
+    ] as const) {
+      const css = readFileSync(resolve(import.meta.dirname, relPath), "utf-8");
+      assert.match(
+        css,
+        new RegExp(
+          `html\\[data-theme="${theme}"\\]\\s+\\.zen-tab-btn:not\\(\\.active\\):hover`
+        ),
+        `${theme} .zen-tab-btn hover rule must exclude .active`
+      );
+      assert.match(
+        css,
+        new RegExp(
+          `html\\[data-theme="${theme}"\\]\\s+\\.zen-tab-btn\\.active:hover`
+        ),
+        `${theme} must explicitly lock .zen-tab-btn.active:hover`
+      );
+    }
+  });
 });

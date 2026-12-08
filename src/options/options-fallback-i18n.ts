@@ -73,6 +73,10 @@ export const OPTIONS_FALLBACK_MESSAGES: Record<
     zh: "追加到 AI_PROMPT.md 中的团队技术栈规范或专属排查指引（最多 4000 字符）",
     en: "Custom directives appended to AI_PROMPT.md (up to 4000 characters)",
   },
+  settingCustomInstructionsPlaceholder: {
+    zh: "例如：优先分析 React 组件渲染时序；重点排查 Authorization 与跨域 header...",
+    en: "e.g. Prioritize React render timing; check Authorization and CORS headers...",
+  },
   settingPromptTemplate: {
     zh: "剪贴板提示词模板",
     en: "Clipboard Prompt Template",

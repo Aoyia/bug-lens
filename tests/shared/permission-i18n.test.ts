@@ -44,6 +44,10 @@ test("权限中转页面逻辑必须走 i18n（禁止硬编码中文）", () => 
     !source.includes('"录制已成功启动！正在关闭中转页'),
     "不得硬编码中文提示"
   );
+  assert.ok(
+    source.includes("initI18nPreference"),
+    "权限中转页启动前必须调用 initI18nPreference 以遵循用户自定义语言偏好"
+  );
 });
 
 test("权限页面新增 i18n 词条必须双语齐全且 en 无中文字符", () => {

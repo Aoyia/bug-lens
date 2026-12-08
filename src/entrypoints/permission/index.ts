@@ -1,8 +1,22 @@
 import { message, type RecordingOptions } from "../../shared/protocol";
-import { applyI18n, getLocale, t } from "../../shared/i18n";
+import {
+  applyI18n,
+  getLocale,
+  initI18nPreference,
+  onLanguagePreferenceChange,
+  t,
+} from "../../shared/i18n";
 
-applyI18n();
-document.documentElement.lang = getLocale();
+const i18nReady = (async () => {
+  await initI18nPreference();
+  applyI18n();
+  document.documentElement.lang = getLocale();
+})();
+
+onLanguagePreferenceChange(() => {
+  applyI18n();
+  document.documentElement.lang = getLocale();
+});
 
 const $ = <T extends HTMLElement>(selector: string) =>
   document.querySelector<T>(selector)!;
@@ -25,6 +39,7 @@ function setStatus(text: string): void {
 }
 
 async function run(): Promise<void> {
+  await i18nReady;
   const storage = (await chrome.storage.local.get(
     "pendingRecordingRequest"
   )) as {

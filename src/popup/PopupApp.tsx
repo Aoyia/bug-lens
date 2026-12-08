@@ -12,7 +12,13 @@ import {
   type SessionOverview,
   type StorageOverview,
 } from "../shared/protocol.ts";
-import { applyI18n, getLocale, initI18nPreference, t } from "../shared/i18n.ts";
+import {
+  applyI18n,
+  getLocale,
+  initI18nPreference,
+  onLanguagePreferenceChange,
+  t,
+} from "../shared/i18n.ts";
 import {
   DEFAULT_RECORDING_OPTIONS,
   VIDEO_BITRATE_BY_COMPRESSION,
@@ -24,10 +30,7 @@ import { DEFAULT_APP_SETTINGS, loadAppSettings } from "../shared/settings.ts";
 import { getSilentExportFailure } from "../domain/silent-export.ts";
 import { incrementPromptCopyCount } from "../diagnostics/diagnostics-store";
 import { useSessionState } from "../shared/ui/useSessionState.ts";
-import {
-  initThemePreference,
-  subscribeThemeChanges,
-} from "../shared/theme";
+import { initThemePreference, subscribeThemeChanges } from "../shared/theme";
 import { bindConfirmDialogDismiss } from "../shared/confirm-dialog";
 import { resolvePopupEscape } from "./popup-escape";
 import { focusHistorySearchOnEntry } from "./history-search-focus";
@@ -100,14 +103,21 @@ export function PopupApp() {
   const historyRequestIdRef = useRef(0);
   // 录制配置加载守卫：防止初始化前 React 默认值覆盖已存盘的用户配置
   const optionsLoadedRef = useRef(false);
+  const [, setLocaleVersion] = useState(0);
 
   useEffect(() => {
     void initThemePreference();
     const unsubTheme = subscribeThemeChanges();
+    const unsubLang = onLanguagePreferenceChange(() => {
+      applyI18n();
+      document.documentElement.lang = getLocale();
+      setLocaleVersion((v) => v + 1);
+    });
     void (async () => {
       await initI18nPreference();
       applyI18n();
       document.documentElement.lang = getLocale();
+      setLocaleVersion((v) => v + 1);
     })();
     refreshRecord();
     void (async () => {
@@ -172,6 +182,7 @@ export function PopupApp() {
     })();
     return () => {
       unsubTheme();
+      unsubLang();
     };
   }, []);
 

@@ -58,6 +58,16 @@ const runtime = new PreviewSessionRuntime(db);
 
 let currentSessionEdited = false;
 let activeUpgradeBannerReason: "strong" | "fallback" | null = null;
+let videoEmptyState: { key: string; args?: string | string[] } | undefined;
+let refreshPlayerI18n: (() => void) | undefined;
+
+function setVideoEmptyMessage(key: string, args?: string | string[]): void {
+  videoEmptyState = { key, args };
+  const empty = document.querySelector<HTMLElement>("#video-empty");
+  if (empty) {
+    empty.textContent = t(key, args);
+  }
+}
 
 function hideUpgradeBanner(): void {
   const banner = document.getElementById("quick-export-upgrade-banner");
@@ -133,7 +143,17 @@ if (
         await initI18nPreference();
         applyI18n();
         document.documentElement.lang = getLocale();
+        applyPrivacyBadge(document, runtime.currentSession);
         renderUpgradeBanner();
+        if (videoEmptyState) {
+          setVideoEmptyMessage(videoEmptyState.key, videoEmptyState.args);
+        }
+        refreshPlayerI18n?.();
+        if (!sessionId) {
+          $("#meta").textContent = t("missingSessionId");
+        } else if (!runtime.currentSession) {
+          $("#meta").textContent = t("sessionNotFound");
+        }
         aiHandoff.render();
         reportView.render();
       })();
@@ -291,12 +311,13 @@ async function loadMediaPreview(): Promise<void> {
     video.src = result.source;
     video.hidden = false;
     empty.hidden = true;
+    videoEmptyState = undefined;
     video.addEventListener(
       "error",
       () => {
         video.hidden = true;
         empty.hidden = false;
-        empty.textContent = t("videoDecodeFailedHint");
+        setVideoEmptyMessage("videoDecodeFailedHint");
       },
       { once: true }
     );
@@ -304,11 +325,13 @@ async function loadMediaPreview(): Promise<void> {
     return;
   }
   empty.hidden = false;
-  empty.textContent = result.error
-    ? t("videoLoadFailed", String(result.error))
-    : runtime.mediaChunks
-      ? t("videoUnreadable")
-      : t("noMediaChunks");
+  if (result.error) {
+    setVideoEmptyMessage("videoLoadFailed", String(result.error));
+  } else if (runtime.mediaChunks) {
+    setVideoEmptyMessage("videoUnreadable");
+  } else {
+    setVideoEmptyMessage("noMediaChunks");
+  }
 }
 
 function bindQuickExportUpgradeBanner(): void {
@@ -375,10 +398,7 @@ async function load(): Promise<void> {
   reportView.render();
 
   if (runtime.mediaChunks) {
-    $("#video-empty").textContent = t(
-      "loadingVideoChunks",
-      String(runtime.mediaChunks)
-    );
+    setVideoEmptyMessage("loadingVideoChunks", String(runtime.mediaChunks));
   }
   void loadMediaPreview().then(() => {
     if (runtime.getReportSnapshot()?.hasMedia) {
@@ -532,9 +552,9 @@ function bindSingleSeekbarPlayer(): void {
     return cachedSkipIntervals;
   };
 
-  const renderYellowSegments = () => {
+  const renderYellowSegments = (force = false) => {
     if (
-      segmentsRendered ||
+      (!force && segmentsRendered) ||
       !video.duration ||
       !isFinite(video.duration) ||
       !seekbarTrack
@@ -584,8 +604,8 @@ function bindSingleSeekbarPlayer(): void {
     segmentsRendered = true;
   };
 
-  video.addEventListener("loadedmetadata", renderYellowSegments);
-  video.addEventListener("durationchange", renderYellowSegments);
+  video.addEventListener("loadedmetadata", () => renderYellowSegments());
+  video.addEventListener("durationchange", () => renderYellowSegments());
 
   const checkAutoSkip = (currentTime: number) => {
     if (!checkbox || !checkbox.checked || video.paused || video.seeking) return;
@@ -826,6 +846,10 @@ function bindSingleSeekbarPlayer(): void {
   });
 
   document.addEventListener("fullscreenchange", updateFullscreenUI);
+  refreshPlayerI18n = () => {
+    renderYellowSegments(true);
+    updateFullscreenUI();
+  };
 
   window.addEventListener("keydown", (e: KeyboardEvent) => {
     const active = document.activeElement as HTMLElement | null;

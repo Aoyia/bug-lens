@@ -411,11 +411,12 @@ html[data-theme="neko"] .segmented-btn {
   border-radius: 7.5px;
 }
 
-html[data-theme="neko"] .segmented-btn:hover {
+html[data-theme="neko"] .segmented-btn:not(.active):hover {
   color: var(--ink-main);
 }
 
-html[data-theme="neko"] .segmented-btn.active {
+html[data-theme="neko"] .segmented-btn.active,
+html[data-theme="neko"] .segmented-btn.active:hover {
   color: var(--bl-primary-fg, #fffefb);
   text-shadow: none;
 }

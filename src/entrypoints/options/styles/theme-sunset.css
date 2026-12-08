@@ -603,11 +603,12 @@ html[data-theme="sunset"] .segmented-btn {
   border-radius: var(--bl-sunset-radius-pill);
 }
 
-html[data-theme="sunset"] .segmented-btn:hover {
+html[data-theme="sunset"] .segmented-btn:not(.active):hover {
   color: var(--ink-main);
 }
 
-html[data-theme="sunset"] .segmented-btn.active {
+html[data-theme="sunset"] .segmented-btn.active,
+html[data-theme="sunset"] .segmented-btn.active:hover {
   color: var(--bl-primary-fg);
   text-shadow: none;
 }
@@ -638,11 +639,12 @@ html[data-theme="sunset"] .segmented-btn:not(:first-child)::before {
     color: var(--ink-sub);
   }
 
-  html[data-theme="sunset"] .segmented-btn:hover {
+  html[data-theme="sunset"] .segmented-btn:not(.active):hover {
     color: var(--ink-main);
   }
 
-  html[data-theme="sunset"] .segmented-btn.active {
+  html[data-theme="sunset"] .segmented-btn.active,
+  html[data-theme="sunset"] .segmented-btn.active:hover {
     color: var(--bl-primary-fg);
     text-shadow: none;
   }
