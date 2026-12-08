@@ -801,7 +801,7 @@ export function OptionsApp() {
             {typeof chrome !== "undefined" &&
             chrome.runtime?.getManifest?.()?.version
               ? chrome.runtime.getManifest().version
-              : "0.7.48"}
+              : "0.7.49"}
           </div>
         </aside>
 

@@ -14,6 +14,35 @@ export interface ReleaseEntry {
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: "0.7.49",
+    date: "2026-12-08",
+    cliCommand: "npx skills add Aoyia/bug-lens-skill -g -y",
+    highlights: {
+      zh: [
+        {
+          title: "录屏主世界框架组件树采集与 SourceMap 精准还原：",
+          desc: "新增 MAIN 世界自包含探针，打通录屏期间 Vue 3（含微前端双 Vue 与 DevTools v6 包装解包、元素/Fragment VNode 深度穿透）及 React 18 createRoot 组件树与全局状态脱敏采集；修复带无值缓存 hash 的脚本 SourceMap 路径推导、200 非 JSON 响应识别与负缓存，以及隐私脱敏吞入堆栈 :line:col 的畸变问题。",
+        },
+        {
+          title: "原生 Rust Triage CLI 降噪升级与拖拽区域框选：",
+          desc: "Rust CLI 新增 Console 重复折叠、HTTP 200 协议层业务错误嗅探、埋点域名降噪、| 多模式查询与更健壮的时间线锚点定位；录制标注支持鼠标拖拽框选问题区域、首次引导提示与嵌套选框独立删除。",
+        },
+      ],
+      en: [
+        {
+          title:
+            "MAIN-World Vue 3 / React 18 Tree Capture & Query-Hashed SourceMap Fix: ",
+          desc: "Adds a self-contained MAIN-world probe so recording frameworkStates capture full nested Vue 3 (including micro-app dual-Vue and DevTools v6 wrappers), React 18 createRoot trees, and globalState; fixes query-hashed .map URL resolution, 200 non-JSON fallback classification with negative caching, and stack :line:col preservation during URL privacy sanitization.",
+        },
+        {
+          title:
+            "Native Rust Triage CLI Hardening & Drag-Box Region Selection: ",
+          desc: "Upgrades the Rust CLI with duplicate console folding, HTTP 200 business-error detection, telemetry domain filtering, | multi-pattern queries, and resilient timeline anchors; adds drag-box issue region selection with first-use guidance and independent inner nested box deletion.",
+        },
+      ],
+    },
+  },
+  {
     version: "0.7.48",
     date: "2026-12-06",
     cliCommand: "npx skills add Aoyia/bug-lens-skill -g -y",
