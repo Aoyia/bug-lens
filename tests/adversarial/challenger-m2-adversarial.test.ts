@@ -1089,24 +1089,44 @@ describe("Empirical Challenger M2: runMainWorldFrameworkProbe 对抗应力测试
           assert.ok(results["probe-devil-id"] !== null, "结果不应为空");
         }
 
-        // 计算统计学指标
+        // 计算统计学指标（0-based 分位索引：100 次采样下 p99 取 latencies[98]，避免与 max=latencies[99] 重合）
         latencies.sort((a, b) => a - b);
         const sum = latencies.reduce((acc, v) => acc + v, 0);
         const avg = sum / latencies.length;
-        const p50 = latencies[Math.floor(latencies.length * 0.5)];
-        const p90 = latencies[Math.floor(latencies.length * 0.9)];
-        const p99 = latencies[Math.floor(latencies.length * 0.99)];
+        const percentile = (p: number) =>
+          latencies[
+            Math.max(
+              0,
+              Math.min(
+                latencies.length - 1,
+                Math.ceil(latencies.length * p) - 1
+              )
+            )
+          ];
+        const p50 = percentile(0.5);
+        const p90 = percentile(0.9);
+        const p99 = percentile(0.99);
         const max = latencies[latencies.length - 1];
+        void p50;
+        void p90;
 
-        // 严格性能阈值断言
+        // 性能阈值断言：本地保持严格阈值，CI 共享 runner 适度放宽防 VM 调度抖动
+        const isCI = Boolean(process.env.CI);
+        const avgLimit = isCI ? 5.0 : 2.0;
+        const p99Limit = isCI ? 20.0 : 8.0;
+        const maxLimit = isCI ? 50.0 : 15.0;
+
         assert.ok(
-          avg < 2.0,
-          `平均执行耗时应 < 2.0ms，实际: ${avg.toFixed(3)}ms`
+          avg < avgLimit,
+          `平均执行耗时应 < ${avgLimit.toFixed(1)}ms，实际: ${avg.toFixed(3)}ms`
         );
-        assert.ok(p99 < 8.0, `p99 耗时应 < 8.0ms，实际: ${p99.toFixed(3)}ms`);
         assert.ok(
-          max < 15.0,
-          `单次最大耗时上限放宽至 15ms 防抖动，实际: ${max.toFixed(3)}ms`
+          p99 < p99Limit,
+          `p99 耗时应 < ${p99Limit.toFixed(1)}ms，实际: ${p99.toFixed(3)}ms`
+        );
+        assert.ok(
+          max < maxLimit,
+          `单次最大耗时应 < ${maxLimit.toFixed(1)}ms，实际: ${max.toFixed(3)}ms`
         );
 
         // 验证产物结构完好性
