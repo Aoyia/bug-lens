@@ -1,5 +1,6 @@
 import {
   type RecordingSession,
+  type TabFocusEvent,
   type TargetTabInfo,
   message,
 } from "../shared/protocol.ts";
@@ -19,7 +20,13 @@ export class MultiTabManager {
   private readonly targets = new Map<number, TargetTabInfo>();
   private readonly pendingAddTabs = new Map<number, Promise<TargetTabInfo[]>>();
   private readonly lastTabSyncAt = new Map<number, number>();
+  private tabFocusTimeline: TabFocusEvent[] = [];
   private activeSessionId: string | undefined;
+  private primaryWindowId: number | undefined;
+  private primaryTabActive = true;
+  private primaryWindowFocused = true;
+  private autoPausedVideo = false;
+  private windowBlurTimer: ReturnType<typeof setTimeout> | undefined;
   private attached = false;
 
   private readonly onCreatedTargetListener: (
@@ -36,6 +43,7 @@ export class MultiTabManager {
     changeInfo: chrome.tabs.OnUpdatedInfo,
     tab: chrome.tabs.Tab
   ) => void;
+  private readonly onWindowFocusChangedListener: (windowId: number) => void;
 
   constructor(
     private readonly repository: MultiTabRepository,
@@ -48,6 +56,8 @@ export class MultiTabManager {
     this.onCommittedListener = this.handleNavigationCommitted.bind(this);
     this.onActivatedListener = this.handleTabActivated.bind(this);
     this.onUpdatedListener = this.handleTabUpdated.bind(this);
+    this.onWindowFocusChangedListener =
+      this.handleWindowFocusChanged.bind(this);
   }
 
   /** 初始化会话纳管的初始标签页（及已持久化的副标签页列表） */
@@ -55,7 +65,13 @@ export class MultiTabManager {
     this.targets.clear();
     this.pendingAddTabs.clear();
     this.lastTabSyncAt.clear();
+    this.tabFocusTimeline = [];
+    this.clearWindowBlurTimer();
     this.activeSessionId = session.id;
+    this.primaryWindowId = session.target.windowId;
+    this.primaryTabActive = true;
+    this.primaryWindowFocused = true;
+    this.autoPausedVideo = false;
     const initialTarget: TargetTabInfo = {
       tabId: session.target.tabId,
       windowId: session.target.windowId,
@@ -75,6 +91,19 @@ export class MultiTabManager {
         }
       }
     }
+    this.tabFocusTimeline = session.tabFocusTimeline?.length
+      ? session.tabFocusTimeline.map((e) => ({ ...e }))
+      : [
+          {
+            tabId: session.target.tabId,
+            atEpochMs:
+              session.timeline.startedAtEpochMs ??
+              session.timeline.createdAtEpochMs ??
+              Date.now(),
+            url: session.target.initialUrl,
+            title: session.target.initialTitle,
+          },
+        ];
     this.attach();
   }
 
@@ -99,12 +128,18 @@ export class MultiTabManager {
     if (typeof chrome !== "undefined" && chrome.tabs?.onUpdated) {
       chrome.tabs.onUpdated.addListener(this.onUpdatedListener);
     }
+    if (typeof chrome !== "undefined" && chrome.windows?.onFocusChanged) {
+      chrome.windows.onFocusChanged.addListener(
+        this.onWindowFocusChangedListener
+      );
+    }
   }
 
   /** 卸载监听 */
   detach(): void {
     if (!this.attached) return;
     this.attached = false;
+    this.clearWindowBlurTimer();
     if (
       typeof chrome !== "undefined" &&
       chrome.webNavigation?.onCreatedNavigationTarget
@@ -122,10 +157,59 @@ export class MultiTabManager {
     if (typeof chrome !== "undefined" && chrome.tabs?.onUpdated) {
       chrome.tabs.onUpdated.removeListener(this.onUpdatedListener);
     }
+    if (typeof chrome !== "undefined" && chrome.windows?.onFocusChanged) {
+      chrome.windows.onFocusChanged.removeListener(
+        this.onWindowFocusChangedListener
+      );
+    }
     this.targets.clear();
     this.pendingAddTabs.clear();
     this.lastTabSyncAt.clear();
+    this.tabFocusTimeline = [];
     this.activeSessionId = undefined;
+    this.primaryWindowId = undefined;
+    this.primaryTabActive = true;
+    this.primaryWindowFocused = true;
+    this.autoPausedVideo = false;
+  }
+
+  isPrimaryTabVisible(): boolean {
+    return this.primaryTabActive && this.primaryWindowFocused;
+  }
+
+  markAutoPausedForBackground(): void {
+    if (!this.isPrimaryTabVisible()) this.autoPausedVideo = true;
+  }
+
+  private clearWindowBlurTimer(): void {
+    if (this.windowBlurTimer !== undefined) {
+      clearTimeout(this.windowBlurTimer);
+      this.windowBlurTimer = undefined;
+    }
+  }
+
+  /** 单标签页录屏模式下按主标签页可见性自动暂停/恢复视频编码，消除后台无效录制与存储浪费 */
+  private syncAutoVideoPause(session: RecordingSession): void {
+    const source =
+      session.captureSource ?? session.options.captureSource ?? "tab";
+    if (source !== "tab" || !session.options.captureVideo) return;
+    const send = (type: "offscreen/pause-media" | "offscreen/resume-media") => {
+      if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+        chrome.runtime
+          .sendMessage(
+            message(type, { sessionId: session.id }, session.id, "offscreen")
+          )
+          .catch(() => undefined);
+      }
+    };
+    const visible = this.isPrimaryTabVisible();
+    if (!visible && !this.autoPausedVideo && !session.timeline.isPaused) {
+      this.autoPausedVideo = true;
+      send("offscreen/pause-media");
+    } else if (visible && this.autoPausedVideo) {
+      this.autoPausedVideo = false;
+      if (!session.timeline.isPaused) send("offscreen/resume-media");
+    }
   }
 
   /** 获取当前所有受纳管的标签页列表 */
@@ -353,11 +437,40 @@ export class MultiTabManager {
     }
   }
 
+  private async recordTabFocus(
+    sessionId: string,
+    tabId: number,
+    meta?: { url?: string; title?: string },
+    persist = true
+  ): Promise<void> {
+    const prev = this.tabFocusTimeline[this.tabFocusTimeline.length - 1];
+    if (prev?.tabId === tabId) {
+      if (meta?.url && !prev.url) prev.url = meta.url;
+      if (meta?.title && !prev.title) prev.title = meta.title;
+      return;
+    }
+    this.tabFocusTimeline.push({
+      tabId,
+      atEpochMs: Date.now(),
+      ...(meta?.url ? { url: meta.url } : {}),
+      ...(meta?.title ? { title: meta.title } : {}),
+    });
+    if (persist) {
+      const timeline = this.tabFocusTimeline.map((e) => ({ ...e }));
+      await this.repository.updateSession(sessionId, (current) => ({
+        ...current,
+        tabFocusTimeline: timeline,
+      }));
+    }
+  }
+
   private async syncTargetsToSession(sessionId: string): Promise<void> {
     const list = this.getTargets();
+    const timeline = this.tabFocusTimeline.map((e) => ({ ...e }));
     await this.repository.updateSession(sessionId, (current) => ({
       ...current,
       targets: list,
+      tabFocusTimeline: timeline,
     }));
   }
 
@@ -381,40 +494,82 @@ export class MultiTabManager {
       },
     });
 
-    // 当用户切离初始录制标签页时，第一时间通知 offscreen 强行将第一标签页的视频数据刷盘固化
-    if (session.target?.tabId && activeInfo.tabId !== session.target.tabId) {
-      if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
-        chrome.runtime
-          .sendMessage(
-            message(
-              "offscreen/flush-media",
-              { sessionId: session.id },
-              session.id,
-              "offscreen"
-            )
-          )
-          .catch(() => undefined);
+    // 切离初始主标签页时自动暂停单标签页视频编码（内部会先刷盘）；切回时自动恢复
+    if (session.target?.tabId != null) {
+      if (activeInfo.tabId === session.target.tabId) {
+        this.clearWindowBlurTimer();
+        this.primaryWindowId = activeInfo.windowId;
+        this.primaryTabActive = true;
+        this.primaryWindowFocused = true;
+        this.syncAutoVideoPause(session);
+      } else if (
+        this.primaryWindowId == null ||
+        activeInfo.windowId === this.primaryWindowId
+      ) {
+        this.primaryTabActive = false;
+        this.syncAutoVideoPause(session);
       }
     }
 
-    if (session.options.autoTrackDerivedTabs === false) return;
-
     if (this.targets.has(activeInfo.tabId)) {
-      this.sendStateSyncToTab(activeInfo.tabId, session);
+      const target = this.targets.get(activeInfo.tabId);
+      await this.recordTabFocus(session.id, activeInfo.tabId, {
+        url: target?.url,
+        title: target?.title,
+      });
+      if (session.options.autoTrackDerivedTabs !== false) {
+        this.sendStateSyncToTab(activeInfo.tabId, session);
+      }
       return;
     }
 
-    try {
-      const tab = await chrome.tabs.get(activeInfo.tabId);
-      if (!tab?.url) return;
-      const url = tab.url.toLowerCase();
-      // 仅自动纳管普通网页（http/https），跳过内部特权页
-      if (!url.startsWith("http://") && !url.startsWith("https://")) return;
-
+    const tab = await chrome.tabs.get(activeInfo.tabId).catch(() => undefined);
+    const url = (tab?.url ?? "").toLowerCase();
+    const willAutoAdd =
+      session.options.autoTrackDerivedTabs !== false &&
+      (url.startsWith("http://") || url.startsWith("https://"));
+    await this.recordTabFocus(
+      session.id,
+      activeInfo.tabId,
+      { url: tab?.url, title: tab?.title },
+      !willAutoAdd
+    );
+    if (willAutoAdd) {
       await this.addTab(activeInfo.tabId);
-    } catch {
-      // 忽略无法访问的 tab
     }
+  }
+
+  /** 监听浏览器窗口焦点变化：切到其他桌面应用或非主录制窗口时 250ms 防抖暂停视频，切回立即恢复 */
+  private handleWindowFocusChanged(windowId: number): void {
+    if (this.primaryWindowId == null) return;
+    this.clearWindowBlurTimer();
+    const applyFocus = async (focused: boolean) => {
+      this.primaryWindowFocused = focused;
+      const session = await this.repository.getActiveSession();
+      if (session && ["RECORDING", "DEGRADED"].includes(session.status)) {
+        this.syncAutoVideoPause(session);
+      }
+    };
+    if (windowId === this.primaryWindowId) {
+      void applyFocus(true);
+      return;
+    }
+    const targetWindowId = this.primaryWindowId;
+    this.windowBlurTimer = setTimeout(() => {
+      this.windowBlurTimer = undefined;
+      void (async () => {
+        if (
+          typeof chrome !== "undefined" &&
+          typeof chrome.windows?.get === "function"
+        ) {
+          const win = await chrome.windows
+            .get(targetWindowId)
+            .catch(() => undefined);
+          if (win?.focused) return;
+        }
+        await applyFocus(false);
+      })();
+    }, 250);
   }
 
   /** 监听标签页状态更新（如从 about:blank 变更为有效 http/https 网址，或加载完成） */

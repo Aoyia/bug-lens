@@ -2,6 +2,7 @@ import {
   message,
   type MediaIntegrity,
   type RuntimeMessage,
+  type VideoPausedInterval,
   type VideoViewportCropPayload,
 } from "../../shared/protocol";
 import { t } from "../../shared/i18n";
@@ -25,6 +26,8 @@ let activeMediaBytes = 0;
 let unflushedMediaBytes = 0;
 let lastMediaUsageSyncAt = 0;
 let activeMaxSessionBytes = 536_870_912; // 512MB 兜底配额
+let videoPausedIntervals: VideoPausedInterval[] = [];
+let activePauseStartedAt: number | undefined;
 let mediaUsageSyncChain: Promise<void> = Promise.resolve();
 const MEDIA_USAGE_SYNC_BYTES_THRESHOLD = 2 * 1024 * 1024; // 2MB 低频批量回写阈值
 const MEDIA_USAGE_SYNC_INTERVAL_MS = 5_000; // 5s 低频批量回写周期
@@ -36,10 +39,11 @@ const precomputedMediaIntegrityMap = new Map<string, MediaIntegrity>();
  */
 function syncSessionMediaStats(
   sessionId: string,
-  finalIntegrity?: MediaIntegrity
+  finalIntegrity?: MediaIntegrity,
+  finalPausedIntervals?: VideoPausedInterval[]
 ): Promise<void> {
   const deltaBytes = unflushedMediaBytes;
-  if (deltaBytes === 0 && !finalIntegrity) {
+  if (deltaBytes === 0 && !finalIntegrity && !finalPausedIntervals?.length) {
     return mediaUsageSyncChain;
   }
   unflushedMediaBytes = 0;
@@ -63,6 +67,14 @@ function syncSessionMediaStats(
               usedBytes: nextUsed,
               limitReached,
             },
+            ...(finalPausedIntervals?.length
+              ? {
+                  timeline: {
+                    ...current.timeline,
+                    videoPausedIntervals: finalPausedIntervals,
+                  },
+                }
+              : {}),
             ...(finalIntegrity ? { mediaIntegrity: finalIntegrity } : {}),
           };
         });
@@ -306,6 +318,8 @@ export async function startMedia(
   activeMediaHash = new Sha256();
   activeMediaBytes = 0;
   unflushedMediaBytes = 0;
+  videoPausedIntervals = [];
+  activePauseStartedAt = undefined;
   lastMediaUsageSyncAt = Date.now();
   const currentSession = await db
     .getSession(payload.sessionId)
@@ -538,7 +552,19 @@ export async function stopMedia(sessionId: string): Promise<void> {
     (result): result is PromiseRejectedResult => result.status === "rejected"
   );
 
-  // 记录该会话实时累加的最终媒体完整性校验哈希，并将剩余媒体用量 + mediaIntegrity 持久化到 RecordingSession
+  // 闭合未结束的暂停区间（例如在切离主标签页期间直接结束录制）
+  if (activePauseStartedAt != null) {
+    const endMs = Date.now();
+    if (endMs > activePauseStartedAt) {
+      videoPausedIntervals.push({ startMs: activePauseStartedAt, endMs });
+    }
+    activePauseStartedAt = undefined;
+  }
+  const finalPausedIntervals = videoPausedIntervals.length
+    ? videoPausedIntervals.map((seg) => ({ ...seg }))
+    : undefined;
+
+  // 记录该会话实时累加的最终媒体完整性校验哈希，并将剩余媒体用量 + mediaIntegrity + 真实暂停区间持久化
   let finalMediaIntegrity: MediaIntegrity | undefined;
   if (activeMediaHash && sessionId && activeMediaBytes > 0) {
     finalMediaIntegrity = {
@@ -548,9 +574,11 @@ export async function stopMedia(sessionId: string): Promise<void> {
     precomputedMediaIntegrityMap.set(sessionId, finalMediaIntegrity);
   }
   if (sessionId) {
-    await syncSessionMediaStats(sessionId, finalMediaIntegrity).catch(
-      () => undefined
-    );
+    await syncSessionMediaStats(
+      sessionId,
+      finalMediaIntegrity,
+      finalPausedIntervals
+    ).catch(() => undefined);
   }
 
   await teardownCropPipeline().catch(() => undefined);
@@ -561,6 +589,8 @@ export async function stopMedia(sessionId: string): Promise<void> {
   recorder = undefined;
   activeSessionId = undefined;
   activeMediaHash = undefined;
+  videoPausedIntervals = [];
+  activePauseStartedAt = undefined;
   const savedBytes = activeMediaBytes;
   activeMediaBytes = 0;
   unflushedMediaBytes = 0;
@@ -603,7 +633,11 @@ export function flushMedia(): void {
 export async function pauseMedia(sessionId: string): Promise<void> {
   if (activeSessionId && activeSessionId !== sessionId) return;
   if (recorder && recorder.state === "recording") {
+    try {
+      recorder.requestData();
+    } catch {}
     recorder.pause();
+    activePauseStartedAt = Date.now();
   }
 }
 
@@ -611,6 +645,20 @@ export async function resumeMedia(sessionId: string): Promise<void> {
   if (activeSessionId && activeSessionId !== sessionId) return;
   if (recorder && recorder.state === "paused") {
     recorder.resume();
+    if (activePauseStartedAt != null) {
+      const endMs = Date.now();
+      if (endMs > activePauseStartedAt) {
+        videoPausedIntervals.push({ startMs: activePauseStartedAt, endMs });
+        if (sessionId) {
+          void syncSessionMediaStats(
+            sessionId,
+            undefined,
+            videoPausedIntervals.map((seg) => ({ ...seg }))
+          );
+        }
+      }
+      activePauseStartedAt = undefined;
+    }
   }
 }
 

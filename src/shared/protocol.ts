@@ -187,6 +187,18 @@ export type TargetTabInfo = {
   addedAtEpochMs?: number;
 };
 
+export type TabFocusEvent = {
+  tabId: number;
+  atEpochMs: number;
+  url?: string;
+  title?: string;
+};
+
+export type VideoPausedInterval = {
+  startMs: number;
+  endMs: number;
+};
+
 export type RecordingOptions = {
   captureAudio: boolean;
   captureVideo: boolean;
@@ -296,6 +308,8 @@ export type RecordingSession = {
   };
   /** 多标签页录制模式下受纳管的全部标签页信息（首项为 primary target） */
   targets?: TargetTabInfo[];
+  /** 录制期间活动标签页焦点切换时间轴（用于单标签页录屏与副标签页回放对齐） */
+  tabFocusTimeline?: TabFocusEvent[];
   captureSource?: "tab" | "window" | "screen";
   options: RecordingOptions;
   timeline: {
@@ -306,6 +320,8 @@ export type RecordingSession = {
     pausedDurationMs?: number;
     isPaused?: boolean;
     pausedAtEpochMs?: number;
+    /** 录屏 MediaRecorder 实际处于 paused 的时间区间（含切页/失焦自动暂停与手动暂停） */
+    videoPausedIntervals?: VideoPausedInterval[];
   };
   quality: QualitySummary;
   nonce: string;
@@ -451,7 +467,7 @@ export type InteractionRecord = {
   status: "candidate" | "confirmed" | "cancelled";
   createdAt: number;
   confirmedAt?: number;
-  page: { url: string; title: string; frameId: number };
+  page: { url: string; title: string; frameId: number; tabId?: number };
   input: { pointerType: string; button: number; isTrusted: boolean };
   coordinates: {
     clientX: number;

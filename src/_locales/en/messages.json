@@ -2537,5 +2537,17 @@
   },
   "reportThemeToggleTitle": {
     "message": "Toggle report visual theme"
+  },
+  "otherTabShotNotice": {
+    "message": "Other tab snapshot (video only records initial tab)"
+  },
+  "backToRecording": {
+    "message": "Back to video"
+  },
+  "awayFromRecordedTab": {
+    "message": "Switched away from recorded tab"
+  },
+  "clickToZoomSnapshot": {
+    "message": "Click to zoom"
   }
 }

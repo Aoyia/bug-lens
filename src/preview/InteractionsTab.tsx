@@ -8,6 +8,7 @@ import {
 } from "../domain/interaction-grouping";
 import { formatEvidenceTime } from "../domain/evidence-clock";
 
+import type { SeekVideoContext } from "./session-timeline-player";
 import { copyTextToClipboard } from "../shared/clipboard";
 import { Icon } from "../shared/ui/Icon.tsx";
 import { formatPlaywrightLocator } from "./playwright-generator.ts";
@@ -72,16 +73,18 @@ export interface InteractionsTabProps {
     customStepDescriptions?: Record<string, string>;
   };
   editable: boolean;
+  activeInteractionId?: string;
   onExclude?: (interactionId: string) => void;
   onExcludeMany?: (interactionIds: string[]) => void;
   onOpenImage: (interactionId: string) => void;
-  onSeekVideo?: (timestampMs: number) => void;
+  onSeekVideo?: (timestampMs: number, context?: SeekVideoContext) => void;
   onNotify?: (message: string) => void;
 }
 
 export const InteractionsTab = memo(function InteractionsTab({
   snapshot,
   editable,
+  activeInteractionId,
   onExclude,
   onExcludeMany,
   onOpenImage,
@@ -132,7 +135,11 @@ export const InteractionsTab = memo(function InteractionsTab({
           (item) => item.id === primary.id
         );
         const isActive =
-          primaryOriginalIndex >= 0 && activeIndex === primaryOriginalIndex;
+          (activeInteractionId != null &&
+            card.children.some((c) => c.id === activeInteractionId)) ||
+          (activeInteractionId == null &&
+            primaryOriginalIndex >= 0 &&
+            activeIndex === primaryOriginalIndex);
         const isExpanded = !!expandedCardIds[card.id];
         const element = primary.element;
         const coordinates = primary.coordinates;
@@ -210,6 +217,7 @@ export const InteractionsTab = memo(function InteractionsTab({
             style={cardStyle}
             data-index={primaryOriginalIndex}
             data-step={cardIndex + 1}
+            data-interaction-ids={card.children.map((c) => c.id).join(",")}
             onClick={(e) => {
               if (
                 (e.target as HTMLElement).closest(
@@ -221,7 +229,10 @@ export const InteractionsTab = memo(function InteractionsTab({
               if ((e.target as HTMLElement).classList.contains("shot")) {
                 onOpenImage(screenshotRecord.id);
               } else if (snapshot.hasMedia) {
-                onSeekVideo?.(card.aggregatedMeta.startTime);
+                onSeekVideo?.(card.aggregatedMeta.startTime, {
+                  interaction: primary,
+                  screenshotRecord,
+                });
               }
             }}
           >

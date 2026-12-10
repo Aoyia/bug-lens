@@ -1,4 +1,5 @@
 import fixWebmDuration from "fix-webm-duration";
+import { getEffectiveVideoDurationMs } from "../domain/tab-video-coverage";
 import { migrateSessionForExport } from "../export/export-manifest";
 import type {
   ConsoleEntry,
@@ -278,10 +279,13 @@ export class PreviewSessionRuntime {
         recordedSpanMs + 1000,
         chunks.length * 500
       );
-      const sessionDurationMs = this.session?.timeline.durationMs;
+      const activeVideoSpanMs = getEffectiveVideoDurationMs(
+        this.session,
+        this.interactions
+      );
       const effectiveDurationMs =
-        sessionDurationMs && sessionDurationMs > 0
-          ? Math.min(sessionDurationMs, estimatedDurationMs)
+        activeVideoSpanMs > 0
+          ? Math.min(activeVideoSpanMs, estimatedDurationMs)
           : estimatedDurationMs;
 
       let finalBlob = rawBlob;

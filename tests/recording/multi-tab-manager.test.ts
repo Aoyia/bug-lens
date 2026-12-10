@@ -442,3 +442,131 @@ test("MultiTabManager - 并发重复 addTab 自动合并去重，且已纳管标
   );
   assert.equal(getActiveSessionCalls, beforeCalls);
 });
+
+test("MultiTabManager - 切出与切回主标签页时完整记录 tabFocusTimeline 并去重", async () => {
+  let session = createMockSession();
+  const repo = {
+    getActiveSession: async () => session,
+    updateSession: async (
+      _id: string,
+      updater: (s: RecordingSession) => RecordingSession
+    ) => {
+      session = updater(session);
+      return session;
+    },
+  };
+
+  const contentScripts = {
+    activate: async () => {},
+    restore: async () => {},
+    remove: async () => {},
+  } as any;
+
+  const cdpCollector = {
+    attach: async () => undefined,
+    detach: async () => {},
+    verifyOwnership: async () => true,
+  } as any;
+
+  const manager = new MultiTabManager(repo, contentScripts, cdpCollector);
+  manager.initSession(session);
+
+  // 切到副 Tab 404
+  await (manager as any).handleTabActivated({ tabId: 404, windowId: 1 });
+  // 连续重复激活 404 不应产生重复记录
+  await (manager as any).handleTabActivated({ tabId: 404, windowId: 1 });
+  // 切回主 Tab 101
+  await (manager as any).handleTabActivated({ tabId: 101, windowId: 1 });
+
+  const timeline = session.tabFocusTimeline ?? [];
+  assert.deepEqual(
+    timeline.map((e) => e.tabId),
+    [101, 404, 101]
+  );
+  assert.equal(timeline[1].url, "https://example.com/tab-404");
+  assert.equal(timeline[2].url, "https://admin.example.com");
+});
+
+test("MultiTabManager - 切离主 Tab 或窗口失焦时自动暂停视频，切回自动恢复，且不误恢复手动暂停", async () => {
+  const runtimeMessages: any[] = [];
+  let onWindowFocusChangedListener: ((windowId: number) => void) | undefined;
+  let windowFocused = true;
+
+  (globalThis as any).chrome.runtime = {
+    sendMessage: async (msg: any) => {
+      runtimeMessages.push(msg);
+    },
+  };
+  (globalThis as any).chrome.windows = {
+    WINDOW_ID_NONE: -1,
+    get: async () => ({ id: 1, focused: windowFocused }),
+    onFocusChanged: {
+      addListener(fn: any) {
+        onWindowFocusChangedListener = fn;
+      },
+      removeListener(fn: any) {
+        if (onWindowFocusChangedListener === fn) {
+          onWindowFocusChangedListener = undefined;
+        }
+      },
+    },
+  };
+
+  let session = createMockSession();
+  const repo = {
+    getActiveSession: async () => session,
+    updateSession: async (
+      _id: string,
+      updater: (s: RecordingSession) => RecordingSession
+    ) => {
+      session = updater(session);
+      return session;
+    },
+  };
+  const noop = {
+    activate: async () => {},
+    restore: async () => {},
+    remove: async () => {},
+    attach: async () => undefined,
+    detach: async () => {},
+    verifyOwnership: async () => true,
+  } as any;
+
+  const manager = new MultiTabManager(repo, noop, noop);
+  manager.initSession(session);
+
+  // 1. 切到副 Tab 404 -> 自动暂停视频
+  await (manager as any).handleTabActivated({ tabId: 404, windowId: 1 });
+  assert.equal(manager.isPrimaryTabVisible(), false);
+  assert.deepEqual(
+    runtimeMessages.map((m) => m.type),
+    ["offscreen/pause-media"]
+  );
+
+  // 2. 切回主 Tab 101 -> 自动恢复视频
+  await (manager as any).handleTabActivated({ tabId: 101, windowId: 1 });
+  assert.equal(manager.isPrimaryTabVisible(), true);
+  assert.deepEqual(
+    runtimeMessages.map((m) => m.type),
+    ["offscreen/pause-media", "offscreen/resume-media"]
+  );
+
+  // 3. 切到其他桌面应用（窗口失焦 > 250ms）-> 自动暂停视频
+  windowFocused = false;
+  onWindowFocusChangedListener?.(-1);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(manager.isPrimaryTabVisible(), false);
+  assert.deepEqual(
+    runtimeMessages.map((m) => m.type),
+    ["offscreen/pause-media", "offscreen/resume-media", "offscreen/pause-media"]
+  );
+
+  // 4. 若用户手动暂停期间切回窗口，不应自动恢复视频
+  session = { ...session, timeline: { ...session.timeline, isPaused: true } };
+  windowFocused = true;
+  onWindowFocusChangedListener?.(1);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(runtimeMessages.length, 3);
+
+  manager.detach();
+});

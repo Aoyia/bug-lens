@@ -1,6 +1,6 @@
 # Chrome Web Store Listing & Submission Guide — Bug Lens
 
-> **Version Alignment**: Manifest `v0.7.49`  
+> **Version Alignment**: Manifest `v0.7.50`  
 > **Target Store**: [Chrome Developer Dashboard](https://chrome.google.com/webstore/devconsole)
 
 ---
@@ -173,7 +173,7 @@ pnpm run typecheck
 pnpm run package
 ```
 
-产物位置：根目录下生成 `dist-zip/bug-lens-v0.7.49.zip`
+产物位置：根目录下生成 `dist-zip/bug-lens-v0.7.50.zip`
 
 ### 步骤 2: 提交至 Chrome Developer Dashboard
 

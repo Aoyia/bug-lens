@@ -168,7 +168,7 @@ function createSampleSnapshot(): EvidencePackageSnapshot {
     session: {
       id: "mock-session-001",
       schemaVersion: 2,
-      extensionVersion: "0.7.49",
+      extensionVersion: "0.7.50",
       status: "PREVIEW_READY",
       target: {
         initialUrl: SAMPLE_URL,
@@ -775,7 +775,7 @@ export function OptionsApp() {
   const version =
     typeof chrome !== "undefined" && chrome.runtime?.getManifest?.()?.version
       ? chrome.runtime.getManifest().version
-      : "0.7.49";
+      : "0.7.50";
 
   return (
     <div className="options-layout">

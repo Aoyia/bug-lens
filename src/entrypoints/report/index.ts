@@ -165,6 +165,7 @@ if (!data || data.protocolVersion !== 3) {
       };
     };
     tryPlayVideo("media/recording.webm", "media/recording.mp4");
+    view.bindPlayer();
   } else {
     videoEmpty.textContent = tf(
       "noVideoPlayback",

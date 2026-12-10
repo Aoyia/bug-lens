@@ -20,6 +20,11 @@ import { StreamTab } from "./StreamTab";
 import { formatElapsedEpochTime } from "../domain/evidence-clock";
 import { exportVideoClip } from "./video-clip-exporter";
 import { formatEnvironmentSummary } from "../domain/environment-capture";
+import { epochMsToVideoSec } from "../domain/tab-video-coverage";
+import {
+  SessionTimelinePlayer,
+  type SeekVideoContext,
+} from "./session-timeline-player";
 
 // 引入网络详情逻辑类型支持
 declare global {
@@ -74,6 +79,10 @@ const ALL_PREVIEW_TABS: PreviewTab[] = [
 export class EvidenceReportView {
   private readonly shell: PreviewPageShell;
   private readonly imageViewer: ImageViewer;
+  private readonly player: SessionTimelinePlayer;
+  private activeInteractionId: string | undefined;
+  private readonly cardByInteractionId = new Map<string, HTMLElement>();
+  private activeCardEl: HTMLElement | null = null;
   private hasInitializedDefaultTab = false;
   private readonly dirtyTabs = new Set<PreviewTab>();
 
@@ -95,6 +104,21 @@ export class EvidenceReportView {
     });
     this.imageViewer = new ImageViewer(root, (message) =>
       this.shell.notify(message)
+    );
+    this.player = new SessionTimelinePlayer(
+      root,
+      () => this.adapter.getSnapshot(),
+      {
+        onOpenImage: (interactionId: string) => {
+          const snapshot = this.adapter.getSnapshot();
+          if (!snapshot) return;
+          this.imageViewer.open(snapshot.interactions.included, interactionId);
+        },
+        onActiveInteractionChange: (interactionId) => {
+          this.activeInteractionId = interactionId;
+          this.syncActiveInteractionHighlight(interactionId);
+        },
+      }
     );
 
     // 定位挂载目标
@@ -212,6 +236,44 @@ export class EvidenceReportView {
     this.imageViewer.open(interactions, interactionId, fallback);
   }
 
+  bindPlayer(): void {
+    this.player.bind();
+  }
+
+  refreshPlayer(): void {
+    this.player.refresh();
+  }
+
+  private rebuildInteractionCardIndex(): void {
+    this.cardByInteractionId.clear();
+    this.activeCardEl = null;
+    const cards =
+      this.interactionsContainer.querySelectorAll<HTMLElement>(".grouped-card");
+    cards.forEach((card) => {
+      if (card.classList.contains("active")) this.activeCardEl = card;
+      const raw = card.dataset.interactionIds;
+      if (!raw) return;
+      for (const id of raw.split(",")) {
+        if (id) this.cardByInteractionId.set(id, card);
+      }
+    });
+  }
+
+  private syncActiveInteractionHighlight(
+    interactionId: string | undefined
+  ): void {
+    if (this.cardByInteractionId.size === 0) {
+      this.rebuildInteractionCardIndex();
+    }
+    const nextCard = interactionId
+      ? (this.cardByInteractionId.get(interactionId) ?? null)
+      : null;
+    if (nextCard === this.activeCardEl) return;
+    this.activeCardEl?.classList.remove("active");
+    nextCard?.classList.add("active");
+    this.activeCardEl = nextCard;
+  }
+
   render(targetTabs?: PreviewTab[]): void {
     const snapshot = this.adapter.getSnapshot();
     if (!snapshot) return;
@@ -279,6 +341,7 @@ export class EvidenceReportView {
     }
 
     this.renderSummary();
+    this.player.refresh();
 
     const tabsToMark = targetTabs ?? ALL_PREVIEW_TABS;
     for (const tab of tabsToMark) {
@@ -302,15 +365,8 @@ export class EvidenceReportView {
     snapshot: EvidenceReportSnapshot
   ): void {
     const editable = this.adapter.mode === "editable";
-    const seekVideo = (timestampMs: number) => {
-      const originEpochMs =
-        snapshot.session.timeline.startedAtEpochMs ??
-        snapshot.session.timeline.createdAtEpochMs;
-      if (originEpochMs != null) {
-        const video = this.root.querySelector<HTMLVideoElement>("#video");
-        if (video)
-          video.currentTime = Math.max(0, (timestampMs - originEpochMs) / 1000);
-      }
+    const seekVideo = (timestampMs: number, context?: SeekVideoContext) => {
+      this.player.seekToEpoch(timestampMs, context);
     };
 
     switch (tab) {
@@ -371,6 +427,7 @@ export class EvidenceReportView {
               startedAtEpochMs: snapshot.session.timeline.startedAtEpochMs,
               customStepDescriptions: snapshot.customStepDescriptions,
             },
+            activeInteractionId: this.activeInteractionId,
             editable,
             onExclude: editable
               ? (id: string) => {
@@ -404,6 +461,7 @@ export class EvidenceReportView {
           }),
           this.interactionsContainer
         );
+        this.rebuildInteractionCardIndex();
         break;
 
       case "issues": {
@@ -471,10 +529,7 @@ export class EvidenceReportView {
                   return;
                 }
 
-                const relSec =
-                  originEpochMs != null
-                    ? (timestamp - originEpochMs) / 1000
-                    : 0;
+                const relSec = epochMsToVideoSec(snapshot.session, timestamp);
                 const startSec = Math.max(0, relSec - 2.5);
                 const endSec = Math.min(video.duration || 0, relSec + 2.5);
                 const safeName = `clip-${(timeStr || "00-00").replace(/:/g, "-")}.mp4`;

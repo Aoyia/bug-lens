@@ -4,6 +4,12 @@
   margin-right: 0 !important;
   gap: 8px;
 }
+.report-read-only .seekbar-thumb,
+.report-read-only .seekbar-thumb.is-playing,
+.report-read-only .zen-seekbar-container:hover .seekbar-thumb,
+.report-read-only .seekbar-thumb.is-dragging {
+  background-image: url("icon_idle.png");
+}
 .report-theme-toggle {
   display: inline-flex;
   align-items: center;

@@ -634,6 +634,11 @@ export function createSessionLifecycle(
     cdpCollector.setActiveSession?.(updated);
     if (isPaused) {
       await pauseMediaSession(sessionId);
+    } else if (
+      ctx.multiTabManager &&
+      !ctx.multiTabManager.isPrimaryTabVisible()
+    ) {
+      ctx.multiTabManager.markAutoPausedForBackground();
     } else {
       await resumeMediaSession(sessionId);
     }

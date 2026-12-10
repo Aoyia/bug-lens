@@ -423,6 +423,9 @@ export class InteractionCapture {
         page: {
           ...interaction.page,
           frameId: authoritativeFrameId,
+          ...(typeof sender.tab?.id === "number"
+            ? { tabId: sender.tab.id }
+            : {}),
         },
         coordinates: {
           ...interaction.coordinates,

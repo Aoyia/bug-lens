@@ -2537,5 +2537,17 @@
   },
   "reportThemeToggleTitle": {
     "message": "切换报告外观皮肤"
+  },
+  "otherTabShotNotice": {
+    "message": "其他标签页截图（录像仅含初始页）"
+  },
+  "backToRecording": {
+    "message": "回到录像"
+  },
+  "awayFromRecordedTab": {
+    "message": "此时已切离录制页"
+  },
+  "clickToZoomSnapshot": {
+    "message": "点击查看大图"
   }
 }

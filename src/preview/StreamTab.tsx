@@ -11,6 +11,7 @@ import {
   resolveSessionOriginEpochMs,
 } from "../domain/evidence-clock";
 import { t } from "../shared/i18n.ts";
+import type { SeekVideoContext } from "./session-timeline-player";
 import { Icon } from "../shared/ui/Icon.tsx";
 import {
   ProgressiveListControls,
@@ -25,7 +26,7 @@ interface StreamTabProps {
     consoleEntries: ConsoleEntry[];
     networkEntries: NetworkEntry[];
   };
-  onSeekVideo?: (timestampMs: number) => void;
+  onSeekVideo?: (timestampMs: number, context?: SeekVideoContext) => void;
   onExportClip?: (timestamp: number) => void;
 }
 
@@ -102,9 +103,12 @@ export const StreamTab = memo(function StreamTab({
   const rowStyle = getRowVisibilityStyle(progressive.visibleCount);
 
   const handleNodeClick = useCallback(
-    (id: string, timestamp: number) => {
+    (id: string, timestamp: number, interaction?: InteractionRecord) => {
       setSelectedId(id);
-      onSeekVideo?.(timestamp);
+      onSeekVideo?.(
+        timestamp,
+        interaction ? { interaction, screenshotRecord: interaction } : undefined
+      );
     },
     [onSeekVideo]
   );
@@ -244,7 +248,15 @@ export const StreamTab = memo(function StreamTab({
                   style={rowStyle}
                   data-node-id={node.id}
                   data-timestamp={node.timestamp}
-                  onClick={() => handleNodeClick(node.id, node.timestamp)}
+                  onClick={() =>
+                    handleNodeClick(
+                      node.id,
+                      node.timestamp,
+                      node.type === "interaction"
+                        ? (node.data as InteractionRecord)
+                        : undefined
+                    )
+                  }
                 >
                   <span className="stream-node-time">{relTime}</span>
                   {badgeHtml}
