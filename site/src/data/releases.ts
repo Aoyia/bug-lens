@@ -14,6 +14,33 @@ export interface ReleaseEntry {
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: "0.7.50",
+    date: "2026-12-10",
+    cliCommand: "npx skills add Aoyia/bug-lens-skill -g -y",
+    highlights: {
+      zh: [
+        {
+          title: "多标签页视频覆盖与全景时间线回放集成：",
+          desc: "新增跨标签页录制焦点事件与视频覆盖编排（tab-video-coverage）及统一时间线播放器（session-timeline-player），在预览工作区与离线 HTML 报告中无缝串联主录屏视频与辅标签页关键帧快照；同步完成扩展中英文商店名称与简介（面向 Antigravity 与 Gemini 4 Neon）及 short_name 适配。",
+        },
+        {
+          title: "架构精简重构与 i18n / 皮肤状态修复：",
+          desc: "完成核心采集、导出、样式令牌与共享工具模块化重构并补齐单元测试；修复预览页与授权页语言热切换同步，以及落日柔雾/猫猫手账主题下的激活态悬停对比度。",
+        },
+      ],
+      en: [
+        {
+          title: "Multi-Tab Video Coverage & Unified Session Timeline Player: ",
+          desc: "Introduces tab-focus video coverage compilation and a unified timeline player that stitches primary tab video with secondary tab snapshot segments across both the Preview workspace and offline HTML reports; updates bilingual extension store listing copy for Antigravity and Gemini 4 Neon with manifest short_name.",
+        },
+        {
+          title: "Core Architecture Refactoring & i18n / Theme State Fixes: ",
+          desc: "Streamlines collector, exporter, CSS token, and shared utility modules with expanded unit test coverage; fixes runtime i18n language hot-reload synchronization and active tab/button hover contrast across Sunset Mist and Neko themes.",
+        },
+      ],
+    },
+  },
+  {
     version: "0.7.49",
     date: "2026-12-08",
     cliCommand: "npx skills add Aoyia/bug-lens-skill -g -y",

@@ -1,10 +1,10 @@
 {
   "extensionName": {
-    "message": "Bug Lens",
+    "message": "Bug Lens - Repro Steps & Bug Logs for Antigravity & Gemini 4 Neon",
     "description": "The name of the extension"
   },
   "extensionDescription": {
-    "message": "Capture browser bug context (Console, Network, Actions) and export structured prompts for Grok Build, Claude Code, Codex & AI.",
+    "message": "Stop wasting agent quota on bug repro. Record clicks, repro steps, console & network logs in 1 click for Antigravity & Neon.",
     "description": "The description of the extension"
   },
   "actionDefaultTitle": {

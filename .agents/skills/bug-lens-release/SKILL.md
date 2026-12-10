@@ -106,7 +106,7 @@ node scripts/publish-skill.mjs
    ```
 2. **定位开发者后台页面**：
    - 调用 `list_pages` 查找 URL 含 `chrome.google.com/webstore/devconsole` 的标签页 `pageId`。
-   - 若停留在列表页，点击 `Bug Lens` 进入详情页，再点击左侧导航 `link "文件包"`（URL 结尾 `/mjfoododejekngekcmidcfagmmgabmjc/edit/package`）。
+   - 若停留在列表页，点击名称以 `Bug Lens` 开头的扩展条目进入详情页，再点击左侧导航 `link "文件包"`（URL 结尾 `/mjfoododejekngekcmidcfagmmgabmjc/edit/package`）。
 3. **打开上传弹窗并上传 ZIP**：
    - 先对 `button "上传新的软件包"` 调用 `click` 打开模态框 `dialog "上传新的软件包"`（直接对 `"上传新的软件包"` 按钮调用 `upload_file` 会报错 `The element could not accept the file directly`）。
    - 调用 `take_snapshot` 获取弹窗内 `button "选择文件"` 的 `uid`。
@@ -114,6 +114,6 @@ node scripts/publish-skill.mjs
 4. **确认草稿版本并提交审核**：
    - 上传完成后等待页面自动跳转或刷新，调用 `take_snapshot` 确认 `heading "草稿"` 下方的版本号已变为 `<version>`。
    - 点击左侧导航 `link "商品详情"`（`/edit/listing`），对右上角 `button "提请审核"` 调用 `click`。
-   - 在弹出的 `dialog "提交“Bug Lens”以供审核？"` 中，确认 `checkbox "在“Bug Lens”通过审核后自动发布它"` 为 `checked`，然后对 `button "提交审核"` 调用 `click`。
+   - 在弹出的确认弹窗（`dialog "提交“Bug Lens...”以供审核？"`）中，确认自动发布勾选框（`checkbox "在“Bug Lens...”通过审核后自动发布它"`）为 `checked`，然后对 `button "提交审核"` 调用 `click`。
 
 **Completion Criterion**: `take_snapshot` 显示顶部状态变更为 `状态： 待审核`（且 `button "提请审核"` 变为 `disabled`）。

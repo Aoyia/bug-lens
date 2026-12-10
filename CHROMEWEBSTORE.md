@@ -9,20 +9,36 @@
 
 ### Extension Name
 
+- **English (`en`)**:
+
 ```text
-Bug Lens
+Bug Lens - Repro Steps & Bug Logs for Antigravity & Gemini 4 Neon
+```
+
+- **简体中文 (`zh_CN`)**:
+
+```text
+Bug Lens - 录制复现步骤与报错日志，适配反重力 Antigravity & Neon
 ```
 
 ### Short Description (Max 132 chars)
 
+- **English (`en`)**:
+
 ```text
-Capture browser bug context (Console, Network, Actions) and export structured prompts for Grok Build, Claude Code, Codex & AI.
+Stop wasting agent quota on bug repro. Record clicks, repro steps, console & network logs in 1 click for Antigravity & Neon.
+```
+
+- **简体中文 (`zh_CN`)**:
+
+```text
+别再用 Agent 盲点页面烧配额：5 秒录完复现步骤、Console 与网络日志，一键直出结构化诊断包给反重力 Antigravity & Neon。
 ```
 
 ### Detailed Description (English)
 
 ```text
-Bug Lens is a browser extension tailored for developers and AI code assistants (Grok Build, Claude Code, Codex, Windsurf, Antigravity, etc.) to capture full-stack bug context from web sessions.
+Stop wasting agent time and quota letting AI blindly click through authenticated pages to reproduce a bug. Spend 5 seconds reproducing the issue yourself—Bug Lens automatically packages your interaction steps, Console errors, Network payloads, and DOM/framework state for Antigravity & Gemini 4 Neon (as well as Claude Code, Codex, Grok Build, and other AI assistants), helping the planner pinpoint root causes in one shot while saving time and tokens.
 
 Debugging frontend issues with AI assistants often fails because critical runtime context is missing. Bug Lens bridges this gap with one-click recording to collect clean, reproducible diagnostic evidence and formatted prompts.
 
@@ -58,7 +74,7 @@ Bug Lens does not collect, transmit, or share user data to remote servers. All d
 ### Detailed Description (Chinese / 中文详细说明)
 
 ```text
-Bug Lens 是一款专为开发者与 AI 编程助手（Grok Build、Claude Code、Codex、Windsurf、Antigravity 等 AI）量身定制的网页端 Bug 现场证据捕获工具。
+别再让 Agent 自己盲点登录态页面既慢又烧配额——自己花 5 秒复现一遍，Bug Lens 自动将交互步骤、Console 报错、网络请求报文与组件状态打包输出给反重力 Antigravity & Gemini 4 Neon（同时兼容 Claude Code、Codex、Grok Build 等 AI 编程助手），让 Planner 一步定位根因、省时省 Token。
 
 在使用 AI 辅助排查前端问题时，往往因为缺少运行时上下文导致 AI 无法准确定位。Bug Lens 让你一键将浏览器异常会话打包为结构化、高保真的诊断证据与提示词，让 AI 一步到位精准修复 Bug。
 
@@ -191,7 +207,8 @@ pnpm run package
 
 | Version   | Date       | Changes Summary                                                                                                                                                                                                                                                                                                                                                                                                                                | Store Status         |
 | :-------- | :--------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------- |
-| `v0.7.49` | 2026-12-08 | Add drag-box region selection and independent nested box deletion in recording annotation; fix Vue 3/React 18 component tree & globalState capture via MAIN-world probing, preserve valueless query params and stack :line:col during privacy sanitization, and fix query-hashed SourceMap URL resolution; harden native Rust triage CLI with console deduplication, HTTP 200 business-error detection, telemetry filtering, and E2E coverage. | Ready for Submission |
+| `v0.7.50` | 2026-12-10 | Add multi-tab video coverage tracking and unified session timeline playback integration across secondary tabs; update bilingual extension listing name & short description for Antigravity and Gemini 4 Neon with manifest short_name; refactor core modules, sync i18n language hot-reload, and guard active theme hover states.                                                                                                              | Ready for Submission |
+| `v0.7.49` | 2026-12-08 | Add drag-box region selection and independent nested box deletion in recording annotation; fix Vue 3/React 18 component tree & globalState capture via MAIN-world probing, preserve valueless query params and stack :line:col during privacy sanitization, and fix query-hashed SourceMap URL resolution; harden native Rust triage CLI with console deduplication, HTTP 200 business-error detection, telemetry filtering, and E2E coverage. | Submitted            |
 | `v0.7.48` | 2026-12-06 | Polish Sunset Mist and Neko Stationery themes across Popup, Options, Preview, and offline HTML reports: unify Sunset design tokens with WCAG AA contrast and missing states; refine Neko responsive sticker bounds, cat-ear alignment, and issue-scenes panel scrolling; fix offline report toggle dot specificity and stacked narrow-viewport layout.                                                                                         | Submitted            |
 | `v0.7.47` | 2026-12-05 | Default compact clipboard prompt with inline multiline A/B/C mode selector (diagnose-only / direct-fix / reproduce-fix-verify) paired with mode-gated bug-lens-triage Skill routing; fix Neko stationery theme preview and offline HTML report panel scrolling while preserving protruding sticker accents.                                                                                                                                    | Submitted            |
 | `v0.7.46` | 2026-12-03 | Multi-theme skin system introducing Sunset Mist and Neko real-cat stationery skins across Popup, Options, Preview, and offline HTML reports with sync toggle; decoupled zero-jitter fixed Options sidebar, streamlined topbar, asymmetric tooltip hover delay, and Retina 2x / 1080p30 site showcase refresh.                                                                                                                                  | Submitted            |

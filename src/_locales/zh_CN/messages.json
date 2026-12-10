@@ -1,10 +1,10 @@
 {
   "extensionName": {
-    "message": "Bug Lens",
+    "message": "Bug Lens - 录制复现步骤与报错日志，适配反重力 Antigravity & Neon",
     "description": "The name of the extension"
   },
   "extensionDescription": {
-    "message": "一键捕获网页端控制台、网络请求与交互时序，生成结构化上下文，专为 Grok Build、Claude Code、Codex 等 AI 助手排查 Bug 设计。",
+    "message": "别再用 Agent 盲点页面烧配额：5 秒录完复现步骤、Console 与网络日志，一键直出结构化诊断包给反重力 Antigravity & Neon。",
     "description": "The description of the extension"
   },
   "actionDefaultTitle": {
