@@ -624,8 +624,9 @@ export class SessionTimelinePlayer {
   private syncPlayIcons(): void {
     const dom = this.dom;
     if (!dom) return;
-    dom.playIcon.hidden = this.isPlaying;
-    dom.pauseIcon.hidden = !this.isPlaying;
+    // SVGElement 没有 hidden 属性，必须通过 attribute 切换
+    dom.playIcon.toggleAttribute("hidden", this.isPlaying);
+    dom.pauseIcon.toggleAttribute("hidden", !this.isPlaying);
     dom.thumb.classList.toggle("is-playing", this.isPlaying);
   }
 
@@ -652,8 +653,8 @@ export class SessionTimelinePlayer {
     const dom = this.dom;
     if (!dom) return;
     const isFs = Boolean(this.root.fullscreenElement);
-    dom.fsIcon.hidden = isFs;
-    dom.fsExitIcon.hidden = !isFs;
+    dom.fsIcon.toggleAttribute("hidden", isFs);
+    dom.fsExitIcon.toggleAttribute("hidden", !isFs);
     dom.fsBtn.classList.toggle("active", isFs);
     dom.fsBtn.title = isFs
       ? t("exitFullscreenEsc")

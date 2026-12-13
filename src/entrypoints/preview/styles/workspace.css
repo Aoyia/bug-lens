@@ -396,6 +396,9 @@
 .player-btn svg {
   display: block;
 }
+.player-btn svg[hidden] {
+  display: none;
+}
 .player-btn:hover {
   background: var(--bl-primary-light);
   color: var(--bl-primary);
