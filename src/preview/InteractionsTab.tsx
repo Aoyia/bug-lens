@@ -14,6 +14,27 @@ import { Icon } from "../shared/ui/Icon.tsx";
 import { formatPlaywrightLocator } from "./playwright-generator.ts";
 import { t, getLocale } from "../shared/i18n.ts";
 import { formatDateTime } from "../shared/intl-formatter.ts";
+import { formatUrlForDisplay } from "../shared/url-display.ts";
+
+function StepUrl({ url }: { url: string }) {
+  const { short, full, collapsed } = formatUrlForDisplay(url);
+  if (!collapsed) {
+    return <span className="step-url">{full}</span>;
+  }
+  return (
+    <span
+      className="step-url collapsible"
+      title={full}
+      onClick={(e) => {
+        e.stopPropagation();
+        e.currentTarget.classList.toggle("expanded");
+      }}
+    >
+      <span className="step-url-short">{short}</span>
+      <span className="step-url-full">{full}</span>
+    </span>
+  );
+}
 import {
   getCardVisibilityStyle,
   ProgressiveListControls,
@@ -309,7 +330,7 @@ export const InteractionsTab = memo(function InteractionsTab({
               </div>
             </div>
             <div className="text">
-              {primary.page.url} ·{" "}
+              <StepUrl url={primary.page.url} /> ·{" "}
               <span
                 className="step-time"
                 title={t(

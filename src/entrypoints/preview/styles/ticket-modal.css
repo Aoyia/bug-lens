@@ -132,6 +132,7 @@
 }
 .ticket-rich-view p,
 .ticket-rich-view li {
+  overflow-wrap: anywhere;
   font-size: 14px;
   line-height: 1.6;
   color: var(--bl-ink-main);

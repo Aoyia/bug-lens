@@ -6,6 +6,7 @@ import {
 import { isEn } from "../../shared/i18n.ts";
 import { resolveTicketTargetZipName } from "../../shared/export-filename.ts";
 import { escapeHtml } from "../../shared/html-escape.ts";
+import { formatUrlForDisplay } from "../../shared/url-display.ts";
 import {
   groupInteractions,
   type TranslateFn,
@@ -454,7 +455,7 @@ function renderTicketHtml(
     : "";
 
   const pageUrlHtml = isSafeHttpUrl(vm.pageUrl)
-    ? `<a href="${escapeHtml(vm.pageUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(vm.pageUrl)}</a>`
+    ? `<a href="${escapeHtml(vm.pageUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(vm.pageUrl)}">${escapeHtml(formatUrlForDisplay(vm.pageUrl).short)}</a>`
     : escapeHtml(vm.pageUrl);
 
   return `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; color: #1f2329; line-height: 1.6;">

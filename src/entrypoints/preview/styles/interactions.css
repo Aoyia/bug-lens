@@ -127,6 +127,21 @@
   font-size: var(--bl-font-sm);
   word-break: break-all;
 }
+.item .text .step-url.collapsible {
+  cursor: pointer;
+}
+.item .text .step-url.collapsible:hover .step-url-short {
+  text-decoration: underline dotted;
+}
+.item .text .step-url-full {
+  display: none;
+}
+.item .text .step-url.expanded .step-url-short {
+  display: none;
+}
+.item .text .step-url.expanded .step-url-full {
+  display: inline;
+}
 
 /* 步骤详情与目标定位器 */
 .step-body-grid {
