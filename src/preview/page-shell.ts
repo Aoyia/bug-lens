@@ -1,6 +1,7 @@
 import { copyTextToClipboard } from "../shared/clipboard.ts";
 import { t } from "../shared/i18n.ts";
 import { renderIconSvg } from "../shared/ui/Icon.tsx";
+import { resolvePasteShortcut } from "../shared/ui/toast.ts";
 import { bindWorkspaceResizer } from "./workspace-resizer.ts";
 
 export type PreviewTab =
@@ -44,16 +45,16 @@ export class PreviewPageShell {
     if (message.includes("\n")) {
       const [title = "", desc = ""] = message.split("\n");
       const iconSvg = renderIconSvg("check", {
-        size: 16,
-        strokeWidth: 2.5,
-        stroke: "#00b42a",
-        className: "toast-icon",
+        size: 11,
+        strokeWidth: 2.2,
+        stroke: "currentColor",
       });
       const safeDesc = escHtml(desc).replace(
         /(⌘V|Ctrl\+V)/g,
-        '<kbd class="toast-kbd">$1</kbd>'
+        (matched) =>
+          `<kbd class="toast-kbd">${resolvePasteShortcut(matched)}</kbd>`
       );
-      toast.innerHTML = `${iconSvg}<div class="toast-content"><div class="toast-title">${escHtml(title)}</div><div class="toast-desc">${safeDesc}</div></div>`;
+      toast.innerHTML = `<span class="toast-icon" aria-hidden="true">${iconSvg}</span><div class="toast-content"><div class="toast-title">${escHtml(title)}</div><div class="toast-desc">${safeDesc}</div></div>`;
     } else {
       toast.textContent = message;
     }

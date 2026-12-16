@@ -5,6 +5,7 @@ import {
   buildTicketBundle,
 } from "../../preview/evidence-package";
 import { EvidenceReportView } from "../../preview/evidence-report-view";
+import { createWorkspaceEntrance } from "../../preview/entrance-motion";
 import { PreviewAiHandoff } from "../../preview/preview-ai-handoff";
 import { PreviewExportController } from "../../preview/preview-export-controller";
 import { PreviewSessionRuntime } from "../../preview/preview-session-runtime";
@@ -59,6 +60,11 @@ const fromStopExport = params.get("fromStopExport") === "1";
 const stopExportMode: "ai" | "ticket" =
   params.get("exportMode") === "ticket" ? "ticket" : "ai";
 const runtime = new PreviewSessionRuntime(db);
+const workspaceEntrance = createWorkspaceEntrance(document);
+
+window.addEventListener("beforeunload", () => workspaceEntrance.dispose(), {
+  once: true,
+});
 
 let currentSessionEdited = false;
 let activeUpgradeBannerReason: "strong" | "fallback" | null = null;
@@ -336,6 +342,7 @@ bindQuickExportUpgradeBanner();
 async function load(): Promise<void> {
   await i18nReady;
   if (!sessionId) {
+    workspaceEntrance.fail();
     $("#meta").textContent = t("missingSessionId");
     return;
   }
@@ -345,6 +352,7 @@ async function load(): Promise<void> {
     refreshClipboardPromptSettings(),
   ]);
   if (!runtime.currentSession) {
+    workspaceEntrance.fail();
     $("#meta").textContent = t("sessionNotFound");
     return;
   }
@@ -354,6 +362,7 @@ async function load(): Promise<void> {
   });
   aiHandoff.render();
   reportView.render();
+  workspaceEntrance.enter();
 
   if (runtime.mediaChunks) {
     setVideoEmptyMessage("loadingVideoChunks", String(runtime.mediaChunks));
@@ -408,6 +417,7 @@ async function load(): Promise<void> {
 }
 
 void load().catch((error) => {
+  workspaceEntrance.fail();
   const messageText = t("previewLoadFailed", String(error));
   $("#meta").textContent = messageText;
   reportView.notify(messageText);

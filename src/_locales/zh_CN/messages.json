@@ -308,6 +308,15 @@
   "frameworkStates": {
     "message": "框架状态"
   },
+  "circleGesture": {
+    "message": "画圈标记现场"
+  },
+  "circleGestureDesc": {
+    "message": "录屏时识别鼠标画圈手势，仅悬浮提示“标记现场”快捷入口（不主动采集数据）"
+  },
+  "circleGestureMarkIssue": {
+    "message": "标记现场"
+  },
   "privacyModeLabel": {
     "message": "脱敏模式"
   },
@@ -441,7 +450,7 @@
     "message": "证据批量写入事务出错"
   },
   "markIssue": {
-    "message": "标记截图"
+    "message": "圈出问题"
   },
   "resumeSessionNotFound": {
     "message": "未找到中断会话 (SESSION_NOT_FOUND: $ID$)",
@@ -844,7 +853,7 @@
     }
   },
   "exportSuccessCopied": {
-    "message": "[ZIP] 证据包已下载完成\nAI Prompt 已复制，直接在 Grok Build / Codex 等 AI 中按 ⌘V 粘贴排查"
+    "message": "证据包已下载\nAI Prompt 已复制，按 ⌘V 粘贴"
   },
   "exportSuccessCanCopy": {
     "message": "ZIP 下载完成，可复制 AI 提示词"
@@ -1453,20 +1462,38 @@
   "issueToolBrowse": {
     "message": "浏览模式"
   },
+  "issueToolBrowseShort": {
+    "message": "浏览"
+  },
   "issueToolRect": {
     "message": "绘制矩形框"
+  },
+  "issueToolRectShort": {
+    "message": "矩形"
   },
   "issueToolArrow": {
     "message": "绘制箭头"
   },
+  "issueToolArrowShort": {
+    "message": "箭头"
+  },
   "issueToolText": {
     "message": "添加文字批注"
+  },
+  "issueToolTextShort": {
+    "message": "文字"
   },
   "issueReselect": {
     "message": "重新选择元素"
   },
+  "issueReselectShort": {
+    "message": "重选"
+  },
   "issueCancelClose": {
     "message": "取消关闭"
+  },
+  "issueCancelShort": {
+    "message": "取消"
   },
   "issueActualPlaceholder": {
     "message": "问题描述（例如：子表单在点击新增后未生成）"
@@ -1547,10 +1574,10 @@
     "message": "正在生成 ZIP 证据包..."
   },
   "screenshotToastWithPath": {
-    "message": "[ZIP] 截图证据包已下载完成\nAI Prompt 已复制（含路径），在 Grok Build / Codex 等 AI 中按 ⌘V 粘贴排查"
+    "message": "截图证据包已下载\nAI Prompt 已复制（含路径），按 ⌘V 粘贴"
   },
   "screenshotToastWithoutPath": {
-    "message": "[ZIP] 截图证据包已下载完成\nAI Prompt 已复制，直接在 Grok Build / Codex 等 AI 中按 ⌘V 粘贴排查"
+    "message": "截图证据包已下载\nAI Prompt 已复制，按 ⌘V 粘贴"
   },
   "waitForEvidenceLoad": {
     "message": "请先等待证据预览加载完成。"
@@ -1654,7 +1681,7 @@
     "message": "全屏 (双击视频)"
   },
   "aiPromptCopied": {
-    "message": "AI Prompt 已复制\n直接在 Grok Build / Codex 等 AI 中按 ⌘V 粘贴即可排查"
+    "message": "AI Prompt 已复制\n按 ⌘V 直接粘贴"
   },
   "zipPathCopied": {
     "message": "ZIP 绝对路径已复制"
@@ -1899,6 +1926,14 @@
     "message": "$SECONDS$ 秒",
     "placeholders": {
       "seconds": {
+        "content": "$1"
+      }
+    }
+  },
+  "previewEffectiveVideoDuration": {
+    "message": "有效录像 $TIME$",
+    "placeholders": {
+      "time": {
         "content": "$1"
       }
     }
@@ -2414,6 +2449,12 @@
   "widgetDockRight": {
     "message": "靠右"
   },
+  "widgetDockToEdge": {
+    "message": "贴边收起"
+  },
+  "widgetExpandFromEdge": {
+    "message": "点击展开录制条，拖动可调高度或换边"
+  },
   "widgetCloseMenu": {
     "message": "关闭菜单"
   },
@@ -2427,6 +2468,27 @@
   },
   "widgetExportAiShort": {
     "message": "导出 AI Prompt"
+  },
+  "widgetStopAndExport": {
+    "message": "结束并导出"
+  },
+  "savingPhaseFinalizing": {
+    "message": "收尾录制画面"
+  },
+  "savingPhaseAssembling": {
+    "message": "整理轨迹与证据"
+  },
+  "savingPhasePacking": {
+    "message": "打包证据 ZIP"
+  },
+  "savingPhaseDownloading": {
+    "message": "落盘并复制指令"
+  },
+  "savingDoneAi": {
+    "message": "已导出 · 已复制"
+  },
+  "savingDoneTicket": {
+    "message": "工单已生成 · 已复制"
   },
   "selectionModePick": {
     "message": "标记"
@@ -2519,24 +2581,6 @@
   },
   "themeNekoDesc": {
     "message": "暖纸方格手账，真实猫猫贴纸"
-  },
-  "settingSyncReportTheme": {
-    "message": "离线报告同步当前皮肤"
-  },
-  "settingSyncReportThemeDesc": {
-    "message": "导出离线 HTML 报告时默认沿用所选皮肤，查看者仍可在报告右上角自由切换"
-  },
-  "reportThemeSwitchToSunset": {
-    "message": "落日柔雾"
-  },
-  "reportThemeSwitchToNeko": {
-    "message": "猫猫"
-  },
-  "reportThemeSwitchToClassic": {
-    "message": "经典瓷白"
-  },
-  "reportThemeToggleTitle": {
-    "message": "切换报告外观皮肤"
   },
   "otherTabShotNotice": {
     "message": "其他标签页截图（录像仅含初始页）"

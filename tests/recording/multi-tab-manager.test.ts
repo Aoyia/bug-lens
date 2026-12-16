@@ -568,5 +568,43 @@ test("MultiTabManager - 切离主 Tab 或窗口失焦时自动暂停视频，切
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(runtimeMessages.length, 3);
 
+  // 5. 切离主 Tab 后，即使副 Tab 触发闲置暂停再恢复（isPaused: true -> false），syncVideoPauseState 绝不恢复后台主 Tab 视频
+  session = { ...session, timeline: { ...session.timeline, isPaused: false } };
+  manager.syncVideoPauseState(session);
+  assert.equal(runtimeMessages.at(-1)?.type, "offscreen/resume-media");
+  const beforeSwitchCount = runtimeMessages.length;
+
+  await (manager as any).handleTabActivated({ tabId: 404, windowId: 1 });
+  assert.equal(runtimeMessages.length, beforeSwitchCount + 1);
+  assert.equal(runtimeMessages.at(-1)?.type, "offscreen/pause-media");
+
+  session = {
+    ...session,
+    timeline: { ...session.timeline, isPaused: true, pausedAtEpochMs: 5_000 },
+  };
+  manager.syncVideoPauseState(session);
+  assert.equal(runtimeMessages.length, beforeSwitchCount + 1);
+
+  session = {
+    ...session,
+    timeline: {
+      ...session.timeline,
+      isPaused: false,
+      pausedAtEpochMs: undefined,
+      pausedDurationMs: 3_000,
+    },
+  };
+  manager.syncVideoPauseState(session);
+  assert.equal(
+    runtimeMessages.length,
+    beforeSwitchCount + 1,
+    "焦点仍在副 Tab 时，闲置恢复不得向 offscreen 发送 resume-media"
+  );
+
+  // 切回主 Tab 后恢复视频
+  await (manager as any).handleTabActivated({ tabId: 101, windowId: 1 });
+  assert.equal(runtimeMessages.length, beforeSwitchCount + 2);
+  assert.equal(runtimeMessages.at(-1)?.type, "offscreen/resume-media");
+
   manager.detach();
 });

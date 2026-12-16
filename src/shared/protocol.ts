@@ -199,6 +199,21 @@ export type VideoPausedInterval = {
   endMs: number;
 };
 
+export type CircleGestureEllipse = {
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  rotation?: number;
+};
+
+export type CircleGestureBounds = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+};
+
 export type RecordingOptions = {
   captureAudio: boolean;
   captureVideo: boolean;
@@ -209,6 +224,7 @@ export type RecordingOptions = {
   captureStaticBodies?: boolean;
   captureFullResponseBody?: boolean;
   captureFrameworkState?: boolean;
+  captureCircleGesture?: boolean;
   captureSource?: "tab" | "window" | "screen";
   autoTrackDerivedTabs?: boolean;
   privacyMode: "safe" | "strict" | "raw";
@@ -894,6 +910,17 @@ export type ExportArtifact = {
   updatedAtEpochMs: number;
 };
 
+export type ExportProgressPhase =
+  "finalizing" | "assembling" | "packing" | "downloading" | "done";
+
+export interface ExportProgressPayload {
+  sessionId: string;
+  phase: ExportProgressPhase;
+  /** 0-100 monotonically increasing target percentage */
+  percent: number;
+  exportMode?: "ai" | "ticket";
+}
+
 export type ExportManifest = {
   format: typeof EXPORT_FORMAT_VERSION;
   schemaVersion: number;
@@ -1078,12 +1105,20 @@ export type RpcContract = {
       startedAtEpochMs?: number;
       privacyMode?: "safe" | "strict" | "raw";
       captureFrameworkState?: boolean;
+      captureCircleGesture?: boolean;
       health?: RecordingHealthInfo;
       frameId?: number;
+      isPaused?: boolean;
+      pausedDurationMs?: number;
+      pausedAtEpochMs?: number;
     };
   };
   "content/reset": {
     payload: Record<string, never>;
+    response: { ok: true };
+  };
+  "content/export-progress": {
+    payload: ExportProgressPayload;
     response: { ok: true };
   };
   "content/health-update": {
@@ -1105,7 +1140,7 @@ export type RpcContract = {
       pausedDurationMs: number;
       atEpochMs: number;
     };
-    response: { ok: true };
+    response: { ok: true; active?: boolean; ignored?: boolean };
   };
   "framework/state": {
     payload: { state: FrameworkStateEvidence; requireMeaningful?: boolean };
@@ -1157,6 +1192,8 @@ export type RpcContract = {
       sessionId: string;
       isPaused: boolean;
       durationMs: number;
+      pausedDurationMs?: number;
+      pausedAtEpochMs?: number;
       targets: TargetTabInfo[];
     };
     response: { ok: true };
@@ -1257,10 +1294,15 @@ export type RpcContract = {
     };
     response: { ok: true };
   };
+  "offscreen/export-progress": {
+    payload: ExportProgressPayload & { originTabId?: number };
+    response: { ok: true };
+  };
   "offscreen/export-pack": {
     payload: {
       sessionId: string;
       exportMode?: "ai" | "ticket";
+      originTabId?: number;
       traceContext?: ExportTraceContext;
       /** 剪贴板提示词模板设置（offscreen 无法读取 chrome.storage，由 background 透传） */
       promptSettings?: Partial<

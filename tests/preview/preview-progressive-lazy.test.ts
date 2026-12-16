@@ -172,7 +172,7 @@ test("StreamTab 首屏最多挂载 200 条并展示渐进展开控件", () => {
   assert.match(htmlLarge, /content-visibility:\s*auto/);
 });
 
-test("InteractionsTab 首屏最多挂载 200 张步骤卡片并展示渐进展开控件", () => {
+test("InteractionsTab 全量渲染步骤卡片且不启用 content-visibility 以避免裁切左侧步骤条与滚动条跳动", () => {
   const largeSteps = makeInteractions(225);
   const htmlLarge = render(
     h(InteractionsTab, {
@@ -187,10 +187,16 @@ test("InteractionsTab 首屏最多挂载 200 张步骤卡片并展示渐进展�
   );
   assert.equal(
     (htmlLarge.match(/class="item grouped-card /g) || []).length,
-    PROGRESSIVE_PAGE_SIZE
+    225,
+    "操作时间轴应全量挂载步骤卡片，避免分段隐藏尾部步骤并保证视频高亮联动"
   );
-  assert.match(htmlLarge, /data-testid="progressive-list-footer"/);
-  assert.match(htmlLarge, /content-visibility:\s*auto/);
+  assert.match(htmlLarge, /data-step="225"/);
+  assert.doesNotMatch(htmlLarge, /data-testid="progressive-list-footer"/);
+  assert.doesNotMatch(
+    htmlLarge,
+    /content-visibility:\s*auto/,
+    "步骤卡片不得设置 content-visibility: auto，否则 contain: paint 会裁切负偏移的 ::before/::after 步骤条"
+  );
 });
 
 test("preview/index.html 与 report/index.html 已清除被 Preact 覆盖的死 HTML 并保留核心占位符", () => {

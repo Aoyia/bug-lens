@@ -26,6 +26,17 @@ const nekoTokensCssPath = resolve(
   root,
   "src/shared/styles/themes/neko-tokens.css"
 );
+export const REPORT_SHARED_PREVIEW_STYLE_NAMES = [
+  "tokens",
+  "base",
+  "workspace",
+  "interactions",
+  "console",
+  "network",
+  "image-viewer",
+  "issue-scenes",
+  "stream",
+];
 const NEKO_ASSET_PLACEHOLDERS = [
   [
     "__NEKO_PEEK_DATA_URI__",
@@ -45,6 +56,12 @@ const isE2e =
   process.argv.includes("--e2e") || process.env.E2E_BUILD === "true";
 
 let wss = null;
+
+function resolvePreviewStylePath(name) {
+  return name === "tokens"
+    ? resolve(root, "src/shared/styles/tokens.css")
+    : resolve(root, `src/entrypoints/preview/styles/${name}.css`);
+}
 
 function isMainModule() {
   if (!process.argv[1]) return false;
@@ -78,15 +95,6 @@ function minifyHtml(html) {
 async function copyHtmlAsset(src, dest) {
   const content = await readFile(src, "utf-8");
   await writeFile(dest, minifyHtml(content));
-}
-
-async function copyCssAsset(src, dest) {
-  const css = await readFile(src, "utf-8");
-  const result = await transform(css, {
-    loader: "css",
-    minify: !isWatch,
-  });
-  await writeFile(dest, result.code);
 }
 
 const nekoAssetDataUriCache = new Map();
@@ -135,8 +143,10 @@ async function buildMergedPreviewCss() {
   const previewStyleNames = [
     "tokens",
     "base",
+    "theme-shared",
     "workspace",
     "interactions",
+    "entrance-motion",
     "console",
     "network",
     "image-viewer",
@@ -147,13 +157,9 @@ async function buildMergedPreviewCss() {
   ];
 
   const cssChunks = await Promise.all([
-    ...previewStyleNames.map(async (name) => {
-      const p =
-        name === "tokens"
-          ? resolve(root, "src/shared/styles/tokens.css")
-          : resolve(root, `src/entrypoints/preview/styles/${name}.css`);
-      return readFile(p, "utf-8");
-    }),
+    ...previewStyleNames.map((name) =>
+      readFile(resolvePreviewStylePath(name), "utf-8")
+    ),
     readFile(sunsetTokensCssPath, "utf-8"),
     readFile(
       resolve(root, "src/entrypoints/preview/styles/theme-sunset.css"),
@@ -172,6 +178,27 @@ async function buildMergedPreviewCss() {
     minify: !isWatch,
   });
   await writeFile(resolve(outdir, "preview.css"), result.code);
+}
+
+export async function compileReportStaticCss({ minify = !isWatch } = {}) {
+  const cssChunks = await Promise.all([
+    ...REPORT_SHARED_PREVIEW_STYLE_NAMES.map((name) =>
+      readFile(resolvePreviewStylePath(name), "utf-8")
+    ),
+    readFile(resolve(root, "src/entrypoints/report/static.css"), "utf-8"),
+  ]);
+  const result = await transform(cssChunks.join("\n"), {
+    loader: "css",
+    minify,
+  });
+  return result.code;
+}
+
+async function buildMergedReportCss() {
+  await writeFile(
+    resolve(outdir, "report-static.css"),
+    await compileReportStaticCss()
+  );
 }
 
 async function copyLocales() {
@@ -280,10 +307,7 @@ async function copyStaticAssets() {
       ],
       resolve(outdir, "options.css")
     ),
-    copyCssAsset(
-      resolve(root, "src/entrypoints/report/static.css"),
-      resolve(outdir, "report-static.css")
-    ),
+    buildMergedReportCss(),
     buildMergedPreviewCss(),
   ]);
 }

@@ -205,7 +205,6 @@ const THEME_SEARCH_CORPUS = [
   "猫猫",
   "猫",
   "手账",
-  "离线报告同步当前皮肤",
   "theme",
   "skin",
   "appearance",
@@ -216,7 +215,6 @@ const THEME_SEARCH_CORPUS = [
   "neko",
   "cat",
   "journal",
-  "sync theme to offline reports",
 ].join(" ");
 
 const SKILL_INSTALL_SNIPPET = `# Global install (Antigravity / Claude Code / Grok Build)
@@ -642,10 +640,6 @@ export function OptionsApp() {
     (theme: ThemeId) => updateWorkflow({ theme }),
     [updateWorkflow]
   );
-  const handleToggleSyncReportTheme = useCallback(
-    (syncReportTheme: boolean) => updateWorkflow({ syncReportTheme }),
-    [updateWorkflow]
-  );
 
   const matchesThemeSearch = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -766,9 +760,7 @@ export function OptionsApp() {
   const themeSelectorNode = (
     <ThemeSelector
       theme={settings.workflow.theme}
-      syncReportTheme={settings.workflow.syncReportTheme}
       onSelectTheme={handleSelectTheme}
-      onToggleSyncReportTheme={handleToggleSyncReportTheme}
     />
   );
 
@@ -1125,6 +1117,19 @@ export function OptionsApp() {
                     onChange={(checked) =>
                       updateRecordingSettings({
                         captureFrameworkState: checked,
+                      })
+                    }
+                  />
+                </SettingRow>
+                <SettingRow
+                  label={t("circleGesture")}
+                  desc={t("circleGestureDesc")}
+                >
+                  <Switch
+                    checked={settings.defaultRecording.captureCircleGesture}
+                    onChange={(checked) =>
+                      updateRecordingSettings({
+                        captureCircleGesture: checked,
                       })
                     }
                   />

@@ -1,5 +1,5 @@
 /**
- * 扩展与离线报告共用的视觉皮肤管理（Classic 默认瓷白 / Sunset 落日柔雾 / Neko 猫猫手账）
+ * 扩展界面视觉皮肤管理（Classic 默认瓷白 / Sunset 落日柔雾 / Neko 猫猫手账）
  */
 
 export type ThemeId = "classic" | "sunset" | "neko";

@@ -20,7 +20,11 @@ import { StreamTab } from "./StreamTab";
 import { formatElapsedEpochTime } from "../domain/evidence-clock";
 import { exportVideoClip } from "./video-clip-exporter";
 import { formatEnvironmentSummary } from "../domain/environment-capture";
-import { epochMsToVideoSec } from "../domain/tab-video-coverage";
+import {
+  epochMsToVideoSec,
+  getEffectiveVideoDurationMs,
+  getSessionWallSpanMs,
+} from "../domain/tab-video-coverage";
 import {
   SessionTimelinePlayer,
   type SeekVideoContext,
@@ -301,18 +305,37 @@ export class EvidenceReportView {
       this.hasInitializedDefaultTab = true;
     }
 
-    // 标题与元信息
+    // 标题与元信息（主时长统一采用会话墙钟跨度，与播放器总时长及事件相对时间 1:1 对齐；有暂停差时附注有效录像时长）
     const titleText = getSessionTitle(
       snapshot.session,
       t("recordingPreviewFallback")
     );
+    const wallSpanMs = getSessionWallSpanMs(
+      snapshot.session,
+      snapshot.interactions.all
+    );
+    const primaryDurationMs =
+      wallSpanMs > 0 ? wallSpanMs : (snapshot.session.timeline.durationMs ?? 0);
+    const effectiveVideoMs = snapshot.hasMedia
+      ? getEffectiveVideoDurationMs(snapshot.session, snapshot.interactions.all)
+      : 0;
+    const formatMmSs = (ms: number): string => {
+      const totalSec = Math.max(0, Math.round(ms / 1000));
+      const m = Math.floor(totalSec / 60);
+      const s = totalSec % 60;
+      return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    };
+    const effectiveVideoSuffix =
+      snapshot.hasMedia &&
+      effectiveVideoMs > 0 &&
+      primaryDurationMs - effectiveVideoMs >= 1000
+        ? ` · ${t("previewEffectiveVideoDuration", [formatMmSs(effectiveVideoMs)])}`
+        : "";
     const metaText = `${snapshot.session.target.initialUrl} · ${
-      snapshot.session.timeline.durationMs
-        ? t("previewDuration", [
-            String(Math.round(snapshot.session.timeline.durationMs / 1000)),
-          ])
+      primaryDurationMs > 0
+        ? t("previewDuration", [String(Math.round(primaryDurationMs / 1000))])
         : t("unknownDuration")
-    }`;
+    }${effectiveVideoSuffix}`;
     const titleEl = this.root.querySelector<HTMLElement>("#title");
     if (titleEl) {
       titleEl.textContent = titleText;

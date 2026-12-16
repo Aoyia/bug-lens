@@ -76,7 +76,23 @@ export function isEnterCommitKey(e: {
 function buildEditorHtml(backfillExpected?: string): string {
   return `<style>
 ${ANNOTATION_TOOLBAR_CSS}
-#__wbr_issue_editor__ .toolbar{position:absolute;top:14px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 16px);flex-wrap:wrap;justify-content:center;box-sizing:border-box;z-index:30;}
+#__wbr_issue_editor__ .toolbar{position:absolute;top:8px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 16px);flex-wrap:wrap;justify-content:center;box-sizing:border-box;z-index:30;background:rgba(255, 255, 255, 0.98);border:1px solid #e5e6eb;border-radius:7px;box-shadow:0 4px 16px rgba(0, 0, 0, 0.45);padding:4px 6px;gap:2px;}
+#__wbr_issue_editor__ .toolbar .divider{background:#e5e6eb;}
+#__wbr_issue_editor__ .toolbar button{width:auto;min-width:28px;height:28px;padding:0 8px;gap:4px;border-radius:5px;color:#1d2129;font-size:12px;font-weight:500;white-space:nowrap;}
+#__wbr_issue_editor__ .toolbar button.undo-btn,#__wbr_issue_editor__ .toolbar button.redo-btn{width:28px;padding:0;}
+#__wbr_issue_editor__ .toolbar button svg{flex-shrink:0;}
+#__wbr_issue_editor__ .toolbar button:hover:not(:disabled){background:#f2f3f5;color:#1d2129;}
+#__wbr_issue_editor__ .toolbar button.active,#__wbr_issue_editor__ .toolbar button.active:hover:not(:disabled){background:#e8f3ff;color:#165dff;}
+#__wbr_issue_editor__ .toolbar button:disabled{color:#c9cdd4;cursor:not-allowed;}
+#__wbr_issue_editor__ .toolbar button.reselect-btn{color:#4e5969;}
+#__wbr_issue_editor__ .toolbar button.cancel-btn{color:#b42318;}
+#__wbr_issue_editor__ .toolbar button.cancel-btn:hover:not(:disabled){background:#fde3df;color:#b42318;}
+@media (max-width: 680px){
+#__wbr_issue_editor__ .toolbar .toolbar-label{display:none !important;}
+#__wbr_issue_editor__ .toolbar button{width:28px;padding:0;}
+}
+#__wbr_issue_editor__[data-wbr-mobile-mode="true"] .toolbar .toolbar-label{display:none !important;}
+#__wbr_issue_editor__[data-wbr-mobile-mode="true"] .toolbar button{width:28px;padding:0;}
 #__wbr_issue_editor__ textarea,#__wbr_issue_editor__ input{background:#f7f8fa !important;border:1px solid #e5e6eb !important;color:#1d2129 !important;border-radius:2px !important;transition:all .15s ease !important;pointer-events:auto !important;user-select:text !important;-webkit-user-select:text !important;cursor:text !important;caret-color:#165dff !important;opacity:1 !important;visibility:visible !important;box-sizing:border-box !important;}
 #__wbr_issue_editor__ [data-issue-control-card]{pointer-events:auto !important;user-select:auto !important;-webkit-user-select:auto !important;}
 #__wbr_issue_editor__ [data-issue-expected-remove]:hover{opacity:1 !important;}
@@ -99,16 +115,16 @@ ${ANNOTATION_TOOLBAR_CSS}
 #__wbr_issue_editor__[data-wbr-mobile-mode="true"] [data-issue-expected-text]{min-width:0 !important;overflow:hidden !important;text-overflow:ellipsis !important;white-space:nowrap !important;}
 </style>
 <div class="toolbar">
-  <button data-issue-tool="none" class="active" title="${t("issueToolBrowse")}">${ANNOTATION_TOOLBAR_ICONS.select}</button>
-  <button data-issue-tool="rect" title="${t("issueToolRect")}">${ANNOTATION_TOOLBAR_ICONS.rect}</button>
-  <button data-issue-tool="arrow" title="${t("issueToolArrow")}">${ANNOTATION_TOOLBAR_ICONS.arrow}</button>
-  <button data-issue-tool="text" title="${t("issueToolText")}">${ANNOTATION_TOOLBAR_ICONS.text}</button>
+  <button data-issue-tool="none" class="active" title="${t("issueToolBrowse")}">${ANNOTATION_TOOLBAR_ICONS.select}<span class="toolbar-label">${t("issueToolBrowseShort")}</span></button>
+  <button data-issue-tool="rect" title="${t("issueToolRect")}">${ANNOTATION_TOOLBAR_ICONS.rect}<span class="toolbar-label">${t("issueToolRectShort")}</span></button>
+  <button data-issue-tool="arrow" title="${t("issueToolArrow")}">${ANNOTATION_TOOLBAR_ICONS.arrow}<span class="toolbar-label">${t("issueToolArrowShort")}</span></button>
+  <button data-issue-tool="text" title="${t("issueToolText")}">${ANNOTATION_TOOLBAR_ICONS.text}<span class="toolbar-label">${t("issueToolTextShort")}</span></button>
   <div class="divider"></div>
   <button data-issue-tool-undo class="undo-btn" title="${t("undo")}">${ANNOTATION_TOOLBAR_ICONS.undo}</button>
   <button data-issue-tool-redo class="redo-btn" title="${t("redo")}">${ANNOTATION_TOOLBAR_ICONS.redo}</button>
   <div class="divider"></div>
-  <button data-issue-reselect class="reselect-btn" title="${t("issueReselect")}">${ANNOTATION_TOOLBAR_ICONS.reselect}</button>
-  <button data-issue-cancel class="cancel-btn" title="${t("issueCancelClose")}">${ANNOTATION_TOOLBAR_ICONS.cancel}</button>
+  <button data-issue-reselect class="reselect-btn" title="${t("issueReselect")}">${ANNOTATION_TOOLBAR_ICONS.reselect}<span class="toolbar-label">${t("issueReselectShort")}</span></button>
+  <button data-issue-cancel class="cancel-btn" title="${t("issueCancelClose")}">${ANNOTATION_TOOLBAR_ICONS.cancel}<span class="toolbar-label">${t("issueCancelShort")}</span></button>
 </div>
 <div data-issue-canvas-container style="width:100vw;height:100vh;display:flex;align-items:center;justify-content:center;padding:52px 12px 24px;box-sizing:border-box;overflow:hidden;position:relative">
   <div data-issue-canvas style="position:relative;display:inline-block;max-width:100%;max-height:100%;border-radius:2px;overflow:hidden;box-shadow:0 12px 40px rgba(0,0,0,0.5);border:1px solid rgba(255,255,255,0.15);background:#06080c">
@@ -181,7 +197,7 @@ export class IssueEditor {
       position: "fixed",
       inset: "0",
       zIndex: "2147483647",
-      background: "rgba(10, 13, 18, 0.88)",
+      background: "#0a0d12",
       color: "#1d2129",
       display: "flex",
       flexDirection: "column",

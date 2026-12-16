@@ -8,8 +8,10 @@ export class InactivityMonitor {
   private readonly TIMEOUT_MS = 30_000;
   private lastActivityTime = Date.now();
   private _isIdlePaused = false;
+  private _isRemoteIdlePaused = false;
   private checkInterval: number | undefined;
   private listenersAttached = false;
+  private visibilityAttached = false;
   private accumulatedPausedMs = 0;
   private pauseStartMs: number | undefined;
   private readonly events = [
@@ -41,6 +43,7 @@ export class InactivityMonitor {
     this.stop();
     this.lastActivityTime = Date.now();
     this._isIdlePaused = false;
+    this._isRemoteIdlePaused = false;
     this.accumulatedPausedMs = 0;
     this.pauseStartMs = undefined;
 
@@ -54,10 +57,25 @@ export class InactivityMonitor {
       this.listenersAttached = true;
     }
 
+    if (!this.visibilityAttached && typeof document !== "undefined") {
+      document.addEventListener(
+        "visibilitychange",
+        this.handleVisibilityChange
+      );
+      this.visibilityAttached = true;
+    }
+
     this.checkInterval = window.setInterval(() => {
       if (this.callbacks.isBlocked()) return;
       if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      ) {
+        return;
+      }
+      if (
         !this._isIdlePaused &&
+        !this._isRemoteIdlePaused &&
         Date.now() - this.lastActivityTime >= this.TIMEOUT_MS
       ) {
         this._isIdlePaused = true;
@@ -121,10 +139,39 @@ export class InactivityMonitor {
       });
       this.listenersAttached = false;
     }
+    if (this.visibilityAttached && typeof document !== "undefined") {
+      document.removeEventListener(
+        "visibilitychange",
+        this.handleVisibilityChange
+      );
+      this.visibilityAttached = false;
+    }
     this._isIdlePaused = false;
+    this._isRemoteIdlePaused = false;
     this.isManualPaused = false;
     this.accumulatedPausedMs = 0;
     this.pauseStartMs = undefined;
+  }
+
+  /**
+   * 同步来自 Background 广播的全局暂停态：
+   * - 远端恢复（false）：静默复位本地闲置态，不重复触发 onResume；
+   * - 远端暂停（true）：标记 _isRemoteIdlePaused，确保用户切回本 Tab 交互时可自动唤醒全局会话。
+   */
+  syncRemotePauseState(isPaused: boolean): void {
+    if (this.isManualPaused) return;
+    const now = Date.now();
+    if (!isPaused) {
+      if (this._isIdlePaused && this.pauseStartMs !== undefined) {
+        this.accumulatedPausedMs += Math.max(0, now - this.pauseStartMs);
+      }
+      this._isIdlePaused = false;
+      this._isRemoteIdlePaused = false;
+      this.pauseStartMs = undefined;
+      this.lastActivityTime = now;
+    } else if (!this._isIdlePaused) {
+      this._isRemoteIdlePaused = true;
+    }
   }
 
   /**
@@ -135,14 +182,24 @@ export class InactivityMonitor {
     this.handleActivity();
   }
 
+  private handleVisibilityChange = (): void => {
+    if (
+      typeof document !== "undefined" &&
+      document.visibilityState === "visible"
+    ) {
+      this.lastActivityTime = Date.now();
+    }
+  };
+
   private handleActivity = (): void => {
     if (this.isManualPaused) return;
     const now = Date.now();
     this.lastActivityTime = now;
-    if (this._isIdlePaused) {
+    if (this._isIdlePaused || this._isRemoteIdlePaused) {
       this._isIdlePaused = false;
+      this._isRemoteIdlePaused = false;
       if (this.pauseStartMs !== undefined) {
-        this.accumulatedPausedMs += now - this.pauseStartMs;
+        this.accumulatedPausedMs += Math.max(0, now - this.pauseStartMs);
         this.pauseStartMs = undefined;
       }
       this.callbacks.onResume();

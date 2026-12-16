@@ -26,7 +26,15 @@ export function isIgnoredOverlayElement(
   ) {
     return true;
   }
-  return Boolean(target.closest?.(OVERLAY_HOST_SELECTOR));
+  if (target.closest?.(OVERLAY_HOST_SELECTOR)) return true;
+  const root = target.getRootNode?.();
+  return Boolean(
+    root &&
+    typeof ShadowRoot !== "undefined" &&
+    root instanceof ShadowRoot &&
+    root.host &&
+    isIgnoredOverlayElement(root.host)
+  );
 }
 
 export interface ElementAtPointOptions {

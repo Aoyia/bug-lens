@@ -281,6 +281,31 @@ test("路由: recording/pause-state 遇到已停止会话时返回 active:false 
   assert.equal(result.active, false);
 });
 
+test("路由: recording/pause-state 拦截后台非活动标签页上报的闲置暂停并返回 ignored:true", async () => {
+  const { runtime, db } = createTestRuntime();
+  const activeSession = makeSession({
+    id: "sess-bg-pause-guard",
+    status: "RECORDING",
+  });
+  db.sessions.set(activeSession.id, activeSession);
+  db.activeSessionId = activeSession.id;
+
+  const result = (await runtime.handleMessage(
+    message("recording/pause-state", {
+      sessionId: activeSession.id,
+      isPaused: true,
+      pausedDurationMs: 0,
+      atEpochMs: Date.now(),
+    }),
+    { tab: { id: 101, active: false } } as chrome.runtime.MessageSender
+  )) as { ok: boolean; active?: boolean; ignored?: boolean };
+
+  assert.equal(result.ok, true);
+  assert.equal(result.active, true);
+  assert.equal(result.ignored, true);
+  assert.equal(db.sessions.get(activeSession.id)?.timeline.isPaused, undefined);
+});
+
 test("路由: session/open-preview 透传 fromStopExport 与 exportMode，且复用已打开预览标签页", async () => {
   const { runtime } = createTestRuntime();
   const createdUrls: string[] = [];

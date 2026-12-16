@@ -182,4 +182,66 @@ describe("InactivityMonitor - 暂停/继续竞态修复 (A3)", () => {
     assert.equal(onResumeCalls, 1, "应调用 onResume");
     monitor.stop();
   });
+
+  test("后台不可见标签页（visibilityState=hidden）满 30 秒不触发 onPause", () => {
+    const prevDocument = (globalThis as Record<string, unknown>).document;
+    let visibilityState = "hidden";
+    const visListeners = new Set<() => void>();
+    (globalThis as Record<string, unknown>).document = {
+      get visibilityState() {
+        return visibilityState;
+      },
+      addEventListener(type: string, fn: () => void) {
+        if (type === "visibilitychange") visListeners.add(fn);
+      },
+      removeEventListener(type: string, fn: () => void) {
+        if (type === "visibilitychange") visListeners.delete(fn);
+      },
+    };
+    try {
+      monitor.start();
+      mock.timers.tick(35_000);
+      fw.tickAllIntervals();
+      assert.equal(monitor.isIdlePaused, false, "后台标签页不应触发闲置暂停");
+      assert.equal(onPauseCalls, 0);
+
+      // 切回前景后重置倒计时，满 30s 才触发
+      visibilityState = "visible";
+      visListeners.forEach((fn) => fn());
+      mock.timers.tick(20_000);
+      fw.tickAllIntervals();
+      assert.equal(monitor.isIdlePaused, false);
+
+      mock.timers.tick(12_000);
+      fw.tickAllIntervals();
+      assert.equal(monitor.isIdlePaused, true);
+      assert.equal(onPauseCalls, 1);
+      monitor.stop();
+    } finally {
+      if (prevDocument === undefined) {
+        delete (globalThis as Record<string, unknown>).document;
+      } else {
+        (globalThis as Record<string, unknown>).document = prevDocument;
+      }
+    }
+  });
+
+  test("syncRemotePauseState(false) 静默复位本地闲置态且不重复触发 onResume；syncRemotePauseState(true) 后本页交互可唤醒全局", () => {
+    monitor.start();
+    mock.timers.tick(31_000);
+    fw.tickAllIntervals();
+    assert.equal(monitor.isIdlePaused, true);
+    assert.equal(onPauseCalls, 1);
+
+    // 另一标签页恢复后广播 isPaused=false -> 静默复位本地闲置态
+    monitor.syncRemotePauseState(false);
+    assert.equal(monitor.isIdlePaused, false);
+    assert.equal(onResumeCalls, 0, "远端同步恢复不应重复触发本地 onResume");
+
+    // 另一标签页闲置后广播 isPaused=true -> 本页发生交互应触发 onResume 唤醒全局
+    monitor.syncRemotePauseState(true);
+    fw.dispatch("pointermove");
+    assert.equal(onResumeCalls, 1, "远端暂停态下本页交互应触发 onResume");
+    monitor.stop();
+  });
 });

@@ -75,6 +75,7 @@ export function normalizeRecordingOptions(
       value?.captureNetworkBodies !== false &&
       value?.captureNetwork !== false,
     captureFrameworkState: value?.captureFrameworkState !== false,
+    captureCircleGesture: value?.captureCircleGesture !== false,
     mediaTimesliceMs: boundedInteger(
       value?.mediaTimesliceMs,
       1_000,

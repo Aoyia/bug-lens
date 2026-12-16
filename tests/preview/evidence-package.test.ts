@@ -848,3 +848,79 @@ test("evidence package emits compact JSON for session-data.js and network-detail
     await setUserLanguagePreference("auto");
   }
 });
+
+test("evidence package summary.durationMs uses canonical wall span and records active/effective video durations", () => {
+  const pausedSession: RecordingSession = {
+    ...session,
+    timeline: {
+      createdAtEpochMs: 1_000,
+      startedAtEpochMs: 1_000,
+      stoppedAtEpochMs: 61_000,
+      pausedDurationMs: 10_000,
+      durationMs: 50_000,
+      videoPausedIntervals: [{ startMs: 11_000, endMs: 51_000 }],
+    },
+  };
+  const lateInteractionSnapshot: EvidencePackageSnapshot = {
+    ...snapshot,
+    session: pausedSession,
+    hasMedia: true,
+    interactions: [
+      {
+        id: "int-late-1",
+        sessionId: session.id,
+        kind: "click",
+        status: "confirmed",
+        createdAt: 58_000,
+        page: {
+          url: "https://example.com/checkout",
+          title: "Checkout",
+          frameId: 0,
+          tabId: 1,
+        },
+        input: { pointerType: "mouse", button: 0, isTrusted: true },
+        coordinates: {
+          clientX: 100,
+          clientY: 120,
+          pageX: 100,
+          pageY: 120,
+          scrollX: 0,
+          scrollY: 0,
+          devicePixelRatio: 1,
+          viewport: { width: 1280, height: 720 },
+        },
+        element: {
+          tagName: "button",
+          classNames: [],
+          attributes: {},
+          text: "Submit",
+          boundingBox: { x: 80, y: 100, width: 80, height: 32 },
+          locators: [],
+        },
+        screenshot: { status: "captured", source: "primary" },
+      },
+    ],
+  };
+
+  const files = new Map(
+    buildEvidencePackage(lateInteractionSnapshot, reportAssets).map((f) => [
+      f.name,
+      new TextDecoder().decode(f.data),
+    ])
+  );
+  const sessionJs = files.get("data/session-data.js")!;
+  const parsed = JSON.parse(
+    sessionJs.replace(/^window\.__BUG_LENS_DATA__ = /, "").slice(0, -1)
+  );
+  const readme = files.get("README.md")!;
+
+  assert.equal(parsed.summary.durationMs, 60_000);
+  assert.equal(parsed.summary.activeRecordingDurationMs, 50_000);
+  assert.equal(parsed.summary.pausedDurationMs, 10_000);
+  assert.equal(parsed.summary.effectiveVideoDurationMs, 20_000);
+  assert.ok(
+    58_000 - 1_000 <= parsed.summary.durationMs,
+    "事件相对时间不得超过 summary.durationMs"
+  );
+  assert.match(readme, /videoPausedIntervals/);
+});

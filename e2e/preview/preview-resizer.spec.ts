@@ -555,10 +555,6 @@ test.describe("Preview & Offline Report Workspace Resizer E2E", () => {
       path.join(distDir, "report-template.html"),
       "utf-8"
     );
-    const previewCss = fs.readFileSync(
-      path.join(distDir, "preview.css"),
-      "utf-8"
-    );
     const reportStaticCss = fs.readFileSync(
       path.join(distDir, "report-static.css"),
       "utf-8"
@@ -698,7 +694,7 @@ test.describe("Preview & Offline Report Workspace Resizer E2E", () => {
       const packageFiles = buildEvidencePackage(snapshot, {
         html: reportHtmlTemplate,
         script: reportJs,
-        styles: `${previewCss}\n${reportStaticCss}`,
+        styles: reportStaticCss,
         icon: iconPng,
         localeMessages,
       });
@@ -750,6 +746,12 @@ test.describe("Preview & Offline Report Workspace Resizer E2E", () => {
         try {
           await page.goto(targetUrl);
           await page.waitForSelector(".zen-app-frame", { timeout: 10_000 });
+          await expect(page.locator("#report-theme-toggle")).toHaveCount(0);
+          expect(
+            await page.evaluate(() =>
+              document.documentElement.hasAttribute("data-theme")
+            )
+          ).toBe(false);
           await expect(page.locator("#title")).toContainText(
             "Offline Report Resizer E2E"
           );

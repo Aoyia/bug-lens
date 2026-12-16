@@ -1,7 +1,7 @@
 import type { StaticReportAssets } from "./evidence-package";
 import { getLocale } from "../shared/i18n.ts";
 
-const sharedStyles = ["preview.css", "report-static.css"];
+const sharedStyles = ["report-static.css"];
 
 async function loadAsset(path: string): Promise<Response> {
   const response = await fetch(chrome.runtime.getURL(path));

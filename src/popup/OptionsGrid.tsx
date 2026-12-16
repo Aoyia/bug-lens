@@ -21,6 +21,7 @@ export interface OptionsGridProps {
   captureFullResponseBody?: boolean;
   responseBodyPolicy?: ResponseBodyPolicy;
   captureFrameworkState: boolean;
+  captureCircleGesture?: boolean;
   privacyMode: "safe" | "strict" | "raw";
   onToggleAdvanced: () => void;
   onSetCaptureVideo: (val: boolean) => void;
@@ -32,6 +33,7 @@ export interface OptionsGridProps {
   onSetCaptureFullResponseBody?: (val: boolean) => void;
   onSetResponseBodyPolicy?: (policy: ResponseBodyPolicy) => void;
   onSetCaptureFrameworkState: (val: boolean) => void;
+  onSetCaptureCircleGesture?: (val: boolean) => void;
   onSetPrivacyMode: (mode: "safe" | "strict" | "raw") => void;
 }
 
@@ -47,6 +49,7 @@ export const OptionsGrid = memo(function OptionsGrid({
   captureFullResponseBody,
   responseBodyPolicy,
   captureFrameworkState,
+  captureCircleGesture = true,
   privacyMode,
   onToggleAdvanced,
   onSetCaptureVideo,
@@ -58,6 +61,7 @@ export const OptionsGrid = memo(function OptionsGrid({
   onSetCaptureFullResponseBody,
   onSetResponseBodyPolicy,
   onSetCaptureFrameworkState,
+  onSetCaptureCircleGesture,
   onSetPrivacyMode,
 }: OptionsGridProps) {
   const lockedTitle = controlsLocked
@@ -193,6 +197,21 @@ export const OptionsGrid = memo(function OptionsGrid({
                   }
                 />
                 <span>{t("frameworkStates")}</span>
+              </label>
+              <label
+                className="scope-chip"
+                title={lockedTitle ?? t("circleGestureDesc")}
+              >
+                <input
+                  id="circle-gesture"
+                  type="checkbox"
+                  checked={captureCircleGesture}
+                  disabled={controlsLocked}
+                  onChange={(e) =>
+                    onSetCaptureCircleGesture?.(e.currentTarget.checked)
+                  }
+                />
+                <span>{t("circleGesture")}</span>
               </label>
             </div>
             {captureNetwork && (

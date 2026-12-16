@@ -300,12 +300,6 @@
   line-height: 1.45;
   color: var(--bl-text-sub);
 }
-.theme-sync-row {
-  margin-top: 2px;
-  padding-top: 14px;
-  border-top: 1px solid var(--bl-border-subtle);
-}
-
 /* Part 2: 落日柔雾（Sunset）Options 玻璃态覆盖 */
 html[data-theme="sunset"]
   :is(.options-topbar, .options-sidebar, .settings-card) {

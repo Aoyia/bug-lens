@@ -185,8 +185,19 @@ fn build_session_index(pack: &LoadedSessionPack, workspace_dir: &str) -> Vec<Str
     } else {
         format!("{}", pack.t0_epoch_ms)
     };
+    let has_video_pauses = data
+        .session
+        .as_ref()
+        .and_then(|s| s.timeline.as_ref())
+        .and_then(|t| t.video_paused_intervals.as_ref())
+        .is_some_and(|v| !v.is_empty());
+    let video_time_note = if has_video_pauses {
+        "video time deducts session.timeline.videoPausedIntervals"
+    } else {
+        "video time 0 ≈ t0 (deduct session.timeline.videoPausedIntervals if present)"
+    };
     lines.push(format!(
-        "- **t0 (session.timeline.startedAtEpochMs)**: {t0_display} — relativeMs = createdAt − t0; video time 0 ≈ t0"
+        "- **t0 (session.timeline.startedAtEpochMs)**: {t0_display} — relativeMs = createdAt − t0; {video_time_note}"
     ));
     lines.push(String::new());
 

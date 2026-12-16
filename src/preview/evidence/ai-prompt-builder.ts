@@ -232,13 +232,14 @@ export function buildCompactAiPrompt(
           `- 数据：${snapshot.interactions.length} 交互 · ${snapshot.consoleEntries.length} 日志 · ${snapshot.networkEntries.length} 请求 · ${issueSceneCount} 现场 · 质量 ${quality}`,
           `- 环境：${envSummary || "未知"}${sourceMappedErrorsText}`,
         ],
-    extraConstraints:
-      issueSceneCount === 0
+    extraConstraints: [
+      ...(issueSceneCount === 0
         ? [
             en
               ? "no marked issue scene; use interaction timeline, console errors and network requests as primary clues"
               : "本包无标记现场，以交互时间轴、Console 报错与网络请求为主要线索",
           ]
-        : [],
+        : []),
+    ],
   });
 }

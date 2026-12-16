@@ -24,7 +24,8 @@ export function showWidgetToast(
   message: string,
   durationMs = 4000,
   tone: "normal" | "error" = "normal",
-  action?: ToastAction
+  action?: ToastAction,
+  isMac?: boolean | null
 ): void {
   document.querySelector("#__wbr_toast__")?.remove();
   const toast = document.createElement("div");
@@ -33,28 +34,36 @@ export function showWidgetToast(
   toast.style.cssText = `${FLOATING_TOAST_BASE_CSS} pointer-events: auto !important;`;
 
   const actionHtml = action
-    ? `<span style="color:#c9cdd4!important;margin:0 4px!important;user-select:none!important;">·</span><span id="__wbr_toast_action__" role="button" tabindex="0" style="color:#165dff!important;cursor:pointer!important;text-decoration:none!important;font-weight:500!important;white-space:normal!important;word-break:break-word!important;transition:color 0.15s ease!important;">${action.label}</span>`
+    ? `<span id="__wbr_toast_action__" role="button" tabindex="0" style="display:inline-flex!important;align-items:center!important;padding:4px 9px!important;border-radius:6px!important;color:#165dff!important;background:rgba(22,93,255,0.06)!important;cursor:pointer!important;text-decoration:none!important;font-size:12px!important;font-weight:500!important;line-height:1.2!important;white-space:nowrap!important;transition:color 0.15s ease,background-color 0.15s ease!important;">${action.label}</span>`
     : "";
-  toast.innerHTML = buildToastInnerHtml(message, tone, actionHtml);
+  toast.innerHTML = buildToastInnerHtml(message, tone, actionHtml, { isMac });
 
   const btn = action
     ? toast.querySelector<HTMLElement>("#__wbr_toast_action__")
     : null;
   if (btn && action) {
-    btn.addEventListener("mouseenter", () => {
-      btn.style.color = "#0e42d2";
-      btn.style.textDecoration = "underline";
-    });
-    btn.addEventListener("mouseleave", () => {
-      btn.style.color = "#165dff";
-      btn.style.textDecoration = "none";
-    });
-    btn.addEventListener("click", (e) => {
+    const triggerAction = (e: Event) => {
       e.stopPropagation();
       try {
         action.onClick();
       } catch {}
       animateToastOutAndRemove(toast);
+    };
+    btn.addEventListener("mouseenter", () => {
+      btn.style.color = "#0e42d2";
+      btn.style.backgroundColor = "rgba(22, 93, 255, 0.12)";
+    });
+    btn.addEventListener("mouseleave", () => {
+      btn.style.color = "#165dff";
+      btn.style.backgroundColor = "rgba(22, 93, 255, 0.06)";
+    });
+    btn.addEventListener("click", triggerAction);
+    btn.addEventListener("keydown", (e) => {
+      const ke = e as KeyboardEvent;
+      if (ke.key === "Enter" || ke.key === " ") {
+        ke.preventDefault?.();
+        triggerAction(e);
+      }
     });
   }
 

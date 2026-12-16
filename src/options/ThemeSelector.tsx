@@ -3,9 +3,7 @@ import { t } from "../shared/i18n";
 
 export interface ThemeSelectorProps {
   theme: ThemeId;
-  syncReportTheme: boolean;
   onSelectTheme: (theme: ThemeId) => void;
-  onToggleSyncReportTheme: (enabled: boolean) => void;
 }
 
 interface ThemeCardOption {
@@ -41,14 +39,9 @@ const THEME_OPTIONS: ThemeCardOption[] = [
 ];
 
 /**
- * Options 设置页独立皮肤选择器组件（经典瓷白 / 落日柔雾 / 猫猫手账 + 离线报告同步开关）
+ * Options 设置页独立皮肤选择器组件（经典瓷白 / 落日柔雾 / 猫猫手账）
  */
-export function ThemeSelector({
-  theme,
-  syncReportTheme,
-  onSelectTheme,
-  onToggleSyncReportTheme,
-}: ThemeSelectorProps) {
+export function ThemeSelector({ theme, onSelectTheme }: ThemeSelectorProps) {
   return (
     <div className="theme-selector-block" data-testid="theme-selector-block">
       <div className="theme-selector-header">
@@ -97,26 +90,6 @@ export function ThemeSelector({
             </button>
           );
         })}
-      </div>
-
-      <div className="setting-row theme-sync-row">
-        <div className="setting-info">
-          <span className="setting-label">{t("settingSyncReportTheme")}</span>
-          <span className="setting-desc">
-            {t("settingSyncReportThemeDesc")}
-          </span>
-        </div>
-        <div className="setting-control">
-          <label className="switch">
-            <input
-              type="checkbox"
-              data-testid="sync-report-theme-switch"
-              checked={syncReportTheme}
-              onChange={(e) => onToggleSyncReportTheme(e.currentTarget.checked)}
-            />
-            <span className="slider"></span>
-          </label>
-        </div>
       </div>
     </div>
   );

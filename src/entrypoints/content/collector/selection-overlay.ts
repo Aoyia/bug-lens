@@ -73,6 +73,7 @@ export type SelectionOverlayDeps = {
   ): void;
   onCancel(): void;
   onError(message: string): void;
+  onBeforeCapture?(): void;
   getEditorElement(): HTMLElement | undefined;
   shortcutKeyText: string;
 };
@@ -1008,6 +1009,8 @@ export class SelectionOverlay {
       this.deps.onCancel();
       return;
     }
+
+    this.deps.onBeforeCapture?.();
 
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     const targets = finalItems.map((item) => item.target);

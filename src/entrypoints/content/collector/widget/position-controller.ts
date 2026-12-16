@@ -1,3 +1,4 @@
+import { t } from "../../../../shared/i18n.ts";
 import { getViewportMetrics } from "../../../../shared/ui/mobile-emulation-mode.ts";
 import {
   clamp,
@@ -9,6 +10,8 @@ import {
 const POS_KEY = "__wbr_widget_pos__";
 const TOP_SAFE = 56;
 const BOTTOM_SAFE = 76;
+const DESKTOP_DOCK_SAFE_Y = 12;
+const DESKTOP_EXPAND_MARGIN_X = 16;
 const TAP_SLOP_PX = 6;
 
 type SavedPos = {
@@ -23,6 +26,7 @@ export interface PositionCallbacks {
   onPcDragStart(): void;
   onPcDragMove(root: HTMLElement): void;
   onPcDragEnd(): void;
+  onDesktopDockChanged(docked: boolean, root: HTMLElement): void;
   onMobileDragStart(): void;
   onMobileTap(): void;
   onMobileEdgeApplied(edge: DockEdge): void;
@@ -46,6 +50,9 @@ export class WidgetPositionController {
 
   resetPosition(): void {
     try {
+      this.ctx.isDesktopDocked = false;
+      this.ctx.desktopDockEdge = "right";
+      this.ctx.desktopDockYRatio = 0.84;
       this.ctx.mobileEdge = "right";
       this.ctx.mobileYRatio = 0.62;
       if (typeof sessionStorage !== "undefined")
@@ -110,7 +117,154 @@ export class WidgetPositionController {
       bottom: "auto",
       left: "auto",
     });
+    this.syncDesktopDockSide(root);
     return true;
+  }
+
+  private resolveDesktopViewport(): { vw: number; vh: number } {
+    return {
+      vw: window.innerWidth || document.documentElement?.clientWidth || 1024,
+      vh: window.innerHeight || document.documentElement?.clientHeight || 768,
+    };
+  }
+
+  private resolveDesktopNearestEdge(root: HTMLElement): DockEdge {
+    const { vw } = this.resolveDesktopViewport();
+    const rect = root.getBoundingClientRect?.();
+    if (
+      rect &&
+      Number.isFinite(rect.left) &&
+      Number.isFinite(rect.width) &&
+      rect.width > 0
+    ) {
+      return rect.left + rect.width / 2 < vw / 2 ? "left" : "right";
+    }
+    const rightPx = Number.parseFloat(root.style?.right ?? "");
+    if (Number.isFinite(rightPx)) {
+      return rightPx > vw / 2 ? "left" : "right";
+    }
+    return this.ctx.desktopDockEdge;
+  }
+
+  syncDesktopDockSide(root: HTMLElement): DockEdge {
+    const edge = this.ctx.isDesktopDocked
+      ? this.ctx.desktopDockEdge
+      : this.resolveDesktopNearestEdge(root);
+    root.setAttribute?.("data-wbr-dock-side", edge);
+    return edge;
+  }
+
+  applyDesktopDockedPosition(root: HTMLElement): void {
+    const { vh } = this.resolveDesktopViewport();
+    const h = root.offsetHeight || root.getBoundingClientRect?.().height || 32;
+    const maxTop = Math.max(DESKTOP_DOCK_SAFE_Y, vh - DESKTOP_DOCK_SAFE_Y - h);
+    const top = clamp(
+      Math.round(this.ctx.desktopDockYRatio * vh - h / 2),
+      DESKTOP_DOCK_SAFE_Y,
+      maxTop
+    );
+    const isRight = this.ctx.desktopDockEdge === "right";
+    root.setAttribute?.("data-wbr-docked", "true");
+    root.setAttribute?.("data-wbr-edge", this.ctx.desktopDockEdge);
+    root.setAttribute?.("data-wbr-dock-side", this.ctx.desktopDockEdge);
+    setBoxPos(root, {
+      top: `${top}px`,
+      bottom: "auto",
+      right: isRight ? "0px" : "auto",
+      left: isRight ? "auto" : "0px",
+    });
+    const arrow = this.ctx.renderRoot?.querySelector(".__wbr_mobile_arrow__");
+    if (arrow) arrow.textContent = isRight ? "‹" : "›";
+    const shell = this.ctx.renderRoot?.querySelector<HTMLElement>(".wbr-shell");
+    if (shell) shell.title = t("widgetExpandFromEdge");
+  }
+
+  dockDesktopToEdge(root: HTMLElement): void {
+    if (
+      this.ctx.isMobileMode ||
+      this.ctx.isDesktopDocked ||
+      this.ctx.isSaving ||
+      this.ctx.isClosing
+    )
+      return;
+    const { vh } = this.resolveDesktopViewport();
+    const rect = root.getBoundingClientRect?.();
+    const edge = this.resolveDesktopNearestEdge(root);
+    const centerY =
+      rect &&
+      Number.isFinite(rect.top) &&
+      Number.isFinite(rect.height) &&
+      rect.height > 0
+        ? rect.top + rect.height / 2
+        : vh - 42;
+    this.ctx.isDesktopDocked = true;
+    this.ctx.desktopDockEdge = edge;
+    this.ctx.desktopDockYRatio = clamp(centerY / vh, 0.08, 0.92);
+    this.applyDesktopDockedPosition(root);
+    this.cb.onDesktopDockChanged(true, root);
+  }
+
+  expandDesktopFromDock(
+    root: HTMLElement,
+    options?: { persist?: boolean }
+  ): void {
+    if (!this.ctx.isDesktopDocked) return;
+    const { vw, vh } = this.resolveDesktopViewport();
+    const dockedRect = root.getBoundingClientRect?.();
+    const edge = this.ctx.desktopDockEdge;
+    const centerY =
+      dockedRect &&
+      Number.isFinite(dockedRect.top) &&
+      Number.isFinite(dockedRect.height) &&
+      dockedRect.height > 0
+        ? dockedRect.top + dockedRect.height / 2
+        : this.ctx.desktopDockYRatio * vh;
+
+    this.ctx.isDesktopDocked = false;
+    root.removeAttribute?.("data-wbr-docked");
+    root.removeAttribute?.("data-wbr-edge");
+    root.setAttribute?.("data-wbr-dock-side", edge);
+    const shell = this.ctx.renderRoot?.querySelector<HTMLElement>(".wbr-shell");
+    if (shell) shell.title = "";
+
+    const expandedRect = root.getBoundingClientRect?.();
+    const w =
+      expandedRect &&
+      Number.isFinite(expandedRect.width) &&
+      expandedRect.width > 0
+        ? expandedRect.width
+        : 420;
+    const h =
+      expandedRect &&
+      Number.isFinite(expandedRect.height) &&
+      expandedRect.height > 0
+        ? expandedRect.height
+        : 36;
+    const top = clamp(
+      Math.round(centerY - h / 2),
+      DESKTOP_DOCK_SAFE_Y,
+      Math.max(DESKTOP_DOCK_SAFE_Y, vh - DESKTOP_DOCK_SAFE_Y - h)
+    );
+    const rawRight =
+      edge === "right"
+        ? DESKTOP_EXPAND_MARGIN_X
+        : Math.max(DESKTOP_EXPAND_MARGIN_X, vw - w - DESKTOP_EXPAND_MARGIN_X);
+    const right = clamp(rawRight, 0, Math.max(0, vw - w));
+    setBoxPos(root, {
+      top: `${top}px`,
+      right: `${right}px`,
+      bottom: "auto",
+      left: "auto",
+    });
+    this.syncDesktopDockSide(root);
+    if (options?.persist !== false) {
+      this.persistPos({
+        sessionId: this.ctx.getSessionId(),
+        right: root.style.right,
+        top: root.style.top,
+      });
+    }
+    this.cb.onDesktopDockChanged(false, root);
   }
 
   applyMobilePillPosition(root: HTMLElement): void {
@@ -171,6 +325,8 @@ export class WidgetPositionController {
   handleViewportResize(root: HTMLElement): void {
     if (this.ctx.isMobileMode) {
       if (!this.ctx.isDragging) this.applyMobilePillPosition(root);
+    } else if (this.ctx.isDesktopDocked) {
+      if (!this.ctx.isDragging) this.applyDesktopDockedPosition(root);
     } else {
       this.applyPosition(root, {
         right: root.style.right,
@@ -183,7 +339,7 @@ export class WidgetPositionController {
   bindInteractions(root: HTMLElement, renderRoot: ParentNode): void {
     const startDrag = (
       e: PointerEvent,
-      mode: "desktop" | "mobile",
+      mode: "desktop" | "desktop-docked" | "mobile",
       captureEl: HTMLElement
     ) => {
       if (
@@ -223,10 +379,7 @@ export class WidgetPositionController {
         if (!active || ignore(ev)) return;
         ev.preventDefault?.();
         if (mode === "desktop") {
-          const vw =
-            window.innerWidth || document.documentElement?.clientWidth || 1024;
-          const vh =
-            window.innerHeight || document.documentElement?.clientHeight || 768;
+          const { vw, vh } = this.resolveDesktopViewport();
           const cur = root.getBoundingClientRect();
           const w = Number.isFinite(cur.width) ? cur.width : startRect.width;
           const h = Number.isFinite(cur.height) ? cur.height : startRect.height;
@@ -237,6 +390,7 @@ export class WidgetPositionController {
             bottom: "auto",
             left: "auto",
           });
+          this.syncDesktopDockSide(root);
           this.cb.onPcDragMove(root);
           return;
         }
@@ -245,9 +399,24 @@ export class WidgetPositionController {
         if (!moved && Math.hypot(dx, dy) >= TAP_SLOP_PX) {
           moved = true;
           this.ctx.isDragging = true;
-          this.cb.onMobileDragStart();
+          if (mode === "mobile") this.cb.onMobileDragStart();
+          else this.cb.onPcDragStart();
         }
         if (moved) {
+          if (mode === "desktop-docked") {
+            const { vw, vh } = this.resolveDesktopViewport();
+            const w = root.offsetWidth || startRect.width || 72;
+            const h = root.offsetHeight || startRect.height || 32;
+            setBoxPos(root, {
+              left: `${clamp(startRect.left + dx, 0, Math.max(0, vw - w))}px`,
+              top: `${clamp(startRect.top + dy, DESKTOP_DOCK_SAFE_Y, Math.max(DESKTOP_DOCK_SAFE_Y, vh - DESKTOP_DOCK_SAFE_Y - h))}px`,
+              right: "auto",
+              bottom: "auto",
+            });
+            root.style.setProperty("cursor", "grabbing");
+            this.cb.onPcDragMove(root);
+            return;
+          }
           const m = getViewportMetrics(window);
           setBoxPos(root, {
             left: `${clamp(startRect.left + dx, 0, m.width - (root.offsetWidth || 68))}px`,
@@ -268,7 +437,8 @@ export class WidgetPositionController {
             (t === "pointermove" ? onMove : onEnd) as EventListener
           );
         }
-        if (mode === "mobile") root.style?.removeProperty?.("cursor");
+        if (mode === "mobile" || mode === "desktop-docked")
+          root.style?.removeProperty?.("cursor");
         try {
           if (pid !== undefined)
             (captureEl as any).releasePointerCapture?.(pid);
@@ -280,12 +450,38 @@ export class WidgetPositionController {
         if (!active || ignore(ev)) return;
         cleanup();
         if (mode === "desktop") {
+          this.syncDesktopDockSide(root);
           this.persistPos({
             sessionId: this.ctx.getSessionId(),
             right: root.style.right,
             top: root.style.top,
           });
           this.cb.onPcDragEnd();
+          return;
+        }
+        if (mode === "desktop-docked") {
+          if (!moved) {
+            this.expandDesktopFromDock(root);
+          } else {
+            const { vw, vh } = this.resolveDesktopViewport();
+            const cur = root.getBoundingClientRect();
+            const w = Number.isFinite(cur.width) ? cur.width : 72;
+            const h = Number.isFinite(cur.height) ? cur.height : 32;
+            const edge: DockEdge = cur.left + w / 2 < vw / 2 ? "left" : "right";
+            const centerY = clamp(
+              cur.top + h / 2,
+              DESKTOP_DOCK_SAFE_Y + h / 2,
+              Math.max(
+                DESKTOP_DOCK_SAFE_Y + h / 2,
+                vh - DESKTOP_DOCK_SAFE_Y - h / 2
+              )
+            );
+            this.ctx.desktopDockEdge = edge;
+            this.ctx.desktopDockYRatio = clamp(centerY / vh, 0.08, 0.92);
+            this.applyDesktopDockedPosition(root);
+            this.cb.onPcDragMove(root);
+            this.cb.onPcDragEnd();
+          }
           return;
         }
         if (!moved) {
@@ -312,23 +508,42 @@ export class WidgetPositionController {
       window.addEventListener?.("pointercancel", onEnd as EventListener);
     };
 
-    const handle = renderRoot.querySelector<HTMLElement>(".__wbr_drag_handle");
-    if (handle) {
+    const desktopDragSelectors = [
+      ".__wbr_drag_handle",
+      ".__wbr_dot",
+      "[data-wbr-rec-tag]",
+      "#__wbr_timer_display__",
+    ];
+    const boundDragTargets = new Set<HTMLElement>();
+    for (const sel of desktopDragSelectors) {
+      const el = renderRoot.querySelector<HTMLElement>(sel);
+      if (
+        !el ||
+        boundDragTargets.has(el) ||
+        typeof el.addEventListener !== "function"
+      )
+        continue;
+      boundDragTargets.add(el);
       const onPcDown = (e: Event) => {
-        if (!this.ctx.isMobileMode)
-          startDrag(e as PointerEvent, "desktop", handle);
+        if (!this.ctx.isMobileMode && !this.ctx.isDesktopDocked)
+          startDrag(e as PointerEvent, "desktop", el);
       };
-      handle.addEventListener("pointerdown", onPcDown);
+      el.addEventListener("pointerdown", onPcDown);
       this.cleanups.push(() =>
-        handle.removeEventListener?.("pointerdown", onPcDown)
+        el.removeEventListener?.("pointerdown", onPcDown)
       );
     }
-    const onMobileDown = (e: Event) => {
-      if (this.ctx.isMobileMode) startDrag(e as PointerEvent, "mobile", root);
+
+    const onRootDown = (e: Event) => {
+      if (this.ctx.isMobileMode) {
+        startDrag(e as PointerEvent, "mobile", root);
+      } else if (this.ctx.isDesktopDocked) {
+        startDrag(e as PointerEvent, "desktop-docked", root);
+      }
     };
-    root.addEventListener("pointerdown", onMobileDown);
+    root.addEventListener("pointerdown", onRootDown);
     this.cleanups.push(() =>
-      root.removeEventListener("pointerdown", onMobileDown)
+      root.removeEventListener("pointerdown", onRootDown)
     );
 
     const onResize = () => {

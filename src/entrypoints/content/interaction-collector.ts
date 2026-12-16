@@ -6,6 +6,10 @@ import {
 } from "../../shared/i18n";
 import { captureFrameworkState } from "../../domain/framework-state-capture";
 import { captureEnvironment } from "../../domain/environment-capture";
+import {
+  CircleGestureDetector,
+  type CircleGestureDetection,
+} from "../../domain/circle-gesture-detector";
 import type { FrameworkStateTrigger } from "../../shared/protocol";
 import {
   RecordingWidget,
@@ -24,6 +28,13 @@ import {
   createIssueFlowCoordinator,
   type IssueFlowCoordinator,
 } from "./collector/issue-flow-coordinator";
+import { CircleGestureOverlay } from "./collector/circle-gesture-overlay";
+import {
+  resolveCircleTargetSnapshot,
+  type ViewportRect,
+} from "./collector/region-target-resolver";
+import { isWidgetElement } from "./collector/dom-snapshot";
+import { elementAtPoint } from "../../shared/dom/element-picker";
 
 type ContentSession = {
   sessionId: string;
@@ -31,7 +42,11 @@ type ContentSession = {
   startedAtEpochMs?: number;
   privacyMode: "safe" | "strict" | "raw";
   captureFrameworkState?: boolean;
+  captureCircleGesture?: boolean;
   frameId?: number;
+  isPaused?: boolean;
+  pausedDurationMs?: number;
+  pausedAtEpochMs?: number;
 };
 
 function normalizePrivacyMode(mode?: string): "safe" | "strict" | "raw" {
@@ -164,6 +179,10 @@ if (typeof window !== "undefined") {
                 startedAtEpochMs: response.startedAtEpochMs,
                 privacyMode: normalizePrivacyMode(response.privacyMode),
                 captureFrameworkState: Boolean(response.captureFrameworkState),
+                captureCircleGesture: response.captureCircleGesture !== false,
+                isPaused: Boolean(response.isPaused),
+                pausedDurationMs: response.pausedDurationMs,
+                pausedAtEpochMs: response.pausedAtEpochMs,
               }
             : undefined
         );
@@ -182,8 +201,15 @@ if (typeof window !== "undefined") {
     let issueFlow: IssueFlowCoordinator | undefined;
     let monitor: InactivityMonitor | undefined;
     let isRemotePaused = false;
+    let syncedPausedDurationMs = 0;
+    let syncedPausedAtEpochMs: number | undefined;
     let iframeReporter: IframeActivityReporter | undefined;
     let screenshotPollTimer: number | undefined;
+    let circleDetector: CircleGestureDetector | undefined;
+    let circleOverlay: CircleGestureOverlay | undefined;
+    let circleGestureListenersAttached = false;
+    let circleCoalescedDegraded = false;
+    let circleSlowMoveStreak = 0;
     const viewportReporter = createTopViewportResizeReporter(() => session);
 
     const clearScreenshotPolling = (): void => {
@@ -237,22 +263,261 @@ if (typeof window !== "undefined") {
         .catch(() => undefined);
     }
 
+    const dismissCircleOverlay = (): void => {
+      circleOverlay?.dismissImmediately();
+    };
+
+    const resetCircleDetector = (): void => {
+      circleDetector?.reset();
+    };
+
+    const clearCircleGestureRuntime = (): void => {
+      circleGestureListenersAttached = false;
+      circleCoalescedDegraded = false;
+      circleSlowMoveStreak = 0;
+      dismissCircleOverlay();
+      circleDetector?.clearAll();
+    };
+
+    const clampCircleRectToViewport = (
+      rect: ViewportRect,
+      viewport: { width: number; height: number }
+    ): ViewportRect => {
+      const left = Math.min(
+        viewport.width,
+        Math.max(0, Number.isFinite(rect.left) ? rect.left : 0)
+      );
+      const top = Math.min(
+        viewport.height,
+        Math.max(0, Number.isFinite(rect.top) ? rect.top : 0)
+      );
+      const right = Math.min(
+        viewport.width,
+        Math.max(
+          left,
+          (Number.isFinite(rect.left) ? rect.left : 0) +
+            (Number.isFinite(rect.width) ? Math.max(0, rect.width) : 0)
+        )
+      );
+      const bottom = Math.min(
+        viewport.height,
+        Math.max(
+          top,
+          (Number.isFinite(rect.top) ? rect.top : 0) +
+            (Number.isFinite(rect.height) ? Math.max(0, rect.height) : 0)
+        )
+      );
+      return { left, top, width: right - left, height: bottom - top };
+    };
+
+    const handleCircleGestureDetection = (
+      detection: CircleGestureDetection,
+      activeSession: ContentSession
+    ): void => {
+      if (!isTopFrame || !circleOverlay) return;
+      const viewport = {
+        width: Math.max(1, window.innerWidth),
+        height: Math.max(1, window.innerHeight),
+      };
+      const faithfulBounds = clampCircleRectToViewport(
+        detection.bounds,
+        viewport
+      );
+      circleOverlay.show({
+        trail: detection.trail,
+        ellipse: detection.ellipse,
+        highlightRect: faithfulBounds,
+        onMarkIssue: (finalRect) => {
+          const finalTarget = resolveCircleTargetSnapshot(
+            finalRect,
+            viewport,
+            (x, y) => elementAtPoint(x, y, { excludeRoot: true }) ?? undefined,
+            activeSession.privacyMode
+          );
+          issueFlow?.beginIssueFromCircleGesture({
+            observedAtEpochMs: detection.detectedAtMs,
+            target: finalTarget.snapshot,
+            highlightRect: finalTarget.highlightRect,
+          });
+        },
+      });
+    };
+
+    const handleCirclePointerMove = (event: PointerEvent): void => {
+      const activeSession = session;
+      if (
+        !circleDetector ||
+        !activeSession ||
+        activeSession.captureCircleGesture === false ||
+        monitor?.isIdlePaused ||
+        isRemotePaused ||
+        mountedWidget?.isSaving ||
+        mountedWidget?.isClosing ||
+        issueFlow?.isAnyUiOpen() ||
+        event.isTrusted === false
+      ) {
+        resetCircleDetector();
+        return;
+      }
+      const target = event.target instanceof Element ? event.target : null;
+      if (target && isWidgetElement(target)) {
+        resetCircleDetector();
+        return;
+      }
+
+      const startedAt =
+        typeof performance !== "undefined" ? performance.now() : Date.now();
+      let rawEvents: PointerEvent[] = [];
+      if (
+        !circleCoalescedDegraded &&
+        typeof event.getCoalescedEvents === "function"
+      ) {
+        try {
+          rawEvents = event.getCoalescedEvents();
+        } catch {
+          rawEvents = [];
+        }
+      }
+      const sourceEvents = rawEvents.length > 0 ? rawEvents : [event];
+      const sampleCount = Math.min(16, sourceEvents.length);
+      const frameEpochMs = Date.now();
+      let detection: CircleGestureDetection | null = null;
+      for (let sampleIndex = 0; sampleIndex < sampleCount; sampleIndex += 1) {
+        const eventIndex =
+          sampleCount === sourceEvents.length
+            ? sampleIndex
+            : Math.round(
+                (sampleIndex * (sourceEvents.length - 1)) / (sampleCount - 1)
+              );
+        const sampledEvent = sourceEvents[eventIndex] ?? event;
+        const timestampLag =
+          Number.isFinite(event.timeStamp) &&
+          Number.isFinite(sampledEvent.timeStamp)
+            ? Math.max(0, event.timeStamp - sampledEvent.timeStamp)
+            : 0;
+        detection =
+          circleDetector.push({
+            x: sampledEvent.clientX,
+            y: sampledEvent.clientY,
+            t: frameEpochMs - timestampLag,
+            pointerType: sampledEvent.pointerType,
+            buttons: sampledEvent.buttons,
+          }) ?? detection;
+        if (detection) break;
+      }
+      const elapsed =
+        (typeof performance !== "undefined" ? performance.now() : Date.now()) -
+        startedAt;
+      if (!detection && elapsed > 4) {
+        circleSlowMoveStreak += 1;
+        if (circleSlowMoveStreak >= 5) {
+          circleCoalescedDegraded = true;
+        }
+      } else {
+        circleSlowMoveStreak = 0;
+      }
+      if (detection) {
+        handleCircleGestureDetection(detection, activeSession);
+      }
+    };
+
+    const handleCirclePointerdown = (): void => {
+      resetCircleDetector();
+    };
+
+    const handleCircleScroll = (): void => {
+      resetCircleDetector();
+      dismissCircleOverlay();
+    };
+
+    const handleCircleBlur = (): void => {
+      resetCircleDetector();
+    };
+
+    const handleCircleVisibilityChange = (): void => {
+      resetCircleDetector();
+      if (document.visibilityState === "hidden") {
+        dismissCircleOverlay();
+      }
+    };
+
+    function attachCircleGestureRuntime(): void {
+      if (!isTopFrame || circleGestureListenersAttached) return;
+      circleDetector ??= new CircleGestureDetector();
+      circleOverlay ??= new CircleGestureOverlay();
+      circleGestureListenersAttached = true;
+      window.addEventListener("pointermove", handleCirclePointerMove, {
+        passive: true,
+      });
+      window.addEventListener("pointerdown", handleCirclePointerdown, {
+        passive: true,
+      });
+      window.addEventListener("scroll", handleCircleScroll, {
+        passive: true,
+      });
+      window.addEventListener("wheel", handleCircleScroll, {
+        passive: true,
+      });
+      window.addEventListener("blur", handleCircleBlur);
+      document.addEventListener(
+        "visibilitychange",
+        handleCircleVisibilityChange
+      );
+    }
+
+    function detachCircleGestureRuntime(): void {
+      if (!circleGestureListenersAttached) {
+        clearCircleGestureRuntime();
+        return;
+      }
+      window.removeEventListener("pointermove", handleCirclePointerMove);
+      window.removeEventListener("pointerdown", handleCirclePointerdown);
+      window.removeEventListener("scroll", handleCircleScroll);
+      window.removeEventListener("wheel", handleCircleScroll);
+      window.removeEventListener("blur", handleCircleBlur);
+      document.removeEventListener(
+        "visibilitychange",
+        handleCircleVisibilityChange
+      );
+      clearCircleGestureRuntime();
+    }
+
     if (isTopFrame) {
       let widget!: RecordingWidget;
-      const handleStop = createStopExportHandler({
+      const stopRecording = createStopExportHandler({
         getWidget: () => widget,
         getMonitor: () => monitor,
+        getPausedDurationMs: () => {
+          const openDelta =
+            (isRemotePaused || monitor?.isIdlePaused) &&
+            syncedPausedAtEpochMs !== undefined
+              ? Math.max(0, Date.now() - syncedPausedAtEpochMs)
+              : 0;
+          return Math.max(
+            syncedPausedDurationMs + openDelta,
+            monitor?.getPausedDurationMs() ?? 0
+          );
+        },
         getSessionId: () => session?.sessionId,
         clearSession: () => refreshSession(undefined),
       });
+      const handleStop = (): void => {
+        dismissCircleOverlay();
+        resetCircleDetector();
+        stopRecording();
+      };
 
       const widgetCallbacks: WidgetCallbacks & { isMac?: boolean } = {
         onStop: handleStop,
         onMarkIssue(anchor) {
+          dismissCircleOverlay();
+          resetCircleDetector();
           issueFlow?.beginIssueSelection(anchor);
         },
         async onDiscard() {
-          widget.setSavingState(true, t("discarding"));
+          dismissCircleOverlay();
+          resetCircleDetector();
+          widget.setSavingState(true, t("discarding"), { kind: "discard" });
           monitor?.stop();
           issueFlow?.removeIssueUi();
           try {
@@ -305,7 +570,12 @@ if (typeof window !== "undefined") {
           return monitor?.isIdlePaused ?? false;
         },
         getPausedDurationMs(): number {
-          return monitor?.getPausedDurationMs() ?? 0;
+          return syncedPausedDurationMs;
+        },
+        getPausedAtEpochMs(): number | undefined {
+          return isRemotePaused || monitor?.isIdlePaused
+            ? syncedPausedAtEpochMs
+            : undefined;
         },
         getSessionId(): string | undefined {
           return session?.sessionId;
@@ -329,19 +599,18 @@ if (typeof window !== "undefined") {
         captureFrameworkTick,
       });
 
-      // 空闲监测：仅在顶层窗口运行，页面长时间无交互时暂停录制
+      // 空闲监测：仅在顶层且前景可见窗口运行，统一上报 background 仲裁媒体与全局暂停时长
       monitor = new InactivityMonitor({
         onPause() {
+          const now = Date.now();
+          const prevPaused = isRemotePaused;
+          const prevPausedAt = syncedPausedAtEpochMs;
+          if (!isRemotePaused) {
+            isRemotePaused = true;
+            syncedPausedAtEpochMs = now;
+          }
           widget?.updatePauseState(true);
           if (session) {
-            void chrome.runtime.sendMessage(
-              message(
-                "offscreen/pause-media",
-                { sessionId: session.sessionId },
-                session.sessionId,
-                "offscreen"
-              )
-            );
             void chrome.runtime
               .sendMessage(
                 message(
@@ -349,32 +618,38 @@ if (typeof window !== "undefined") {
                   {
                     sessionId: session.sessionId,
                     isPaused: true,
-                    pausedDurationMs: monitor?.getPausedDurationMs() ?? 0,
-                    atEpochMs: Date.now(),
+                    pausedDurationMs: syncedPausedDurationMs,
+                    atEpochMs: now,
                   },
                   session.sessionId,
                   "background"
                 )
               )
               .then((res) => {
-                if (res && (res as { active?: boolean }).active === false) {
+                const reply = res as
+                  { active?: boolean; ignored?: boolean } | undefined;
+                if (reply?.active === false) {
                   refreshSession(undefined);
+                } else if (reply?.ignored) {
+                  // 后台被 tabCapture 捕获的主标签页上报的闲置暂停被 Background 拒绝，静默回滚本地状态
+                  isRemotePaused = prevPaused;
+                  syncedPausedAtEpochMs = prevPausedAt;
+                  monitor?.syncRemotePauseState(prevPaused);
+                  widget?.updatePauseState(prevPaused);
                 }
               })
               .catch(() => undefined);
           }
         },
         onResume() {
+          const now = Date.now();
+          if (syncedPausedAtEpochMs !== undefined) {
+            syncedPausedDurationMs += Math.max(0, now - syncedPausedAtEpochMs);
+            syncedPausedAtEpochMs = undefined;
+          }
+          isRemotePaused = false;
           widget?.updatePauseState(false);
           if (session) {
-            void chrome.runtime.sendMessage(
-              message(
-                "offscreen/resume-media",
-                { sessionId: session.sessionId },
-                session.sessionId,
-                "offscreen"
-              )
-            );
             void chrome.runtime
               .sendMessage(
                 message(
@@ -382,8 +657,8 @@ if (typeof window !== "undefined") {
                   {
                     sessionId: session.sessionId,
                     isPaused: false,
-                    pausedDurationMs: monitor?.getPausedDurationMs() ?? 0,
-                    atEpochMs: Date.now(),
+                    pausedDurationMs: syncedPausedDurationMs,
+                    atEpochMs: now,
                   },
                   session.sessionId,
                   "background"
@@ -423,6 +698,14 @@ if (typeof window !== "undefined") {
       next: ContentSession | undefined,
       health?: import("../../shared/protocol").RecordingHealthInfo
     ): void {
+      if (
+        isTopFrame &&
+        (!next ||
+          (session && session.sessionId !== next.sessionId) ||
+          next.captureCircleGesture === false)
+      ) {
+        detachCircleGestureRuntime();
+      }
       observer.clearPending();
       if (!next) {
         issueFlow?.removeIssueUi();
@@ -436,9 +719,20 @@ if (typeof window !== "undefined") {
         } else if (!cachedStartedAtEpochMs) {
           cachedStartedAtEpochMs = Date.now();
         }
+        isRemotePaused = Boolean(next.isPaused);
+        if (typeof next.pausedDurationMs === "number") {
+          syncedPausedDurationMs = Math.max(0, next.pausedDurationMs);
+        } else if (!hadSession) {
+          syncedPausedDurationMs = 0;
+        }
+        syncedPausedAtEpochMs = isRemotePaused
+          ? next.pausedAtEpochMs
+          : undefined;
       } else {
         cachedStartedAtEpochMs = undefined;
         isRemotePaused = false;
+        syncedPausedDurationMs = 0;
+        syncedPausedAtEpochMs = undefined;
       }
       session = next;
       // 同步到 window 挂载符号，供调试与重复注入时读取
@@ -453,7 +747,14 @@ if (typeof window !== "undefined") {
           syncHostPlatform();
           if (health && mountedWidget) mountedWidget.updateHealth(health);
           monitor?.start();
+          monitor?.syncRemotePauseState(isRemotePaused);
+          if (isRemotePaused) {
+            mountedWidget?.updatePauseState(true);
+          }
           viewportReporter.start();
+          if (next.captureCircleGesture !== false) {
+            attachCircleGestureRuntime();
+          }
           captureFrameworkTick("start");
         } else {
           iframeReporter?.start();
@@ -566,6 +867,14 @@ if (typeof window !== "undefined") {
           mountedWidget.updateHealth(raw.payload.health);
         }
       }
+      if (raw.type === "content/export-progress" && raw.payload) {
+        if (
+          mountedWidget?.isSaving &&
+          (!session || !raw.sessionId || raw.sessionId === session.sessionId)
+        ) {
+          mountedWidget.updateSavingProgress(raw.payload);
+        }
+      }
       if (raw.type === "content/activity-ping" && isTopFrame) {
         monitor?.recordActivity();
       }
@@ -592,6 +901,11 @@ if (typeof window !== "undefined") {
                     captureFrameworkState: Boolean(
                       response.captureFrameworkState
                     ),
+                    captureCircleGesture:
+                      response.captureCircleGesture !== false,
+                    isPaused: Boolean(response.isPaused),
+                    pausedDurationMs: response.pausedDurationMs,
+                    pausedAtEpochMs: response.pausedAtEpochMs,
                   },
                   response.health
                 );
@@ -599,8 +913,16 @@ if (typeof window !== "undefined") {
             })
             .catch(() => undefined);
         } else if (mountedWidget && raw.payload) {
-          isRemotePaused = Boolean(raw.payload.isPaused);
-          mountedWidget.updatePauseState(raw.payload.isPaused);
+          const nextPaused = Boolean(raw.payload.isPaused);
+          isRemotePaused = nextPaused;
+          if (typeof raw.payload.pausedDurationMs === "number") {
+            syncedPausedDurationMs = Math.max(0, raw.payload.pausedDurationMs);
+          }
+          syncedPausedAtEpochMs = nextPaused
+            ? (raw.payload.pausedAtEpochMs ?? syncedPausedAtEpochMs)
+            : undefined;
+          monitor?.syncRemotePauseState(nextPaused);
+          mountedWidget.updatePauseState(nextPaused);
         }
       }
     });
@@ -623,6 +945,10 @@ if (typeof window !== "undefined") {
                 startedAtEpochMs: response.startedAtEpochMs,
                 privacyMode: normalizePrivacyMode(response.privacyMode),
                 captureFrameworkState: Boolean(response.captureFrameworkState),
+                captureCircleGesture: response.captureCircleGesture !== false,
+                isPaused: Boolean(response.isPaused),
+                pausedDurationMs: response.pausedDurationMs,
+                pausedAtEpochMs: response.pausedAtEpochMs,
               }
             : undefined,
           response?.health

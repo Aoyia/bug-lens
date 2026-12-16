@@ -1,0 +1,358 @@
+/* 记录预览工作区的三层景深视差入场。 */
+.zen-tab-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.zen-tab-body > .zen-tab-pane {
+  position: relative;
+  z-index: 1;
+}
+
+.zen-tab-box[data-loading] .zen-tab-pane {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.zen-load-beam {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 6;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--bl-accent-soft);
+}
+
+.zen-load-beam[hidden] {
+  display: none !important;
+}
+
+.zen-load-beam .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.zen-load-beam::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 42%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--bl-accent) 50%,
+    transparent 100%
+  );
+  will-change: transform;
+  animation: zen-load-beam-sweep 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Layer 1：短暂聚焦的舞台辉光，结束后回到透明静止态。 */
+.zen-stage-ambient {
+  position: absolute;
+  top: -120px;
+  left: 50%;
+  z-index: 0;
+  width: 520px;
+  height: 520px;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(-50%, 0, 0) scale(1.08);
+  background: radial-gradient(circle, var(--bl-accent) 0%, transparent 68%);
+  filter: blur(96px);
+  will-change: transform, opacity;
+}
+
+/* 入场状态移除后不保留模糊合成层。 */
+.zen-tab-body:not([data-entrance="entering"]) .zen-stage-ambient {
+  filter: none;
+  will-change: auto;
+}
+
+.zen-tab-body[data-entrance="entering"] .zen-stage-ambient {
+  animation: zen-ambient-focus 900ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+html[data-theme="sunset"]
+  .zen-tab-body[data-entrance="entering"]
+  .zen-stage-ambient,
+html[data-theme="neko"]
+  .zen-tab-body[data-entrance="entering"]
+  .zen-stage-ambient {
+  animation-name: zen-ambient-focus-tinted;
+}
+
+/* Layer 2A：真实卡片只参与前五张的入场，长列表其余项保持立即可见。 */
+.zen-tab-body[data-entrance="entering"]
+  :is(.item, .issue-scene-card):nth-child(-n + 5) {
+  animation: zen-parallax-card-rise 680ms cubic-bezier(0.21, 1.02, 0.43, 1.01)
+    both;
+}
+
+.zen-tab-body[data-entrance="entering"]
+  :is(.item, .issue-scene-card):nth-child(1) {
+  animation-delay: 40ms;
+}
+
+.zen-tab-body[data-entrance="entering"]
+  :is(.item, .issue-scene-card):nth-child(2) {
+  animation-delay: 125ms;
+}
+
+.zen-tab-body[data-entrance="entering"]
+  :is(.item, .issue-scene-card):nth-child(3) {
+  animation-delay: 210ms;
+}
+
+.zen-tab-body[data-entrance="entering"]
+  :is(.item, .issue-scene-card):nth-child(4) {
+  animation-delay: 295ms;
+}
+
+.zen-tab-body[data-entrance="entering"]
+  :is(.item, .issue-scene-card):nth-child(5) {
+  animation-delay: 380ms;
+}
+
+/* Layer 2B：步骤徽标比所属卡片稍晚回弹。 */
+.zen-tab-body[data-entrance="entering"] .item:nth-child(-n + 5)::before {
+  animation: zen-parallax-badge-pop 460ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.zen-tab-body[data-entrance="entering"] .item:nth-child(1)::before {
+  animation-delay: 120ms;
+}
+
+.zen-tab-body[data-entrance="entering"] .item:nth-child(2)::before {
+  animation-delay: 205ms;
+}
+
+.zen-tab-body[data-entrance="entering"] .item:nth-child(3)::before {
+  animation-delay: 290ms;
+}
+
+.zen-tab-body[data-entrance="entering"] .item:nth-child(4)::before {
+  animation-delay: 375ms;
+}
+
+.zen-tab-body[data-entrance="entering"] .item:nth-child(5)::before {
+  animation-delay: 460ms;
+}
+
+/* Layer 2C：时间轴连线随对应卡片向下生长。 */
+.zen-tab-body[data-entrance="entering"]
+  .item:nth-child(-n + 5):not(:last-child)::after {
+  transform-origin: top center;
+  animation: zen-parallax-axis-grow 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.zen-tab-body[data-entrance="entering"]
+  .item:nth-child(1):not(:last-child)::after {
+  animation-delay: 100ms;
+}
+
+.zen-tab-body[data-entrance="entering"]
+  .item:nth-child(2):not(:last-child)::after {
+  animation-delay: 185ms;
+}
+
+.zen-tab-body[data-entrance="entering"]
+  .item:nth-child(3):not(:last-child)::after {
+  animation-delay: 270ms;
+}
+
+.zen-tab-body[data-entrance="entering"]
+  .item:nth-child(4):not(:last-child)::after {
+  animation-delay: 355ms;
+}
+
+.zen-tab-body[data-entrance="entering"]
+  .item:nth-child(5):not(:last-child)::after {
+  animation-delay: 440ms;
+}
+
+/* Layer 2D：没有步骤卡片的默认面板使用同一运动语言入场。 */
+.zen-tab-body[data-entrance="entering"]
+  :is(
+    .console-view,
+    .network-main-split,
+    .framework-state-list,
+    .stream-timeline,
+    .issue-scenes-empty
+  ) {
+  animation: zen-parallax-panel-rise 620ms cubic-bezier(0.21, 1.02, 0.43, 1.01)
+    40ms both;
+}
+
+/* Layer 3：顶部指标胶囊以更短的行程收束整个入场。 */
+#metrics[data-entrance="entering"] .metric:nth-child(-n + 6) {
+  animation: zen-metric-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+#metrics[data-entrance="entering"] .metric:nth-child(1) {
+  animation-delay: 140ms;
+}
+
+#metrics[data-entrance="entering"] .metric:nth-child(2) {
+  animation-delay: 175ms;
+}
+
+#metrics[data-entrance="entering"] .metric:nth-child(3) {
+  animation-delay: 210ms;
+}
+
+#metrics[data-entrance="entering"] .metric:nth-child(4) {
+  animation-delay: 245ms;
+}
+
+#metrics[data-entrance="entering"] .metric:nth-child(5) {
+  animation-delay: 280ms;
+}
+
+#metrics[data-entrance="entering"] .metric:nth-child(6) {
+  animation-delay: 315ms;
+}
+
+@keyframes zen-load-beam-sweep {
+  from {
+    transform: translate3d(-120%, 0, 0);
+  }
+
+  to {
+    transform: translate3d(340%, 0, 0);
+  }
+}
+
+@keyframes zen-ambient-focus {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, 0, 0) scale(1.08);
+  }
+
+  35% {
+    opacity: 0.14;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, 0, 0) scale(1);
+  }
+}
+
+@keyframes zen-ambient-focus-tinted {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, 0, 0) scale(1.08);
+  }
+
+  35% {
+    opacity: 0.18;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, 0, 0) scale(1);
+  }
+}
+
+@keyframes zen-parallax-card-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 36px, 0) scale(0.985);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes zen-parallax-panel-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes zen-parallax-badge-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes zen-parallax-axis-grow {
+  from {
+    opacity: 0.2;
+    transform: scaleY(0);
+  }
+
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+@keyframes zen-metric-pop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale(0.9);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zen-load-beam::after,
+  .zen-tab-body[data-entrance="entering"] .zen-stage-ambient,
+  .zen-tab-body[data-entrance="entering"]
+    :is(.item, .issue-scene-card):nth-child(-n + 5),
+  .zen-tab-body[data-entrance="entering"] .item:nth-child(-n + 5)::before,
+  .zen-tab-body[data-entrance="entering"]
+    .item:nth-child(-n + 5):not(:last-child)::after,
+  .zen-tab-body[data-entrance="entering"]
+    :is(
+      .console-view,
+      .network-main-split,
+      .framework-state-list,
+      .stream-timeline,
+      .issue-scenes-empty
+    ),
+  #metrics[data-entrance="entering"] .metric:nth-child(-n + 6) {
+    animation: none !important;
+  }
+
+  .zen-stage-ambient,
+  .zen-load-beam::after {
+    display: none !important;
+  }
+}

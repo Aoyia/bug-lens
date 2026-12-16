@@ -1553,3 +1553,120 @@ test("selection-overlay: 嵌套选区（先小后大 3 个框）框体均为 poi
     harness.cleanup();
   }
 });
+
+test("selection-overlay: 仅在真实截图路径、clean-frame 等待前调用 onBeforeCapture，取消时不调用", async () => {
+  const harness = createMockHarness(1280, 800);
+  const { SelectionOverlay } =
+    await import("../../src/entrypoints/content/collector/selection-overlay.ts");
+  const events: string[] = [];
+  let beforeCaptureCalls = 0;
+  let cancelCalls = 0;
+
+  (globalThis as any).requestAnimationFrame = (fn: Function) => {
+    events.push("raf");
+    fn();
+    return events.length;
+  };
+  (globalThis as any).chrome.runtime.sendMessage = async () => {
+    events.push("capture");
+    return {
+      ok: true,
+      scene: {
+        id: "scene-pre-capture",
+        page: { viewport: { width: 1280, height: 800 } },
+        annotation: { point: { xRatio: 0.5, yRatio: 0.5 } },
+      },
+    };
+  };
+
+  try {
+    const overlay = new SelectionOverlay({
+      getSession: () => ({
+        sessionId: "sess-pre-capture",
+        nonce: "nonce-pre-capture",
+        privacyMode: "safe",
+      }),
+      onCaptureComplete: () => {},
+      onCancel: () => {
+        cancelCalls += 1;
+      },
+      onError: () => {},
+      onBeforeCapture: () => {
+        beforeCaptureCalls += 1;
+        events.push("before-capture");
+      },
+      getEditorElement: () => undefined,
+      shortcutKeyText: "Alt+Shift+R",
+    });
+
+    overlay.open();
+    const layer = overlay.element as any;
+    const shadow = layer.shadowRoot;
+    const dispatchWindow = (type: string, event: any) => {
+      for (const fn of [...(harness.windowListeners[type] || [])]) fn(event);
+    };
+
+    layer.listeners["pointerdown"]?.[0]?.({
+      button: 0,
+      pointerId: 11,
+      clientX: 40,
+      clientY: 140,
+      stopPropagation() {},
+    });
+    dispatchWindow("pointermove", { clientX: 180, clientY: 240 });
+    dispatchWindow("pointerup", { clientX: 180, clientY: 240 });
+
+    const finishBtn = shadow.children[2].children[2].children[0];
+    finishBtn.listeners["click"]?.[0]?.({
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(beforeCaptureCalls, 1);
+    assert.deepEqual(events.slice(0, 4), [
+      "before-capture",
+      "raf",
+      "raf",
+      "capture",
+    ]);
+
+    events.length = 0;
+    beforeCaptureCalls = 0;
+    cancelCalls = 0;
+    const cancellingOverlay = new SelectionOverlay({
+      getSession: () => ({
+        sessionId: "sess-cancel",
+        nonce: "nonce-cancel",
+        privacyMode: "safe",
+      }),
+      onCaptureComplete: () => {},
+      onCancel: () => {
+        cancelCalls += 1;
+      },
+      onError: () => {},
+      onBeforeCapture: () => {
+        beforeCaptureCalls += 1;
+        events.push("before-capture");
+      },
+      getEditorElement: () => undefined,
+      shortcutKeyText: "Alt+Shift+R",
+    });
+
+    cancellingOverlay.open();
+    harness.windowListeners.keydown?.forEach((fn) =>
+      fn({
+        key: "Escape",
+        preventDefault() {},
+        stopPropagation() {},
+      })
+    );
+
+    assert.equal(cancelCalls, 1);
+    assert.equal(beforeCaptureCalls, 0);
+    assert.deepEqual(events, []);
+    cancellingOverlay.close();
+  } finally {
+    harness.cleanup();
+  }
+});

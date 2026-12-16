@@ -218,6 +218,7 @@ export function buildIssueSequenceContext(input: {
     .filter(
       (item) =>
         item.status !== "cancelled" &&
+        (item.kind as string) !== "circle_highlight" &&
         item.createdAt >= start &&
         item.createdAt <= end
     )

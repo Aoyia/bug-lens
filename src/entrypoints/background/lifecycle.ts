@@ -30,7 +30,8 @@ export interface SessionLifecycle {
     traceStartMs?: number,
     traceContext?: ExportTraceContext,
     pausedDurationMs?: number,
-    exportMode?: "ai" | "ticket"
+    exportMode?: "ai" | "ticket",
+    originTabId?: number
   ): Promise<RecordingSession | undefined>;
   continueInterrupted(
     sessionId: string,
@@ -50,7 +51,8 @@ export interface SessionLifecycle {
     traceStartMs?: number,
     traceContext?: ExportTraceContext,
     pausedDurationMs?: number,
-    exportMode?: "ai" | "ticket"
+    exportMode?: "ai" | "ticket",
+    originTabId?: number
   ): Promise<RecordingSession | undefined>;
   stopImpl(
     commandId?: string,
@@ -60,7 +62,8 @@ export interface SessionLifecycle {
     traceStartMs?: number,
     traceContext?: ExportTraceContext,
     pausedDurationMs?: number,
-    exportMode?: "ai" | "ticket"
+    exportMode?: "ai" | "ticket",
+    originTabId?: number
   ): Promise<RecordingSession | undefined>;
   pauseMedia(sessionId: string): Promise<void>;
   resumeMedia(sessionId: string): Promise<void>;
@@ -132,7 +135,9 @@ export function createSessionLifecycle(
         db.getIssueScenes(sessionId),
       ]);
     const included = interactions.filter(
-      (entry) => entry.status !== "cancelled"
+      (entry) =>
+        entry.status !== "cancelled" &&
+        (entry.kind as string) !== "circle_highlight"
     );
     await ctx.applySessionEvent(sessionId, {
       type: "quality-snapshot",
@@ -440,7 +445,8 @@ export function createSessionLifecycle(
     traceStartMs?: number,
     traceContext?: ExportTraceContext,
     pausedDurationMs?: number,
-    exportMode?: "ai" | "ticket"
+    exportMode?: "ai" | "ticket",
+    originTabId?: number
   ): Promise<RecordingSession | undefined> {
     cdpCollector.invalidateActiveSession?.();
     return performStopSessionImpl(
@@ -458,7 +464,8 @@ export function createSessionLifecycle(
       traceStartMs,
       traceContext,
       pausedDurationMs,
-      exportMode
+      exportMode,
+      originTabId
     );
   }
 
@@ -471,7 +478,8 @@ export function createSessionLifecycle(
     traceStartMs?: number,
     traceContext?: ExportTraceContext,
     pausedDurationMs?: number,
-    exportMode?: "ai" | "ticket"
+    exportMode?: "ai" | "ticket",
+    originTabId?: number
   ): Promise<RecordingSession | undefined> {
     let session: RecordingSession | undefined;
     if (commandId) {
@@ -511,7 +519,8 @@ export function createSessionLifecycle(
         traceStartMs,
         traceContext,
         pausedDurationMs,
-        exportMode
+        exportMode,
+        originTabId
       )
     );
   }
@@ -525,7 +534,8 @@ export function createSessionLifecycle(
     traceStartMs?: number,
     traceContext?: ExportTraceContext,
     pausedDurationMs?: number,
-    exportMode?: "ai" | "ticket"
+    exportMode?: "ai" | "ticket",
+    originTabId?: number
   ): Promise<RecordingSession | undefined> {
     return recordingCoordinator.runLifecycle(() =>
       stopSessionImpl(
@@ -536,7 +546,8 @@ export function createSessionLifecycle(
         traceStartMs,
         traceContext,
         pausedDurationMs,
-        exportMode
+        exportMode,
+        originTabId
       )
     );
   }
@@ -632,18 +643,13 @@ export function createSessionLifecycle(
       pausedDurationMs,
     });
     cdpCollector.setActiveSession?.(updated);
-    if (isPaused) {
+    if (ctx.multiTabManager) {
+      ctx.multiTabManager.syncVideoPauseState(updated);
+      ctx.multiTabManager.broadcastStateSync(updated);
+    } else if (updated.timeline.isPaused) {
       await pauseMediaSession(sessionId);
-    } else if (
-      ctx.multiTabManager &&
-      !ctx.multiTabManager.isPrimaryTabVisible()
-    ) {
-      ctx.multiTabManager.markAutoPausedForBackground();
     } else {
       await resumeMediaSession(sessionId);
-    }
-    if (ctx.multiTabManager) {
-      ctx.multiTabManager.broadcastStateSync(updated);
     }
   }
 

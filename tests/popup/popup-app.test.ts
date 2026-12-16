@@ -604,7 +604,7 @@ test("PopupApp 录制配置即时自动持久化：具备加载守卫与变更�
   );
 });
 
-test("OptionsGrid 一级采集源收敛为 2×3 矩阵，移除 bodies/full-response-body chip 并下沉为独立表单行 (方案 A)", () => {
+test("OptionsGrid 采集源矩阵包含画圈标记现场，并移除 bodies/full-response-body chip", () => {
   const optionsGrid = readFileSync(
     resolve(process.cwd(), "src/popup/OptionsGrid.tsx"),
     "utf8"
@@ -630,7 +630,7 @@ test("OptionsGrid 一级采集源收敛为 2×3 矩阵，移除 bodies/full-resp
     )
   );
 
-  // R1: 校验 .scopes-grid 严格只包含 6 个一级采集维度：video, audio, screenshots, console, network, framework-state
+  // R1: 校验 .scopes-grid 包含全部一级采集维度，并排除已下沉的响应正文选项
   const scopesGridStart = optionsGrid.indexOf('className="scopes-grid"');
   assert.ok(scopesGridStart > 0, "OptionsGrid 必须包含 .scopes-grid 容器");
   const scopesGridEnd = optionsGrid.indexOf("</div>", scopesGridStart);
@@ -643,6 +643,7 @@ test("OptionsGrid 一级采集源收敛为 2×3 矩阵，移除 bodies/full-resp
     "console",
     "network",
     "framework-state",
+    "circle-gesture",
   ];
   for (const id of expectedChipIds) {
     assert.ok(
@@ -650,6 +651,13 @@ test("OptionsGrid 一级采集源收敛为 2×3 矩阵，移除 bodies/full-resp
       `.scopes-grid 必须包含一级芯片 #${id}`
     );
   }
+  assert.equal(zhDict.circleGesture.message, "画圈标记现场");
+  assert.match(zhDict.circleGestureDesc.message, /不主动采集数据/);
+  assert.equal(enDict.circleGesture.message, "Circle to Mark Scene");
+  assert.match(
+    enDict.circleGestureDesc.message,
+    /without logging timeline data/
+  );
 
   // 严格确保原网格中的 bodies 和 full-response-body 两个 Chip 已从网格中彻底移除
   assert.ok(
@@ -661,12 +669,12 @@ test("OptionsGrid 一级采集源收敛为 2×3 矩阵，移除 bodies/full-resp
     ".scopes-grid 不得残留 #full-response-body 芯片"
   );
 
-  // 统计 input[type=checkbox] 数量恰好为 6 个
+  // 统计 input[type=checkbox] 数量恰好为 7 个
   const chipMatches = scopesGridContent.match(/type="checkbox"/g);
   assert.equal(
     chipMatches?.length,
-    6,
-    ".scopes-grid 必须严格由 6 个元素填满（2×3 矩阵）"
+    7,
+    ".scopes-grid 必须包含 7 个一级采集芯片"
   );
 
   // R2: 在 .scopes-grid 下方、Masking 上方新增响应正文策略控制项

@@ -153,6 +153,8 @@ function formatStep(
   interaction: InteractionRecord,
   originEpochMs: number
 ): string[] {
+  if ((interaction.kind as string) === "circle_highlight") return [];
+
   const lines: string[] = [];
 
   const elapsedMs = interaction.createdAt - originEpochMs;
@@ -277,6 +279,9 @@ function formatStep(
 
 export function generatePlaywrightScript(input: GeneratorInput): string {
   const { session, interactions, consoleEntries, networkEntries } = input;
+  const executableInteractions = interactions.filter(
+    (interaction) => (interaction.kind as string) !== "circle_highlight"
+  );
   const originEpochMs =
     session.timeline.startedAtEpochMs ?? session.timeline.createdAtEpochMs;
 
@@ -300,7 +305,7 @@ export function generatePlaywrightScript(input: GeneratorInput): string {
   l(`// Title: ${sessionTitle}`);
   l(`// Privacy: ${session.options.privacyMode}`);
   l(
-    `// Recorded evidence: ${interactions.length} interactions, ${recordedErrors} console errors, ${recordedNetworkFailures} network failures`
+    `// Recorded evidence: ${executableInteractions.length} interactions, ${recordedErrors} console errors, ${recordedNetworkFailures} network failures`
   );
   l(`//`);
   l(`// Workflow:`);
@@ -315,7 +320,7 @@ export function generatePlaywrightScript(input: GeneratorInput): string {
   l(``);
   l(`test('reproduce: ${escapeStr(sessionTitle)}', async ({ page }) => {`);
 
-  const firstInteraction = interactions[0];
+  const firstInteraction = executableInteractions[0];
 
   if (firstInteraction) {
     l(`  await ${formatViewport(firstInteraction)};`);
@@ -353,7 +358,7 @@ export function generatePlaywrightScript(input: GeneratorInput): string {
 
   let lastTimestamp = originEpochMs;
 
-  for (const interaction of interactions) {
+  for (const interaction of executableInteractions) {
     const stepDelay = interaction.createdAt - lastTimestamp;
     if (stepDelay >= MAX_IDLE_GAP_THRESHOLD_MS) {
       l(

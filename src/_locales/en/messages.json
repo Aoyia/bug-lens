@@ -308,6 +308,15 @@
   "frameworkStates": {
     "message": "Framework"
   },
+  "circleGesture": {
+    "message": "Circle to Mark Scene"
+  },
+  "circleGestureDesc": {
+    "message": "Detect mouse circling gestures during recording to show a quick \"Mark Scene\" button without logging timeline data"
+  },
+  "circleGestureMarkIssue": {
+    "message": "Mark Scene"
+  },
   "privacyModeLabel": {
     "message": "Masking"
   },
@@ -441,7 +450,7 @@
     "message": "Evidence batch write transaction error"
   },
   "markIssue": {
-    "message": "Mark Screenshot"
+    "message": "Pinpoint Issue"
   },
   "resumeSessionNotFound": {
     "message": "Interrupted session not found (SESSION_NOT_FOUND: $ID$)",
@@ -844,7 +853,7 @@
     }
   },
   "exportSuccessCopied": {
-    "message": "[ZIP] Evidence package downloaded\nAI Prompt copied, paste with ⌘V in Grok Build / Codex etc. to diagnose"
+    "message": "Evidence downloaded\nAI Prompt copied, press ⌘V to paste"
   },
   "exportSuccessCanCopy": {
     "message": "ZIP downloaded, AI prompt ready to copy"
@@ -1453,20 +1462,38 @@
   "issueToolBrowse": {
     "message": "Browse mode"
   },
+  "issueToolBrowseShort": {
+    "message": "Browse"
+  },
   "issueToolRect": {
     "message": "Draw rectangle"
+  },
+  "issueToolRectShort": {
+    "message": "Rect"
   },
   "issueToolArrow": {
     "message": "Draw arrow"
   },
+  "issueToolArrowShort": {
+    "message": "Arrow"
+  },
   "issueToolText": {
     "message": "Add text annotation"
+  },
+  "issueToolTextShort": {
+    "message": "Text"
   },
   "issueReselect": {
     "message": "Re-select element"
   },
+  "issueReselectShort": {
+    "message": "Reselect"
+  },
   "issueCancelClose": {
     "message": "Cancel and close"
+  },
+  "issueCancelShort": {
+    "message": "Cancel"
   },
   "issueActualPlaceholder": {
     "message": "Describe the issue (e.g. child form is not created after clicking add)"
@@ -1547,10 +1574,10 @@
     "message": "Generating ZIP evidence package..."
   },
   "screenshotToastWithPath": {
-    "message": "[ZIP] Screenshot evidence downloaded\nAI Prompt copied (with path), paste with ⌘V in Grok Build / Codex etc. to diagnose"
+    "message": "Screenshot evidence downloaded\nAI Prompt copied (with path), press ⌘V to paste"
   },
   "screenshotToastWithoutPath": {
-    "message": "[ZIP] Screenshot evidence downloaded\nAI Prompt copied, paste with ⌘V in Grok Build / Codex etc. to diagnose"
+    "message": "Screenshot evidence downloaded\nAI Prompt copied, press ⌘V to paste"
   },
   "waitForEvidenceLoad": {
     "message": "Please wait for the evidence preview to finish loading."
@@ -1654,7 +1681,7 @@
     "message": "Fullscreen (double-click video)"
   },
   "aiPromptCopied": {
-    "message": "AI Prompt copied\nPaste with ⌘V in Grok Build / Codex etc. to diagnose"
+    "message": "AI Prompt copied\nPress ⌘V to paste"
   },
   "zipPathCopied": {
     "message": "ZIP absolute path copied"
@@ -1899,6 +1926,14 @@
     "message": "$SECONDS$ sec",
     "placeholders": {
       "seconds": {
+        "content": "$1"
+      }
+    }
+  },
+  "previewEffectiveVideoDuration": {
+    "message": "Video $TIME$",
+    "placeholders": {
+      "time": {
         "content": "$1"
       }
     }
@@ -2414,6 +2449,12 @@
   "widgetDockRight": {
     "message": "Dock right"
   },
+  "widgetDockToEdge": {
+    "message": "Dock to edge"
+  },
+  "widgetExpandFromEdge": {
+    "message": "Click to expand toolbar, drag to move or switch edge"
+  },
   "widgetCloseMenu": {
     "message": "Close menu"
   },
@@ -2427,6 +2468,27 @@
   },
   "widgetExportAiShort": {
     "message": "Export AI Prompt"
+  },
+  "widgetStopAndExport": {
+    "message": "Stop & Export"
+  },
+  "savingPhaseFinalizing": {
+    "message": "Finalizing capture"
+  },
+  "savingPhaseAssembling": {
+    "message": "Analyzing evidence"
+  },
+  "savingPhasePacking": {
+    "message": "Packing ZIP"
+  },
+  "savingPhaseDownloading": {
+    "message": "Saving & copying"
+  },
+  "savingDoneAi": {
+    "message": "Exported · Copied"
+  },
+  "savingDoneTicket": {
+    "message": "Ticket ready · Copied"
   },
   "selectionModePick": {
     "message": "Mark"
@@ -2519,24 +2581,6 @@
   },
   "themeNekoDesc": {
     "message": "Warm grid stationery with real cat stickers"
-  },
-  "settingSyncReportTheme": {
-    "message": "Sync Theme to Offline Reports"
-  },
-  "settingSyncReportThemeDesc": {
-    "message": "Apply your selected theme to exported offline HTML reports; viewers can still toggle themes in the header"
-  },
-  "reportThemeSwitchToSunset": {
-    "message": "Sunset Mist"
-  },
-  "reportThemeSwitchToNeko": {
-    "message": "Neko"
-  },
-  "reportThemeSwitchToClassic": {
-    "message": "Classic"
-  },
-  "reportThemeToggleTitle": {
-    "message": "Toggle report visual theme"
   },
   "otherTabShotNotice": {
     "message": "Other tab snapshot (video only records initial tab)"

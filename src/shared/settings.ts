@@ -14,7 +14,6 @@ export interface WorkflowSettings {
   autoCopyPrompt: boolean;
   showWorkflowGuide: boolean;
   theme: ThemeId;
-  syncReportTheme: boolean;
 }
 
 export interface DefaultRecordingSettings {
@@ -25,6 +24,7 @@ export interface DefaultRecordingSettings {
   captureNetwork: boolean;
   responseBodyPolicy: "disabled" | "standard" | "full";
   captureFrameworkState: boolean;
+  captureCircleGesture: boolean;
   privacyMode: "safe" | "strict" | "raw";
 }
 
@@ -58,7 +58,6 @@ export const DEFAULT_APP_SETTINGS: AppSettings = Object.freeze({
     autoCopyPrompt: true,
     showWorkflowGuide: true,
     theme: DEFAULT_THEME,
-    syncReportTheme: true,
   }),
   defaultRecording: Object.freeze({
     captureVideo: true,
@@ -68,6 +67,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = Object.freeze({
     captureNetwork: true,
     responseBodyPolicy: "standard",
     captureFrameworkState: true,
+    captureCircleGesture: true,
     privacyMode: "safe",
   }),
   ai: Object.freeze({
@@ -135,10 +135,6 @@ export function mergeAppSettings(
         srcWorkflow.theme !== undefined
           ? normalizeTheme(srcWorkflow.theme)
           : target.workflow.theme,
-      syncReportTheme:
-        typeof srcWorkflow.syncReportTheme === "boolean"
-          ? srcWorkflow.syncReportTheme
-          : target.workflow.syncReportTheme,
     },
     defaultRecording: {
       captureVideo:
@@ -171,6 +167,10 @@ export function mergeAppSettings(
         typeof srcDefaultRec.captureFrameworkState === "boolean"
           ? srcDefaultRec.captureFrameworkState
           : target.defaultRecording.captureFrameworkState,
+      captureCircleGesture:
+        typeof srcDefaultRec.captureCircleGesture === "boolean"
+          ? srcDefaultRec.captureCircleGesture
+          : target.defaultRecording.captureCircleGesture,
       privacyMode:
         srcDefaultRec.privacyMode === "raw" ||
         srcDefaultRec.privacyMode === "strict" ||
@@ -288,6 +288,7 @@ export async function loadAppSettings(): Promise<AppSettings> {
                         : "standard",
                   captureFrameworkState:
                     lastOpts.captureFrameworkState !== false,
+                  captureCircleGesture: lastOpts.captureCircleGesture !== false,
                   privacyMode:
                     lastOpts.privacyMode === "raw" ||
                     lastOpts.privacyMode === "strict"

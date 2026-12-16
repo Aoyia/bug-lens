@@ -1,4 +1,8 @@
-import { message, type RecordingSession } from "../../../shared/protocol";
+import {
+  message,
+  type ExportProgressPayload,
+  type RecordingSession,
+} from "../../../shared/protocol";
 import { applySessionEvent as reduceSession } from "../../../domain/recording-session";
 import { sanitizeText } from "../../../domain/privacy-policy";
 import { isEn, t } from "../../../shared/i18n";
@@ -17,6 +21,34 @@ import {
   type Stage2Metrics,
 } from "../../../export/export-trace";
 import { performSilentExport } from "./silent-export.ts";
+
+function emitContentExportProgress(
+  tabId: number | undefined,
+  payload: ExportProgressPayload
+): void {
+  if (
+    typeof tabId !== "number" ||
+    typeof chrome === "undefined" ||
+    typeof chrome.tabs?.sendMessage !== "function"
+  ) {
+    return;
+  }
+  try {
+    void chrome.tabs
+      .sendMessage(
+        tabId,
+        message(
+          "content/export-progress",
+          payload,
+          payload.sessionId,
+          "content"
+        )
+      )
+      .catch(() => undefined);
+  } catch {
+    // 进度通知属于尽力而为，任何同步异常都不能影响导出主流程
+  }
+}
 
 /**
  * 停止主流程：stop-requested（commandId 幂等）→ CDP detach → offscreen 停媒体
@@ -40,7 +72,8 @@ export async function performStopSession(
   traceStartMs?: number,
   traceContext?: ExportTraceContext,
   pausedDurationMs?: number,
-  exportMode?: "ai" | "ticket"
+  exportMode?: "ai" | "ticket",
+  originTabId?: number
 ): Promise<RecordingSession | undefined> {
   const {
     db,
@@ -100,7 +133,8 @@ export async function performStopSession(
         tTraceStart,
         e2eMetrics,
         effectiveTraceContext,
-        exportMode
+        exportMode,
+        originTabId
       );
     } finally {
       recordingCoordinator.finishStopping(session.id);
@@ -119,6 +153,14 @@ export async function performStopSession(
   )
     return stopping;
   recordingCoordinator.beginStopping(session.id);
+  if (!discard && silentExport) {
+    emitContentExportProgress(originTabId, {
+      sessionId: session.id,
+      phase: "finalizing",
+      percent: 12,
+      exportMode,
+    });
+  }
   const sessionTabIds = deps.collectSessionTabIds(stopping);
   navigationCapture.detach();
   for (const tid of sessionTabIds) {
@@ -222,6 +264,14 @@ export async function performStopSession(
           )
         );
       qualityReconcileDurationMs = performance.now() - tQualityStart;
+      if (silentExport) {
+        emitContentExportProgress(originTabId, {
+          sessionId: session.id,
+          phase: "finalizing",
+          percent: 28,
+          exportMode,
+        });
+      }
     } else {
       await flushStorageBatchQueue().catch(() => {});
     }
@@ -312,7 +362,8 @@ export async function performStopSession(
         tTraceStart,
         e2eMetrics,
         effectiveTraceContext,
-        exportMode
+        exportMode,
+        originTabId
       );
     }
 

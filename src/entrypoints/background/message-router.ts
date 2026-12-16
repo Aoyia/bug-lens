@@ -2,6 +2,7 @@ import {
   isEnvelope,
   message,
   RECORDING_STATUSES,
+  type ExportProgressPayload,
   type FrameworkProbeEntry,
   type RuntimeMessage,
 } from "../../shared/protocol";
@@ -16,6 +17,34 @@ import { getEpochTimestampMs } from "../../export/export-trace";
 import type { BackgroundContext } from "./context";
 import type { SessionLifecycle } from "./lifecycle";
 import type { ScreenshotService } from "./screenshot";
+
+function emitContentExportProgress(
+  tabId: number | undefined,
+  payload: ExportProgressPayload
+): void {
+  if (
+    typeof tabId !== "number" ||
+    typeof chrome === "undefined" ||
+    typeof chrome.tabs?.sendMessage !== "function"
+  ) {
+    return;
+  }
+  try {
+    void chrome.tabs
+      .sendMessage(
+        tabId,
+        message(
+          "content/export-progress",
+          payload,
+          payload.sessionId,
+          "content"
+        )
+      )
+      .catch(() => undefined);
+  } catch {
+    // 进度通知属于尽力而为，任何同步异常都不能影响导出主流程
+  }
+}
 
 /** 查询真实宿主平台信息，在无 API 或调用异常时优雅降级返回 unknown / null。 */
 async function queryHostPlatformInfo(): Promise<{
@@ -328,6 +357,15 @@ export function createMessageRouter(
         }
         return { ok: true };
       }
+      if (incoming.type === "offscreen/export-progress") {
+        const validSender =
+          sender.url === chrome.runtime.getURL("offscreen.html");
+        if (validSender && typeof incoming.payload.originTabId === "number") {
+          const { originTabId, ...progress } = incoming.payload;
+          emitContentExportProgress(originTabId, progress);
+        }
+        return { ok: true };
+      }
       await bootstrapPromise;
       switch (incoming.type) {
         // 启动新录制会话
@@ -366,7 +404,8 @@ export function createMessageRouter(
               incoming.payload.traceStartMs,
               traceContext,
               incoming.payload.pausedDurationMs,
-              incoming.payload.exportMode
+              incoming.payload.exportMode,
+              sender.tab?.id
             ),
           };
         }
@@ -554,7 +593,18 @@ export function createMessageRouter(
             captureFrameworkState: allowed
               ? session?.options.captureFrameworkState
               : undefined,
+            captureCircleGesture: allowed
+              ? session?.options.captureCircleGesture !== false
+              : undefined,
             health: allowed ? streamHealthMonitor.getHealth() : undefined,
+            isPaused: allowed ? Boolean(session?.timeline.isPaused) : undefined,
+            pausedDurationMs: allowed
+              ? (session?.timeline.pausedDurationMs ?? 0)
+              : undefined,
+            pausedAtEpochMs:
+              allowed && session?.timeline.isPaused
+                ? session?.timeline.pausedAtEpochMs
+                : undefined,
           };
         }
         // content script 上报截图 overlay 开合状态，用于与视频录制互斥
@@ -601,6 +651,11 @@ export function createMessageRouter(
                 .catch(() => undefined);
             }
             return { ok: true, active: false };
+          }
+          // tabCapture 会强制被采集的后台主标签页保持 document.visibilityState === "visible"，
+          // 因此必须在 Background 侧拦截非活动标签页上报的闲置暂停，避免干扰前台副标签页。
+          if (incoming.payload.isPaused && sender.tab?.active === false) {
+            return { ok: true, active: true, ignored: true };
           }
           await lifecycle.updatePauseState(
             incoming.payload.sessionId,

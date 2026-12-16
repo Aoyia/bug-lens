@@ -166,3 +166,49 @@ test("stop-completed deducts pausedDurationMs from durationMs", () => {
   assert.equal(stopped.timeline.durationMs, 6_000);
   assert.equal(stopped.timeline.isPaused, false);
 });
+
+test("multi-tab pause/resume is idempotent and monotonic (secondary tab cannot overwrite pausedDurationMs)", () => {
+  const recording = session("RECORDING");
+  recording.timeline.startedAtEpochMs = 1_000;
+
+  // 第一轮暂停：2_000 -> 6_000（累计 4_000ms）
+  const p1 = applySessionEvent(recording, {
+    type: "paused",
+    atEpochMs: 2_000,
+    pausedDurationMs: 0,
+  });
+  // 重复 paused（例如另一标签页并发上报）必须幂等，不覆写 pausedAtEpochMs
+  const p1Dup = applySessionEvent(p1, {
+    type: "paused",
+    atEpochMs: 5_000,
+    pausedDurationMs: 0,
+  });
+  assert.equal(p1Dup.timeline.pausedAtEpochMs, 2_000);
+
+  // 副 Tab 上报更小的局部 pausedDurationMs=500，领域层按 atEpochMs - pausedAtEpochMs 累加为 4_000
+  const r1 = applySessionEvent(p1Dup, {
+    type: "resumed",
+    atEpochMs: 6_000,
+    pausedDurationMs: 500,
+  });
+  assert.equal(r1.timeline.isPaused, false);
+  assert.equal(r1.timeline.pausedDurationMs, 4_000);
+
+  // 第二轮暂停：8_000 开始，在暂停态直接停止（12_000），应自动闭合未结束的 4_000ms 暂停段
+  const p2 = applySessionEvent(r1, {
+    type: "paused",
+    atEpochMs: 8_000,
+    pausedDurationMs: 0,
+  });
+  assert.equal(p2.timeline.pausedDurationMs, 4_000);
+
+  const stoppedWhilePaused = applySessionEvent(p2, {
+    type: "stop-completed",
+    atEpochMs: 12_000,
+    pausedDurationMs: 0,
+  });
+  assert.equal(stoppedWhilePaused.timeline.pausedDurationMs, 8_000);
+  // 12000 - 1000 - 8000 = 3000
+  assert.equal(stoppedWhilePaused.timeline.durationMs, 3_000);
+  assert.equal(stoppedWhilePaused.timeline.isPaused, false);
+});

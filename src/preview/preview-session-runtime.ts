@@ -139,7 +139,11 @@ export class PreviewSessionRuntime {
     }
 
     this.interactions = rawInteractions
-      .filter((item) => item.status !== "cancelled")
+      .filter(
+        (item) =>
+          item.status !== "cancelled" &&
+          (item.kind as string) !== "circle_highlight"
+      )
       .sort((a, b) => a.createdAt - b.createdAt)
       .map((item) => {
         const normalized: InteractionRecord =

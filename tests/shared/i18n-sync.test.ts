@@ -100,7 +100,7 @@ describe("i18n Sync and Translation", () => {
     }
   });
 
-  test("导出成功 Toast 提示文案包含 ZIP 下载与 Grok Build/Codex 粘贴排查指引 (方案2)", async () => {
+  test("导出成功 Toast 提示文案采用精简双行结构并保留粘贴快捷键指引", async () => {
     const fs = await import("node:fs");
     const path = await import("node:path");
     const zhDict = JSON.parse(
@@ -117,20 +117,22 @@ describe("i18n Sync and Translation", () => {
     );
 
     assert.ok(
-      zhDict.exportSuccessCopied.message.includes("ZIP") &&
-        zhDict.exportSuccessCopied.message.includes("Grok Build") &&
-        zhDict.exportSuccessCopied.message.includes("Codex"),
-      "zh_CN exportSuccessCopied 应同时包含 ZIP 下载与 Grok Build/Codex 粘贴指引"
+      zhDict.exportSuccessCopied.message.includes("\n") &&
+        !zhDict.exportSuccessCopied.message.includes("[ZIP]") &&
+        !zhDict.exportSuccessCopied.message.includes("Grok Build") &&
+        zhDict.exportSuccessCopied.message.includes("⌘V"),
+      "zh_CN exportSuccessCopied 应采用精简双行结构，去除 [ZIP] 与工具名枚举并保留 ⌘V 粘贴提示"
     );
     assert.ok(
-      enDict.exportSuccessCopied.message.includes("ZIP") &&
-        enDict.exportSuccessCopied.message.includes("Grok Build") &&
-        enDict.exportSuccessCopied.message.includes("Codex"),
-      "en exportSuccessCopied 应同时包含 ZIP 下载与 Grok Build/Codex 粘贴指引"
+      enDict.exportSuccessCopied.message.includes("\n") &&
+        !enDict.exportSuccessCopied.message.includes("[ZIP]") &&
+        !enDict.exportSuccessCopied.message.includes("Grok Build") &&
+        enDict.exportSuccessCopied.message.includes("⌘V"),
+      "en exportSuccessCopied 应采用精简双行结构，去除 [ZIP] 与工具名枚举并保留 ⌘V 粘贴提示"
     );
   });
 
-  test("截图导出 Toast 提示文案同样包含双行结构与 Grok Build/Codex 粘贴排查指引", async () => {
+  test("截图导出 Toast 提示文案采用精简双行结构并保留粘贴快捷键指引", async () => {
     const fs = await import("node:fs");
     const path = await import("node:path");
     const zhDict = JSON.parse(
@@ -148,15 +150,17 @@ describe("i18n Sync and Translation", () => {
 
     assert.ok(
       zhDict.screenshotToastWithPath.message.includes("\n") &&
-        zhDict.screenshotToastWithPath.message.includes("Grok Build") &&
-        zhDict.screenshotToastWithPath.message.includes("Codex"),
-      "zh_CN screenshotToastWithPath 应采用双行结构并包含 Grok Build/Codex 粘贴指引"
+        !zhDict.screenshotToastWithPath.message.includes("[ZIP]") &&
+        !zhDict.screenshotToastWithPath.message.includes("Grok Build") &&
+        zhDict.screenshotToastWithPath.message.includes("⌘V"),
+      "zh_CN screenshotToastWithPath 应采用精简双行结构并保留 ⌘V 粘贴指引"
     );
     assert.ok(
       enDict.screenshotToastWithPath.message.includes("\n") &&
-        enDict.screenshotToastWithPath.message.includes("Grok Build") &&
-        enDict.screenshotToastWithPath.message.includes("Codex"),
-      "en screenshotToastWithPath 应采用双行结构并包含 Grok Build/Codex 粘贴指引"
+        !enDict.screenshotToastWithPath.message.includes("[ZIP]") &&
+        !enDict.screenshotToastWithPath.message.includes("Grok Build") &&
+        enDict.screenshotToastWithPath.message.includes("⌘V"),
+      "en screenshotToastWithPath 应采用精简双行结构并保留 ⌘V 粘贴指引"
     );
   });
 

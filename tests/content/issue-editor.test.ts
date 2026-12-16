@@ -1,10 +1,57 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import test from "node:test";
 import {
   isEnterCommitKey,
   resolveEscapeTarget,
   shouldWarnEmptyActual,
 } from "../../src/entrypoints/content/collector/issue-editor.ts";
+
+test("issue-editor: 顶部工具栏短标签在中英文 locale 中均有非空文案", () => {
+  const expectedMessages = {
+    zh_CN: {
+      issueToolBrowseShort: "浏览",
+      issueToolRectShort: "矩形",
+      issueToolArrowShort: "箭头",
+      issueToolTextShort: "文字",
+      issueReselectShort: "重选",
+      issueCancelShort: "取消",
+    },
+    en: {
+      issueToolBrowseShort: "Browse",
+      issueToolRectShort: "Rect",
+      issueToolArrowShort: "Arrow",
+      issueToolTextShort: "Text",
+      issueReselectShort: "Reselect",
+      issueCancelShort: "Cancel",
+    },
+  } as const;
+
+  for (const locale of ["zh_CN", "en"] as const) {
+    const messages = JSON.parse(
+      readFileSync(
+        resolve(process.cwd(), `src/_locales/${locale}/messages.json`),
+        "utf8"
+      )
+    ) as Record<string, { message?: string }>;
+
+    for (const [key, expectedText] of Object.entries(
+      expectedMessages[locale]
+    )) {
+      const text = messages[key]?.message;
+      assert.ok(
+        typeof text === "string" && text.trim().length > 0,
+        `${locale}/messages.json 中的 ${key} 应为非空文案`
+      );
+      assert.equal(
+        text,
+        expectedText,
+        `${locale}/messages.json 中的 ${key} 文案应符合预期`
+      );
+    }
+  }
+});
 
 test("issue-editor: 实际为空且未提示过时拦截并返回 true", () => {
   assert.equal(shouldWarnEmptyActual("", false), true);
@@ -247,6 +294,171 @@ function createEditorDomMock() {
 
   return { created, document, window, windowListeners };
 }
+
+test("issue-editor: 全屏背景使用 100% 不透明纯深色，避免截图边缘双影", async () => {
+  const { IssueEditor } =
+    await import("../../src/entrypoints/content/collector/issue-editor.ts");
+  const dom = createEditorDomMock();
+  const prevDoc = (globalThis as any).document;
+  const prevWin = (globalThis as any).window;
+  const prevRaf = (globalThis as any).requestAnimationFrame;
+  (globalThis as any).document = dom.document;
+  (globalThis as any).window = dom.window;
+  (globalThis as any).requestAnimationFrame = (fn: any) => fn();
+
+  try {
+    const editor = new IssueEditor({
+      getSession: () => ({ sessionId: "test-session", nonce: "nonce-1" }),
+      onClose: () => {},
+      onReselect: () => {},
+      onStopAfterCommit: () => {},
+      isMac: true,
+    });
+
+    editor.open({
+      id: "scene-opaque",
+      page: { viewport: { width: 1000, height: 800 } },
+      annotation: { point: { xRatio: 0.5, yRatio: 0.5 } } as any,
+    });
+
+    assert.equal(editor.element?.style.background, "#0a0d12");
+    assert.doesNotMatch(editor.element?.style.background ?? "", /rgba?\(/);
+    editor.close(false);
+  } finally {
+    (globalThis as any).document = prevDoc;
+    (globalThis as any).window = prevWin;
+    (globalThis as any).requestAnimationFrame = prevRaf;
+  }
+});
+
+test("issue-editor: 顶部工具栏使用作用域浅色胶囊与短标签，undo/redo 保持纯图标", async () => {
+  const { IssueEditor } =
+    await import("../../src/entrypoints/content/collector/issue-editor.ts");
+  const zhDict = JSON.parse(
+    readFileSync(
+      resolve(process.cwd(), "src/_locales/zh_CN/messages.json"),
+      "utf8"
+    )
+  );
+  const dom = createEditorDomMock();
+  dom.window.__WEB_BUG_REPORT_I18N__ = {
+    locale: "zh-CN",
+    dict: zhDict,
+  };
+  const prevDoc = (globalThis as any).document;
+  const prevWin = (globalThis as any).window;
+  const prevRaf = (globalThis as any).requestAnimationFrame;
+  (globalThis as any).document = dom.document;
+  (globalThis as any).window = dom.window;
+  (globalThis as any).requestAnimationFrame = (fn: any) => fn();
+
+  try {
+    const editor = new IssueEditor({
+      getSession: () => ({ sessionId: "test-session", nonce: "nonce-1" }),
+      onClose: () => {},
+      onReselect: () => {},
+      onStopAfterCommit: () => {},
+      isMac: true,
+    });
+
+    editor.open({
+      id: "scene-toolbar",
+      page: { viewport: { width: 1000, height: 800 } },
+      annotation: { point: { xRatio: 0.5, yRatio: 0.5 } } as any,
+    });
+
+    const html = editor.element!.innerHTML;
+    const scopedToolbarRule =
+      html.match(/#__wbr_issue_editor__ \.toolbar\{([^}]*)\}/)?.[1] ?? "";
+    assert.match(scopedToolbarRule, /top:8px/);
+    assert.match(scopedToolbarRule, /background:rgba\(255, 255, 255, 0\.98\)/);
+    assert.match(scopedToolbarRule, /border:1px solid #e5e6eb/);
+    assert.match(scopedToolbarRule, /border-radius:7px/);
+
+    const activeRule =
+      html.match(
+        /#__wbr_issue_editor__ \.toolbar button\.active,#__wbr_issue_editor__ \.toolbar button\.active:hover:not\(:disabled\)\{([^}]*)\}/
+      )?.[1] ?? "";
+    assert.match(activeRule, /background:#e8f3ff/);
+    assert.match(activeRule, /color:#165dff/);
+    assert.ok(
+      html.includes(
+        "@media (max-width: 680px){\n#__wbr_issue_editor__ .toolbar .toolbar-label{display:none !important;}"
+      ),
+      "≤680px 视口应隐藏工具栏文字标签"
+    );
+    assert.ok(
+      html.includes(
+        '#__wbr_issue_editor__[data-wbr-mobile-mode="true"] .toolbar .toolbar-label{display:none !important;}'
+      ),
+      "移动仿真态应隐藏工具栏文字标签"
+    );
+
+    const buttons = new Map<string, string>();
+    for (const match of html.matchAll(
+      /<button\b([^>]*)>([\s\S]*?)<\/button>/g
+    )) {
+      const attrs = match[1];
+      const body = match[2];
+      const key =
+        attrs.match(/data-issue-tool="(none|rect|arrow|text)"/)?.[1] ??
+        (attrs.includes("data-issue-tool-undo")
+          ? "undo"
+          : attrs.includes("data-issue-tool-redo")
+            ? "redo"
+            : attrs.includes("data-issue-reselect")
+              ? "reselect"
+              : attrs.includes("data-issue-cancel")
+                ? "cancel"
+                : undefined);
+      if (key) buttons.set(key, body);
+    }
+
+    const labeledButtons = {
+      none: "浏览",
+      rect: "矩形",
+      arrow: "箭头",
+      text: "文字",
+      reselect: "重选",
+      cancel: "取消",
+    } as const;
+    for (const [key, label] of Object.entries(labeledButtons)) {
+      const body = buttons.get(key);
+      assert.ok(body, `应渲染 ${key} 按钮`);
+      assert.ok(body.includes("<svg"), `${key} 按钮应保留图标`);
+      assert.ok(
+        body.includes(`<span class="toolbar-label">${label}</span>`),
+        `${key} 按钮应显示短标签「${label}」`
+      );
+    }
+
+    assert.ok(buttons.get("undo")?.includes("<svg"), "undo 应保留图标");
+    assert.ok(buttons.get("redo")?.includes("<svg"), "redo 应保留图标");
+    assert.doesNotMatch(
+      buttons.get("undo") ?? "",
+      /toolbar-label|<\/span>/,
+      "undo 按钮应保持纯图标"
+    );
+    assert.doesNotMatch(
+      buttons.get("redo") ?? "",
+      /toolbar-label|<\/span>/,
+      "redo 按钮应保持纯图标"
+    );
+    assert.equal(
+      dom.created.filter(
+        (el) => el.tagName === "SPAN" && el.attrs.class === "toolbar-label"
+      ).length,
+      6,
+      "仅六个带文案的按钮应渲染 toolbar-label"
+    );
+
+    editor.close(false);
+  } finally {
+    (globalThis as any).document = prevDoc;
+    (globalThis as any).window = prevWin;
+    (globalThis as any).requestAnimationFrame = prevRaf;
+  }
+});
 
 test("issue-editor: 焦点隔离与防劫持屏障（反向焦点陷阱 + 宿主事件阻断）", async () => {
   const { IssueEditor } =

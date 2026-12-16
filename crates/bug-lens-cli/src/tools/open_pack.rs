@@ -305,18 +305,60 @@ fn format_session_pack_overview(
         .unwrap_or("—");
     lines.push(format!("- **Page**: {page_title} ({page_url})"));
 
-    let duration_ms = summary
+    let timeline_meta = pack.data.session.as_ref().and_then(|s| s.timeline.as_ref());
+    let wall_span_ms = timeline_meta.and_then(|t| {
+        let start = t.started_at_epoch_ms.or(t.created_at_epoch_ms)?;
+        let stop = t.stopped_at_epoch_ms?;
+        (stop > start).then_some(stop - start)
+    });
+    let base_duration_ms = summary
         .and_then(|s| s.duration_ms)
-        .or_else(|| {
-            pack.data
-                .session
-                .as_ref()
-                .and_then(|s| s.timeline.as_ref())
-                .and_then(|t| t.duration_ms)
-        });
+        .or_else(|| timeline_meta.and_then(|t| t.duration_ms));
+    let duration_ms = match (base_duration_ms, wall_span_ms) {
+        (Some(base), Some(wall)) => Some(base.max(wall)),
+        (Some(base), None) => Some(base),
+        (None, Some(wall)) => Some(wall),
+        (None, None) => None,
+    };
+    let effective_video_ms = summary.and_then(|s| s.effective_video_duration_ms).or_else(|| {
+        let intervals = timeline_meta?.video_paused_intervals.as_ref()?;
+        if intervals.is_empty() {
+            return None;
+        }
+        let origin = timeline_meta?.started_at_epoch_ms.or(timeline_meta?.created_at_epoch_ms)?;
+        let span = duration_ms?;
+        let end_bound = origin + span;
+        let mut merged: Vec<(f64, f64)> = intervals
+            .iter()
+            .filter_map(|seg| {
+                let s = seg.start_ms.max(origin);
+                let e = seg.end_ms.min(end_bound);
+                (e > s).then_some((s, e))
+            })
+            .collect();
+        merged.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut paused = 0.0_f64;
+        let mut cur_end = f64::NEG_INFINITY;
+        for (s, e) in merged {
+            if s > cur_end {
+                paused += e - s;
+                cur_end = e;
+            } else if e > cur_end {
+                paused += e - cur_end;
+                cur_end = e;
+            }
+        }
+        Some((span - paused).max(0.0))
+    });
+    let duration_display = match (duration_ms, effective_video_ms) {
+        (Some(total), Some(video)) if total - video >= 1000.0 => {
+            format!("{} (video {})", format_duration(Some(total)), format_duration(Some(video)))
+        }
+        _ => format_duration(duration_ms),
+    };
     lines.push(format!(
         "- **Duration**: {} | Quality: {} | Privacy: {}",
-        format_duration(duration_ms),
+        duration_display,
         summary.and_then(|s| s.quality.as_deref()).unwrap_or("—"),
         summary
             .and_then(|s| s.privacy_mode.as_deref())

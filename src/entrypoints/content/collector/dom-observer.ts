@@ -240,9 +240,9 @@ export class DomObserver {
     if (elements.length === 0) {
       return fallback && !isWidgetElement(fallback) ? fallback : undefined;
     }
+    if (elements.some((el) => isWidgetElement(el))) return undefined;
 
     for (const el of elements) {
-      if (isWidgetElement(el)) return undefined;
       const tag = el.tagName.toLowerCase();
       if (tag === "body" || tag === "html") break;
 

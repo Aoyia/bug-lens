@@ -74,7 +74,7 @@ test.describe("Bug Lens Chrome Extension recording options", () => {
     await delay(300);
     await popup.waitForSelector("#advanced-options");
 
-    // 1. 验证 2×3 矩阵几何规整性：6 个 Chip 均分两行，每行 3 个，宽度一致无折行
+    // 1. 验证 3 行矩阵几何规整性：7 个 Chip 宽度一致且无折行
     const gridLayout = await popup.evaluate<{
       chipCount: number;
       chipDetails: Array<{
@@ -134,17 +134,20 @@ test.describe("Bug Lens Chrome Extension recording options", () => {
       };
     })()`);
 
-    // 严格 6 个芯片，2 行 × 3 列
-    expect(gridLayout.chipCount).toBe(6);
+    // 严格 7 个芯片，前两行各 3 个，第三行仅圆圈手势
+    expect(gridLayout.chipCount).toBe(7);
     const rowTops = Array.from(
       new Set(gridLayout.chipDetails.map((c) => c.top))
     ).sort((a, b) => a - b);
-    expect(rowTops.length).toBe(2);
+    expect(rowTops.length).toBe(3);
     const row1Chips = gridLayout.chipDetails.filter(
       (c) => c.top === rowTops[0]
     );
     const row2Chips = gridLayout.chipDetails.filter(
       (c) => c.top === rowTops[1]
+    );
+    const row3Chips = gridLayout.chipDetails.filter(
+      (c) => c.top === rowTops[2]
     );
     expect(row1Chips.map((c) => c.id)).toEqual([
       "video",
@@ -156,6 +159,7 @@ test.describe("Bug Lens Chrome Extension recording options", () => {
       "network",
       "framework-state",
     ]);
+    expect(row3Chips.map((c) => c.id)).toEqual(["circle-gesture"]);
     // 各芯片等宽且无文字溢出
     for (const chip of gridLayout.chipDetails) {
       expect(Math.abs(chip.width - row1Chips[0].width)).toBeLessThanOrEqual(1);

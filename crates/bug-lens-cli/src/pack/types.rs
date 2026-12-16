@@ -159,6 +159,24 @@ pub struct SessionSummary {
         serialize_with = "js_num::serialize_opt"
     )]
     pub duration_ms: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "js_num::serialize_opt"
+    )]
+    pub active_recording_duration_ms: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "js_num::serialize_opt"
+    )]
+    pub paused_duration_ms: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "js_num::serialize_opt"
+    )]
+    pub effective_video_duration_ms: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub privacy_mode: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -853,6 +871,13 @@ pub struct SessionTargetMeta {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct VideoPausedIntervalMeta {
+    pub start_ms: f64,
+    pub end_ms: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionTimelineMeta {
     #[serde(
         default,
@@ -878,6 +903,14 @@ pub struct SessionTimelineMeta {
         serialize_with = "js_num::serialize_opt"
     )]
     pub duration_ms: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "js_num::serialize_opt"
+    )]
+    pub paused_duration_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video_paused_intervals: Option<Vec<VideoPausedIntervalMeta>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

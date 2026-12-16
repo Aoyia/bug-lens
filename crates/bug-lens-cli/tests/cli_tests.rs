@@ -1767,3 +1767,70 @@ fn test_p0_console_multiline_truncation_repeat_prefix_and_open_pack_headings() {
     }
     let _ = fs::remove_dir_all(&temp_root);
 }
+
+#[test]
+fn open_pack_uses_wall_span_and_annotates_effective_video_when_paused_intervals_exist() {
+    let temp_root = make_temp_dir("wall-span-video-pause");
+    let prev_ws = std::env::var("BUG_LENS_CLI_WORKSPACE").ok();
+    std::env::set_var("BUG_LENS_CLI_WORKSPACE", temp_root.join("ws"));
+
+    let payload = json!({
+        "summary": {
+            "url": "https://example.com/app",
+            "title": "Demo",
+            "durationMs": 50000,
+            "quality": "complete",
+            "privacyMode": "raw"
+        },
+        "session": {
+            "id": "wall0001-0000-0000-0000-000000000001",
+            "schemaVersion": 4,
+            "timeline": {
+                "startedAtEpochMs": 1700000000000_u64,
+                "stoppedAtEpochMs": 1700000060000_u64,
+                "durationMs": 50000,
+                "pausedDurationMs": 10000,
+                "videoPausedIntervals": [
+                    { "startMs": 1700000010000_u64, "endMs": 1700000050000_u64 }
+                ]
+            }
+        }
+    });
+    let js = format!(
+        "window.__BUG_LENS_DATA__ = {};",
+        serde_json::to_string(&payload).unwrap()
+    );
+    let zip = build_zip(&[("data/session-data.js", js.as_bytes())]);
+    let zip_path = temp_root.join("wall-span.zip");
+    fs::write(&zip_path, &zip).unwrap();
+
+    let out = run_triage_cli(&[
+        "open_pack".into(),
+        zip_path.to_string_lossy().into_owned(),
+    ])
+    .unwrap();
+    assert!(
+        out.contains("- **Duration**: 60.00s (video 20.00s)"),
+        "expected wall span + effective video duration, got:\n{out}"
+    );
+
+    let index_line = out
+        .lines()
+        .find(|l| l.starts_with("- **Index**: "))
+        .expect("Index line");
+    let index_path = index_line
+        .split('`')
+        .nth(1)
+        .expect("Index path in backticks");
+    let index_md = fs::read_to_string(index_path).unwrap();
+    assert!(
+        index_md.contains("video time deducts session.timeline.videoPausedIntervals"),
+        "INDEX.md should note videoPausedIntervals deduction:\n{index_md}"
+    );
+
+    match prev_ws {
+        Some(v) => std::env::set_var("BUG_LENS_CLI_WORKSPACE", v),
+        None => std::env::remove_var("BUG_LENS_CLI_WORKSPACE"),
+    }
+    let _ = fs::remove_dir_all(&temp_root);
+}

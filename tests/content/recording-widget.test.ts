@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { RecordingWidget } from "../../src/entrypoints/content/collector/recording-widget.ts";
+import {
+  buildWidgetRootHtml,
+  resolveDesktopSavingWidthPx,
+} from "../../src/entrypoints/content/collector/widget/templates.ts";
 import { t } from "../../src/shared/i18n.ts";
 
 const WIDGET_SOURCE = resolve(
@@ -32,7 +36,49 @@ function loadDict(locale: "zh_CN" | "en") {
   ) as Record<string, { message: string }>;
 }
 
-describe("RecordingWidget - Drag and Auto-Collapse", () => {
+describe("RecordingWidget - Desktop Fluid Scale", () => {
+  test("保存宽度按 1280–2560px 视口线性缩放并夹取在 224–256px", () => {
+    assert.equal(resolveDesktopSavingWidthPx(900), 224);
+    assert.equal(resolveDesktopSavingWidthPx(1280), 224);
+    assert.equal(resolveDesktopSavingWidthPx(1512), 230);
+    assert.equal(resolveDesktopSavingWidthPx(1920), 240);
+    assert.equal(resolveDesktopSavingWidthPx(2560), 256);
+    assert.equal(resolveDesktopSavingWidthPx(3840), 256);
+  });
+
+  test("模板包含截图专用隐藏属性，桌面与移动宿主均无条件隐藏", () => {
+    const html = buildWidgetRootHtml({
+      shortcutKeyText: "Alt+S",
+      stopShortcutKeyText: "Ctrl+Shift+Y",
+    });
+    assert.match(
+      html,
+      /:host\(\[data-wbr-capture-hidden="true"\]\)\{display:none !important;\}/
+    );
+  });
+});
+
+function enableReducedMotion(): () => void {
+  const win = globalThis.window as any;
+  const originalMatchMedia = win.matchMedia;
+  win.matchMedia = (query: string) => ({
+    matches: query.includes("prefers-reduced-motion"),
+    media: query,
+    onchange: null,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+    dispatchEvent() {
+      return false;
+    },
+  });
+  return () => {
+    win.matchMedia = originalMatchMedia;
+  };
+}
+
+describe("RecordingWidget - Drag and Idle Dimming", () => {
   let widget: RecordingWidget;
   const storageMap = new Map<string, string>();
   let mockRootElement: any;
@@ -122,6 +168,52 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
       },
     };
 
+    const dockBtn = {
+      id: "__wbr_dock_btn__",
+      title: "",
+      attributes: {} as Record<string, string>,
+      setAttribute(k: string, v: string) {
+        this.attributes[k] = String(v);
+        if (k === "title") this.title = String(v);
+      },
+      getAttribute(k: string) {
+        return this.attributes[k];
+      },
+      addEventListener(type: string, fn: Function) {
+        addListener(this, type, fn);
+      },
+      removeEventListener(type: string, fn: Function) {
+        removeListener(this, type, fn);
+      },
+      dispatchEvent(evt: any) {
+        dispatch(this, evt);
+      },
+      click() {
+        dispatch(this, { type: "click" });
+      },
+    };
+
+    const statusDot = {
+      style: {} as Record<string, string>,
+      capturedPointerIds: [] as number[],
+      releasedPointerIds: [] as number[],
+      setPointerCapture(pointerId: number) {
+        this.capturedPointerIds.push(pointerId);
+      },
+      releasePointerCapture(pointerId: number) {
+        this.releasedPointerIds.push(pointerId);
+      },
+      addEventListener(type: string, fn: Function) {
+        addListener(this, type, fn);
+      },
+      removeEventListener(type: string, fn: Function) {
+        removeListener(this, type, fn);
+      },
+      dispatchEvent(evt: any) {
+        dispatch(this, evt);
+      },
+    };
+
     const bubbleArrow = {
       id: "__wbr_widget_bubble_arrow__",
       style: {
@@ -160,21 +252,93 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
       },
     };
 
+    const savingLabel = {
+      textContent: "",
+      offsetWidth: 0,
+      classList: {
+        add() {},
+        remove() {},
+      },
+    };
+
+    const savingPct = {
+      textContent: "",
+      style: {
+        setProperty() {},
+      },
+    };
+
+    const savingOrb = {
+      style: {
+        setProperty() {},
+      },
+    };
+
+    const savingShellStyle: Record<string, any> = {
+      width: "",
+      setProperty(prop: string, val: string) {
+        savingShellStyle[prop] = val;
+      },
+      removeProperty(prop: string) {
+        savingShellStyle[prop] = "";
+      },
+    };
+    const savingShell = {
+      style: savingShellStyle,
+      offsetWidth: 419,
+      getBoundingClientRect() {
+        return { left: 0, top: 0, width: 419, height: 36 };
+      },
+    };
+
     const timerDisplay = {
       textContent: "00:00",
       _innerHTML: "",
+      capturedPointerIds: [] as number[],
+      releasedPointerIds: [] as number[],
+      setPointerCapture(pointerId: number) {
+        this.capturedPointerIds.push(pointerId);
+      },
+      releasePointerCapture(pointerId: number) {
+        this.releasedPointerIds.push(pointerId);
+      },
+      addEventListener(type: string, fn: Function) {
+        addListener(this, type, fn);
+      },
+      removeEventListener(type: string, fn: Function) {
+        removeListener(this, type, fn);
+      },
+      dispatchEvent(evt: any) {
+        dispatch(this, evt);
+      },
       get innerHTML() {
         return this._innerHTML;
       },
       set innerHTML(val: string) {
         this._innerHTML = val;
         this.textContent = val.replace(/<[^>]*>/g, "");
+        const labelMatch = val.match(
+          /class="__wbr_saving_label__[^"]*">([^<]*)</
+        );
+        if (labelMatch) savingLabel.textContent = labelMatch[1];
+        const percentMatch = val.match(/class="__wbr_saving_pct__">([^<]*)</);
+        if (percentMatch) savingPct.textContent = percentMatch[1];
       },
     };
 
     const recTag = {
       textContent: "REC",
       style: {},
+      attributes: { "data-wbr-rec-idle": "true" } as Record<string, string>,
+      setAttribute(key: string, value: string) {
+        this.attributes[key] = String(value);
+      },
+      removeAttribute(key: string) {
+        delete this.attributes[key];
+      },
+      getAttribute(key: string) {
+        return this.attributes[key];
+      },
     };
 
     const classSet = new Set<string>();
@@ -388,7 +552,25 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
         dispatch(mockRootElement, evt);
       },
       querySelector(sel: string) {
+        if (sel === ".wbr-shell") return savingShell;
+        if (sel.includes("__wbr_saving_orb__")) {
+          return timerDisplay._innerHTML.includes("__wbr_saving_orb__")
+            ? savingOrb
+            : null;
+        }
+        if (sel.includes("__wbr_saving_pct__")) {
+          return timerDisplay._innerHTML.includes("__wbr_saving_pct__")
+            ? savingPct
+            : null;
+        }
+        if (sel.includes("__wbr_saving_label__")) {
+          return timerDisplay._innerHTML.includes("__wbr_saving_label__")
+            ? savingLabel
+            : null;
+        }
         if (sel.includes("drag_handle")) return dragHandle;
+        if (sel === "#__wbr_dock_btn__") return dockBtn;
+        if (sel === ".__wbr_dot") return statusDot;
         if (sel.includes("stop_btn") && !sel.includes("mobile")) return stopBtn;
         if (sel.includes("issue_btn") && !sel.includes("mobile"))
           return issueBtn;
@@ -580,8 +762,8 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
           dispatch(mockWindow.visualViewport, evt);
         },
       },
-      triggerCollapseTimer() {
-        // 触发最近一次仍处于 pending 状态的折叠计时器
+      triggerIdleDimTimer() {
+        // 触发最近一次仍处于 pending 状态的桌面闲置变淡计时器
         const ids = [...pendingTimeouts.keys()];
         const lastId = ids[ids.length - 1];
         if (lastId !== undefined) {
@@ -644,65 +826,149 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
     assert.equal(dragHandle.textContent, "⋮⋮");
   });
 
-  test("triggers collapse after 1.5 seconds of inactivity and recovers on mouseenter", () => {
+  test("document.body 未就绪时并发 mount 只创建一个宿主和一个计时器", () => {
+    const doc = globalThis.document as any;
+    const win = globalThis.window as any;
+    const mountedHosts: any[] = [];
+    const activeIntervals = new Set<number>();
+    let nextIntervalId = 1;
+
+    win.setInterval = () => {
+      const id = nextIntervalId++;
+      activeIntervals.add(id);
+      return id;
+    };
+    win.clearInterval = (id: number) => {
+      activeIntervals.delete(id);
+    };
+    doc.body = null;
+    doc.querySelectorAll = (selector: string) =>
+      selector === "#__wbr_recording_widget__" ? [...mountedHosts] : [];
+
+    widget = new RecordingWidget(callbacks);
+    widget.mount();
+    widget.mount();
+
+    doc.body = {
+      appendChild(child: any) {
+        mountedHosts.push(child);
+        return child;
+      },
+    };
+    win.dispatchEvent({ type: "DOMContentLoaded" });
+
+    assert.equal(mountedHosts.length, 1);
+    assert.equal(activeIntervals.size, 1);
+  });
+
+  test("document.body 未就绪时 unmount 会取消待执行的 DOMContentLoaded 挂载", () => {
+    const doc = globalThis.document as any;
+    const win = globalThis.window as any;
+    const mountedHosts: any[] = [];
+
+    doc.body = null;
+    doc.querySelectorAll = (selector: string) =>
+      selector === "#__wbr_recording_widget__" ? [...mountedHosts] : [];
+
+    widget = new RecordingWidget(callbacks);
+    widget.mount();
+    widget.unmount();
+
+    doc.body = {
+      appendChild(child: any) {
+        mountedHosts.push(child);
+        return child;
+      },
+    };
+    win.dispatchEvent({ type: "DOMContentLoaded" });
+
+    assert.equal(mountedHosts.length, 0);
+  });
+
+  test("mount 会清理文档中已有的同名旧宿主", () => {
+    const doc = globalThis.document as any;
+    const activeHosts: any[] = [];
+    const staleHost = {
+      id: "__wbr_recording_widget__",
+      remove() {
+        const index = activeHosts.indexOf(staleHost);
+        if (index !== -1) activeHosts.splice(index, 1);
+      },
+    };
+    activeHosts.push(staleHost);
+    doc.body = {
+      appendChild(child: any) {
+        activeHosts.push(child);
+        return child;
+      },
+    };
+    doc.querySelectorAll = (selector: string) =>
+      selector === "#__wbr_recording_widget__" ? [...activeHosts] : [];
+
     widget = new RecordingWidget(callbacks);
     widget.mount();
 
-    assert.equal(
-      mockRootElement.classList.contains("__wbr_collapsed__"),
-      false
-    );
+    assert.equal(activeHosts.length, 1);
+    assert.notEqual(activeHosts[0], staleHost);
+    assert.equal(activeHosts[0].id, "__wbr_recording_widget__");
+  });
 
-    (globalThis.window as any).triggerCollapseTimer();
+  test("桌面常驻完整条在闲置 1.5 秒后变淡，并在鼠标移入时恢复亮度", () => {
+    widget = new RecordingWidget(callbacks);
+    widget.mount();
+
+    assert.equal(mockRootElement.classList.contains("__wbr_idle_dim__"), false);
+
+    (globalThis.window as any).triggerIdleDimTimer();
 
     assert.equal(
-      mockRootElement.classList.contains("__wbr_collapsed__"),
+      mockRootElement.classList.contains("__wbr_idle_dim__"),
       true,
-      "Widget should be collapsed after inactivity timeout"
+      "桌面完整条应在闲置超时后变淡"
     );
 
     mockRootElement.dispatchEvent({ type: "mouseenter" });
     assert.equal(
-      mockRootElement.classList.contains("__wbr_collapsed__"),
+      mockRootElement.classList.contains("__wbr_idle_dim__"),
       false,
-      "MouseEnter should expand widget"
+      "鼠标移入后应立即恢复完整亮度"
     );
   });
 
-  test("stays expanded while mouse hovers and only collapses after mouse leaves", () => {
+  test("悬停期间保持明亮，鼠标移出后才启动 1.5 秒闲置变淡计时", () => {
     widget = new RecordingWidget(callbacks);
     widget.mount();
 
-    // 鼠标悬停：即使折叠计时器到点也不应折叠
+    // 鼠标悬停：即使闲置计时器到点也不应变淡
     mockRootElement.dispatchEvent({ type: "mouseenter" });
-    (globalThis.window as any).triggerCollapseTimer();
+    (globalThis.window as any).triggerIdleDimTimer();
     assert.equal(
-      mockRootElement.classList.contains("__wbr_collapsed__"),
+      mockRootElement.classList.contains("__wbr_idle_dim__"),
       false,
-      "Widget should stay expanded while mouse is hovering"
+      "悬停期间完整条必须保持明亮"
     );
 
-    // 悬停期间移动鼠标：持续保持展开
+    // 悬停期间移动鼠标：持续保持明亮
     mockRootElement.dispatchEvent({ type: "mousemove" });
-    (globalThis.window as any).triggerCollapseTimer();
+    (globalThis.window as any).triggerIdleDimTimer();
     assert.equal(
-      mockRootElement.classList.contains("__wbr_collapsed__"),
+      mockRootElement.classList.contains("__wbr_idle_dim__"),
       false,
-      "Widget should keep expanding on mousemove while hovering"
+      "悬停移动时完整条必须持续保持明亮"
     );
 
-    // 鼠标移出后才开始折叠倒计时
+    // 鼠标移出后才开始闲置变淡倒计时
     mockRootElement.dispatchEvent({ type: "mouseleave" });
     assert.equal(
-      mockRootElement.classList.contains("__wbr_collapsed__"),
+      mockRootElement.classList.contains("__wbr_idle_dim__"),
       false,
-      "Widget should not collapse immediately on mouseleave"
+      "鼠标移出时不应立即变淡"
     );
-    (globalThis.window as any).triggerCollapseTimer();
+    (globalThis.window as any).triggerIdleDimTimer();
     assert.equal(
-      mockRootElement.classList.contains("__wbr_collapsed__"),
+      mockRootElement.classList.contains("__wbr_idle_dim__"),
       true,
-      "Widget should collapse after mouse leaves and timeout elapses"
+      "鼠标移出且 1.5 秒超时后完整条应变淡"
     );
   });
 
@@ -866,6 +1132,388 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
     assert.match(timerDisplay.textContent, /^\d{2}:\d{2}$/);
   });
 
+  test("导出保存态渲染状态光球、固定长条与单调递增百分比", () => {
+    const restoreReducedMotion = enableReducedMotion();
+    try {
+      widget = new RecordingWidget(callbacks);
+      widget.mount();
+
+      widget.setSavingState(true, undefined, {
+        kind: "export",
+        exportMode: "ai",
+      });
+
+      assert.equal(
+        mockRootElement.getAttribute("data-wbr-saving-kind"),
+        "export"
+      );
+      assert.equal(
+        mockRootElement.getAttribute("data-wbr-saving-done"),
+        undefined
+      );
+      assert.ok(
+        mockRootElement.querySelector(".__wbr_saving_orb__"),
+        "导出保存态必须渲染状态光球"
+      );
+      assert.equal(
+        mockRootElement.querySelector(".__wbr_saving_ring__"),
+        null,
+        "进度环不得继续作为第二套进度编码"
+      );
+      assert.equal(
+        mockRootElement.querySelector(".__wbr_saving_pct__").textContent,
+        "12%"
+      );
+
+      widget.updateSavingProgress({
+        sessionId: "saving-export",
+        phase: "finalizing",
+        percent: 22,
+        exportMode: "ai",
+      });
+      assert.equal(
+        mockRootElement.querySelector(".__wbr_saving_label__").textContent,
+        t("savingPhaseFinalizing")
+      );
+      assert.equal(
+        mockRootElement.querySelector(".__wbr_saving_pct__").textContent,
+        "22%"
+      );
+
+      widget.updateSavingProgress({
+        sessionId: "saving-export",
+        phase: "assembling",
+        percent: 41,
+        exportMode: "ai",
+      });
+      assert.equal(
+        mockRootElement.querySelector(".__wbr_saving_label__").textContent,
+        t("savingPhaseAssembling")
+      );
+      assert.equal(
+        mockRootElement.querySelector(".__wbr_saving_pct__").textContent,
+        "41%"
+      );
+
+      widget.updateSavingProgress({
+        sessionId: "saving-export",
+        phase: "assembling",
+        percent: 24,
+        exportMode: "ai",
+      });
+      assert.equal(
+        mockRootElement.querySelector(".__wbr_saving_pct__").textContent,
+        "41%",
+        "更低的后到百分比不得让视觉进度回退"
+      );
+    } finally {
+      restoreReducedMotion();
+    }
+  });
+
+  test("快速导出会合并中间阶段并保证文案最短停留", async () => {
+    widget = new RecordingWidget(callbacks);
+    widget.mount();
+
+    widget.setSavingState(true, undefined, {
+      kind: "export",
+      exportMode: "ai",
+    });
+    const label = () =>
+      mockRootElement.querySelector(".__wbr_saving_label__").textContent;
+    assert.equal(label(), t("savingPhaseFinalizing"));
+
+    widget.updateSavingProgress({
+      sessionId: "saving-fast",
+      phase: "assembling",
+      percent: 38,
+      exportMode: "ai",
+    });
+    widget.updateSavingProgress({
+      sessionId: "saving-fast",
+      phase: "packing",
+      percent: 62,
+      exportMode: "ai",
+    });
+
+    assert.equal(
+      label(),
+      t("savingPhaseFinalizing"),
+      "阶段切换前必须保留当前文案的最短停留"
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 430));
+    assert.equal(
+      label(),
+      t("savingPhasePacking"),
+      "快速阶段必须合并，只显示最新文案"
+    );
+    assert.notEqual(label(), t("savingPhaseAssembling"));
+
+    widget.updateSavingProgress({
+      sessionId: "saving-fast",
+      phase: "done",
+      percent: 100,
+      exportMode: "ai",
+    });
+    assert.equal(label(), t("savingDoneAi"));
+    assert.equal(mockRootElement.getAttribute("data-wbr-saving-done"), "true");
+  });
+
+  test("桌面进入保存态先锁定原宽度再 FLIP 到视口响应宽度，失败退出时清理形变状态", () => {
+    widget = new RecordingWidget(callbacks);
+    widget.mount();
+
+    widget.setSavingState(true);
+
+    assert.equal(
+      mockRootElement.classList.contains("__wbr_saving_morph__"),
+      true,
+      "桌面保存态必须启动 FLIP 宽度形变"
+    );
+    assert.equal(
+      (widget as any).ctx.renderRoot.querySelector(".wbr-shell").style.width,
+      "224px",
+      "1200px 视口应回退到保存胶囊 224px 最小宽度"
+    );
+
+    widget.setSavingState(false);
+    assert.equal(
+      mockRootElement.classList.contains("__wbr_saving_morph__"),
+      false,
+      "保存失败退出时必须移除形变过渡状态"
+    );
+    assert.equal(
+      (widget as any).ctx.renderRoot.querySelector(".wbr-shell").style.width,
+      "",
+      "退出保存态后不得残留显式宽度"
+    );
+  });
+
+  test("桌面保存形变在 1280px、1920px、2560px 视口使用对应响应目标宽度", () => {
+    const win = globalThis.window as any;
+    const cases = [
+      [1280, "224px"],
+      [1920, "240px"],
+      [2560, "256px"],
+    ] as const;
+
+    for (const [viewportWidth, expectedWidth] of cases) {
+      win.innerWidth = viewportWidth;
+      widget = new RecordingWidget(callbacks);
+      widget.mount();
+
+      widget.setSavingState(true);
+      assert.equal(
+        (widget as any).ctx.renderRoot.querySelector(".wbr-shell").style.width,
+        expectedWidth,
+        `${viewportWidth}px 视口应形变到 ${expectedWidth}`
+      );
+
+      widget.setSavingState(false);
+      widget.unmount();
+    }
+  });
+
+  test("桌面保存形变优先采用 getComputedStyle 解析后的 --wbr-saving-w", () => {
+    const win = globalThis.window as any;
+    const previousGetComputedStyle = win.getComputedStyle;
+    win.innerWidth = 1920;
+    win.getComputedStyle = () => ({
+      getPropertyValue(property: string) {
+        assert.equal(property, "--wbr-saving-w");
+        return "231px";
+      },
+    });
+
+    try {
+      widget = new RecordingWidget(callbacks);
+      widget.mount();
+      widget.setSavingState(true);
+
+      assert.equal(
+        (widget as any).ctx.renderRoot.querySelector(".wbr-shell").style.width,
+        "231px",
+        "已解析的 CSS 自定义属性应优先于视口公式"
+      );
+
+      widget.setSavingState(false);
+    } finally {
+      if (previousGetComputedStyle === undefined) {
+        delete win.getComputedStyle;
+      } else {
+        win.getComputedStyle = previousGetComputedStyle;
+      }
+    }
+  });
+
+  test("未解析的 clamp 宽度会安全回退到视口公式", () => {
+    const win = globalThis.window as any;
+    const previousGetComputedStyle = win.getComputedStyle;
+    win.innerWidth = 1920;
+    win.getComputedStyle = () => ({
+      getPropertyValue(property: string) {
+        assert.equal(property, "--wbr-saving-w");
+        return "clamp(224px, calc(192px + 2.5vw), 256px)";
+      },
+    });
+
+    try {
+      widget = new RecordingWidget(callbacks);
+      widget.mount();
+      widget.setSavingState(true);
+
+      assert.equal(
+        (widget as any).ctx.renderRoot.querySelector(".wbr-shell").style.width,
+        "240px",
+        "非纯像素的 clamp 字符串不得被 parseFloat 误解析"
+      );
+
+      widget.setSavingState(false);
+    } finally {
+      if (previousGetComputedStyle === undefined) {
+        delete win.getComputedStyle;
+      } else {
+        win.getComputedStyle = previousGetComputedStyle;
+      }
+    }
+  });
+
+  test("丢弃保存态与导出进度完全隔离", async () => {
+    const restoreReducedMotion = enableReducedMotion();
+    try {
+      widget = new RecordingWidget(callbacks);
+      widget.mount();
+      widget.setSavingState(true, t("discarding"), { kind: "discard" });
+
+      const timerDisplay = mockRootElement.querySelector(
+        "#__wbr_timer_display__"
+      );
+      assert.equal(
+        mockRootElement.getAttribute("data-wbr-saving-kind"),
+        "discard"
+      );
+      assert.match(timerDisplay.innerHTML, /__wbr_discard_pulse__/);
+      assert.doesNotMatch(timerDisplay.innerHTML, /__wbr_saving_pct__/);
+      assert.doesNotMatch(timerDisplay.innerHTML, /__wbr_saving_ring__/);
+      const discardHtml = timerDisplay.innerHTML;
+
+      widget.updateSavingProgress({
+        sessionId: "discard-isolated",
+        phase: "done",
+        percent: 100,
+        exportMode: "ai",
+      });
+      await widget.completeSavingVisual(t("savingDoneAi"), 0);
+
+      assert.equal(timerDisplay.innerHTML, discardHtml);
+      assert.equal(
+        mockRootElement.getAttribute("data-wbr-saving-done"),
+        undefined
+      );
+      assert.equal(
+        mockRootElement.getAttribute("data-wbr-saving-kind"),
+        "discard"
+      );
+    } finally {
+      restoreReducedMotion();
+    }
+  });
+
+  test("completeSavingVisual 展示翠绿对勾完成态并在退出保存态时恢复计时格式", async () => {
+    const restoreReducedMotion = enableReducedMotion();
+    try {
+      widget = new RecordingWidget(callbacks);
+      widget.mount();
+      widget.setSavingState(true, undefined, {
+        kind: "export",
+        exportMode: "ai",
+      });
+
+      await widget.completeSavingVisual(t("savingDoneAi"), 0);
+
+      const timerDisplay = mockRootElement.querySelector(
+        "#__wbr_timer_display__"
+      );
+      assert.equal(
+        mockRootElement.getAttribute("data-wbr-saving-done"),
+        "true"
+      );
+      assert.equal(
+        mockRootElement.querySelector(".__wbr_saving_label__").textContent,
+        t("savingDoneAi")
+      );
+      assert.equal(
+        mockRootElement.querySelector(".__wbr_saving_pct__").textContent,
+        "100%"
+      );
+      assert.ok(
+        mockRootElement.querySelector(".__wbr_saving_orb__"),
+        "完成态应将状态光球切换为翠绿对勾"
+      );
+      assert.equal(
+        mockRootElement.querySelector(".__wbr_saving_ring__"),
+        null,
+        "完成态不得恢复旧进度环"
+      );
+
+      widget.setSavingState(false);
+      assert.equal(mockRootElement.classList.contains("__wbr_saving__"), false);
+      assert.equal(
+        mockRootElement.getAttribute("data-wbr-saving-kind"),
+        undefined
+      );
+      assert.equal(
+        mockRootElement.getAttribute("data-wbr-saving-done"),
+        undefined
+      );
+      assert.match(timerDisplay.textContent, /^\d{2}:\d{2}$/);
+    } finally {
+      restoreReducedMotion();
+    }
+  });
+
+  test("document.hidden 时 completeSavingVisual 立即完成且不安排视觉保持计时器", async () => {
+    const win = globalThis.window as any;
+    const originalSetTimeout = win.setTimeout;
+    let holdTimerScheduled = false;
+    win.setTimeout = (fn: () => void, ms: number) => {
+      if (ms === 560) {
+        holdTimerScheduled = true;
+        return 9876;
+      }
+      return originalSetTimeout(fn, ms);
+    };
+    Object.defineProperty(globalThis.document, "hidden", {
+      value: true,
+      configurable: true,
+    });
+
+    try {
+      widget = new RecordingWidget(callbacks);
+      widget.mount();
+      widget.setSavingState(true, undefined, {
+        kind: "export",
+        exportMode: "ai",
+      });
+
+      await widget.completeSavingVisual(t("savingDoneAi"), 560);
+
+      assert.equal(holdTimerScheduled, false);
+      assert.equal(
+        mockRootElement.querySelector(".__wbr_saving_pct__").textContent,
+        "100%"
+      );
+      assert.equal(
+        mockRootElement.getAttribute("data-wbr-saving-done"),
+        "true"
+      );
+    } finally {
+      win.setTimeout = originalSetTimeout;
+      delete (globalThis.document as any).hidden;
+    }
+  });
+
   test("deducts paused duration correctly in timer display when idle paused", () => {
     let isPaused = false;
     let pausedDurationMs = 0;
@@ -994,7 +1642,7 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
     );
   });
 
-  test("录制挂件 showToast 支持渲染操作按钮并响应点击", () => {
+  test("录制挂件 showToast 支持右侧独立操作按钮并响应点击与悬停", () => {
     widget = new RecordingWidget(callbacks);
     let clicked = false;
     widget.showToast("主标题\n副标题", 5000, "normal", {
@@ -1006,21 +1654,28 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
 
     const toast = document.querySelector("#__wbr_toast__") as HTMLElement;
     assert.ok(toast, "页面必须渲染 #__wbr_toast__");
-    assert.ok(toast.innerHTML.includes("·"), "Toast 第二行应包含中点分隔符");
+    assert.ok(
+      toast.innerHTML.includes('data-wbr-toast-action-slot="true"'),
+      "Toast 应将操作按钮渲染在右侧独立槽位中"
+    );
+    assert.ok(
+      !toast.innerHTML.includes("·"),
+      "操作按钮不应再用中点分隔符拼接在副文案末尾"
+    );
     const actionBtn = toast.querySelector(
       "#__wbr_toast_action__"
     ) as HTMLElement;
-    assert.ok(actionBtn, "Toast 中应渲染行内操作链接 #__wbr_toast_action__");
+    assert.ok(actionBtn, "Toast 中应渲染操作按钮 #__wbr_toast_action__");
     assert.equal(actionBtn.textContent, "预览 ↗");
     assert.match(actionBtn.style.cssText, /cursor:\s*pointer/);
 
     // 触发鼠标悬停与移出
     actionBtn.dispatchEvent({ type: "mouseenter" } as unknown as Event);
     assert.equal(actionBtn.style.color, "#0e42d2");
-    assert.equal(actionBtn.style.textDecoration, "underline");
+    assert.equal(actionBtn.style.backgroundColor, "rgba(22, 93, 255, 0.12)");
     actionBtn.dispatchEvent({ type: "mouseleave" } as unknown as Event);
     assert.equal(actionBtn.style.color, "#165dff");
-    assert.equal(actionBtn.style.textDecoration, "none");
+    assert.equal(actionBtn.style.backgroundColor, "rgba(22, 93, 255, 0.06)");
 
     // 点击操作按钮触发回调
     actionBtn.dispatchEvent({
@@ -1030,7 +1685,7 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
     assert.equal(clicked, true, "点击操作按钮必须触发 onClick 回调");
   });
 
-  test("录制挂件 showToast 支持 3 行独立渲染且操作按钮保留在第 2 行副标题内", () => {
+  test("录制挂件 showToast 支持 3 行独立渲染且操作按钮右置并与副标题解耦", () => {
     widget = new RecordingWidget(callbacks);
     widget.showToast(
       "主标题\n副标题 (按 ⌘V 粘贴)\n第三行引导提示",
@@ -1051,8 +1706,13 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
     );
     assert.match(
       toast.innerHTML,
-      /<div[^>]*>副标题 \(按 <kbd[^>]*>⌘V<\/kbd> 粘贴\)<span[^>]*>·<\/span><span id="__wbr_toast_action__"[^>]*>预览 ↗<\/span><\/div>/,
-      "第 2 行副标题与操作按钮应保持在同一 div 内且未混入第 3 行引导提示"
+      /<div[^>]*>副标题 \(按 <kbd[^>]*>⌘V<\/kbd> 粘贴\)<\/div>/,
+      "第 2 行副标题应独立渲染，不混入操作按钮"
+    );
+    assert.match(
+      toast.innerHTML,
+      /<div data-wbr-toast-action-slot="true"[^>]*><span id="__wbr_toast_action__"[^>]*>预览 ↗<\/span><\/div>/,
+      "操作按钮应渲染在右侧独立槽位中"
     );
     assert.match(
       toast.innerHTML,
@@ -1061,7 +1721,7 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
     );
   });
 
-  test("首次挂载录制悬浮条时展示跟随轻气泡，且气泡展示期间保持展开", () => {
+  test("首次挂载录制悬浮条时展示跟随轻气泡，且气泡展示期间保持明亮", () => {
     storageMap.delete("__wbr_widget_bubble_seen__");
     widget = new RecordingWidget(callbacks);
     widget.mount();
@@ -1073,12 +1733,56 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
     assert.match(bubble.textContent || "", /正在录制/);
     assert.match(bubble.textContent || "", /⌥S|Option\+S|Alt\+S/);
 
-    // 气泡展示期间，即使触发折叠倒计时也不折叠
-    (globalThis.window as any).triggerCollapseTimer();
+    // 气泡展示期间，即使触发闲置倒计时也不变淡
+    (globalThis.window as any).triggerIdleDimTimer();
     assert.equal(
-      mockRootElement.classList.contains("__wbr_collapsed__"),
+      mockRootElement.classList.contains("__wbr_idle_dim__"),
       false,
-      "气泡展示期间悬浮条必须保持展开态"
+      "气泡展示期间悬浮条必须保持明亮"
+    );
+  });
+
+  test("引导气泡展示时 mouseleave 不启动闲置变淡，关闭气泡后才恢复计时", () => {
+    storageMap.delete("__wbr_widget_bubble_seen__");
+    widget = new RecordingWidget(callbacks);
+    widget.mount();
+
+    const bubble = document.querySelector(
+      "#__wbr_widget_bubble__"
+    ) as HTMLElement;
+    assert.ok(bubble, "首次录制必须展示引导气泡");
+    assert.equal((widget as any).guideBubbleController.isShowing(), true);
+
+    mockRootElement.dispatchEvent({ type: "mouseleave" });
+    (globalThis.window as any).triggerIdleDimTimer();
+    assert.equal(
+      mockRootElement.classList.contains("__wbr_idle_dim__"),
+      false,
+      "引导气泡展示期间 mouseleave 不得启动闲置变淡"
+    );
+    assert.equal(
+      (widget as any).idleDimTimer,
+      undefined,
+      "引导气泡展示期间不得安排桌面闲置计时器"
+    );
+
+    bubble.dispatchEvent({ type: "click" } as unknown as Event);
+    assert.equal(
+      (widget as any).guideBubbleController.isShowing(),
+      false,
+      "点击气泡后应立即结束展示状态"
+    );
+    assert.notEqual(
+      (widget as any).idleDimTimer,
+      undefined,
+      "气泡关闭后应恢复 1.5 秒桌面闲置计时"
+    );
+
+    (globalThis.window as any).triggerIdleDimTimer();
+    assert.equal(
+      mockRootElement.classList.contains("__wbr_idle_dim__"),
+      true,
+      "气泡关闭且闲置计时到点后应正常变淡"
     );
   });
 
@@ -1127,7 +1831,7 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
     assert.equal(storageMap.get("__wbr_widget_bubble_seen__"), "true");
   });
 
-  test("PC 桌面端 100% 无损还原：彻底隐藏显式折叠按钮 [▾]，恢复 mouseenter 展开与 1500ms 自动收起", () => {
+  test("PC 桌面端常驻完整条：悬停保持明亮，移出 1500ms 后仅变淡且按钮不隐藏", () => {
     const win = globalThis.window as any;
     win.innerWidth = 1200;
     win.innerHeight = 800;
@@ -1151,21 +1855,59 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
     );
     widget.setSuppressedForSubflow(false);
 
-    // PC 桌面端鼠标移出后 1500ms 自动收起为胶囊
+    // PC 桌面端鼠标移出后 1500ms 进入闲置变淡状态
     mockRootElement.dispatchEvent({ type: "mouseleave" });
-    win.triggerCollapseTimer();
+    win.triggerIdleDimTimer();
     assert.equal(
-      mockRootElement.classList.contains("__wbr_collapsed__"),
+      mockRootElement.classList.contains("__wbr_idle_dim__"),
       true,
-      "PC 桌面端鼠标移出 1500ms 后应自动收起"
+      "PC 桌面端鼠标移出 1500ms 后应进入闲置变淡状态"
     );
 
-    // 鼠标移入恢复展开
+    // 鼠标移入恢复完整亮度
     mockRootElement.dispatchEvent({ type: "mouseenter" });
     assert.equal(
-      mockRootElement.classList.contains("__wbr_collapsed__"),
+      mockRootElement.classList.contains("__wbr_idle_dim__"),
       false,
-      "PC 桌面端鼠标移入应恢复展开"
+      "PC 桌面端鼠标移入应恢复完整亮度"
+    );
+  });
+
+  test("截图隐藏状态独立于桌面子流程抑制，并在 unmount 后复位", () => {
+    widget = new RecordingWidget(callbacks);
+    widget.mount();
+
+    widget.setHiddenForCapture(true);
+    assert.equal(
+      mockRootElement.getAttribute("data-wbr-capture-hidden"),
+      "true",
+      "截图前必须无条件隐藏桌面挂件宿主"
+    );
+
+    widget.setSuppressedForSubflow(true);
+    assert.equal(
+      mockRootElement.getAttribute("data-wbr-suppressed"),
+      undefined,
+      "桌面 setSuppressedForSubflow 行为必须保持不变"
+    );
+
+    widget.setHiddenForCapture(false);
+    assert.equal(
+      mockRootElement.getAttribute("data-wbr-capture-hidden"),
+      undefined,
+      "截图结束或失败后必须移除截图隐藏属性"
+    );
+
+    widget.setHiddenForCapture(true);
+    widget.unmount();
+    assert.equal((widget as any).isHiddenForCapture, false);
+
+    mockRootElement.removeAttribute("data-wbr-capture-hidden");
+    widget.mount();
+    assert.equal(
+      mockRootElement.getAttribute("data-wbr-capture-hidden"),
+      undefined,
+      "重新 mount 不得携带已过期的截图隐藏状态"
     );
   });
 
@@ -1231,6 +1973,200 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
 
     assert.equal(mockRootElement.style.right, "800px"); // maxRight = 1000 - 200
     assert.equal(mockRootElement.style.top, "560px"); // maxTop = 600 - 40
+  });
+
+  test("PC 桌面端主动贴边收起（Variant A）：默认展开，点击贴边按钮就近贴边，轻点展开、拖拽换边与保存态自动展开", () => {
+    const win = globalThis.window as any;
+    win.innerWidth = 1200;
+    win.innerHeight = 800;
+    let rectLeft = 940;
+    let rectTop = 720;
+    let rectWidth = 420;
+    let rectHeight = 36;
+    mockRootElement.getBoundingClientRect = () => ({
+      left: rectLeft,
+      top: rectTop,
+      right: rectLeft + rectWidth,
+      bottom: rectTop + rectHeight,
+      width: rectWidth,
+      height: rectHeight,
+    });
+
+    widget = new RecordingWidget(callbacks);
+    widget.mount();
+
+    // 1. 默认挂载不得处于贴边态，且方向指示朝右
+    assert.equal(mockRootElement.getAttribute("data-wbr-docked"), undefined);
+    assert.equal(mockRootElement.getAttribute("data-wbr-dock-side"), "right");
+
+    // 2. 点击内嵌贴边按钮 -> 就近贴右侧，箭头为 ‹，不持久化贴边态
+    const dockBtn = mockRootElement.querySelector("#__wbr_dock_btn__");
+    assert.ok(dockBtn);
+    dockBtn.click();
+
+    assert.equal(mockRootElement.getAttribute("data-wbr-docked"), "true");
+    assert.equal(mockRootElement.getAttribute("data-wbr-edge"), "right");
+    assert.equal(mockRootElement.style.right, "0px");
+    assert.equal(mockRootElement.style.left, "auto");
+    assert.equal(
+      mockRootElement.querySelector(".__wbr_mobile_arrow__").textContent,
+      "‹"
+    );
+
+    // 3. 贴边态下拖拽跨半屏到左侧 -> 自动吸附左侧并翻转箭头为 ›（不展开）
+    rectLeft = 1128;
+    rectTop = 720;
+    rectWidth = 72;
+    rectHeight = 32;
+    mockRootElement.dispatchEvent({
+      type: "pointerdown",
+      pointerId: 31,
+      button: 0,
+      clientX: 1160,
+      clientY: 736,
+    });
+    rectLeft = 120;
+    rectTop = 260;
+    win.dispatchEvent({
+      type: "pointermove",
+      pointerId: 31,
+      clientX: 160,
+      clientY: 276,
+    });
+    win.dispatchEvent({ type: "pointerup", pointerId: 31 });
+
+    assert.equal(mockRootElement.getAttribute("data-wbr-docked"), "true");
+    assert.equal(mockRootElement.getAttribute("data-wbr-edge"), "left");
+    assert.equal(mockRootElement.style.left, "0px");
+    assert.equal(mockRootElement.style.right, "auto");
+    assert.equal(
+      mockRootElement.querySelector(".__wbr_mobile_arrow__").textContent,
+      "›"
+    );
+
+    // 4. 贴边态下视口 resize 保持贴边并重新钳制高度
+    win.innerHeight = 400;
+    win.dispatchEvent({ type: "resize" });
+    assert.equal(mockRootElement.getAttribute("data-wbr-docked"), "true");
+    assert.equal(mockRootElement.style.left, "0px");
+
+    // 5. 贴边态下轻点（未拖动超过 6px）-> 恢复原完整录制条并靠左侧展开
+    win.innerHeight = 800;
+    rectLeft = 0;
+    rectTop = 260;
+    rectWidth = 72;
+    rectHeight = 32;
+    mockRootElement.dispatchEvent({
+      type: "pointerdown",
+      pointerId: 32,
+      button: 0,
+      clientX: 24,
+      clientY: 276,
+    });
+    rectWidth = 420;
+    rectHeight = 36;
+    win.dispatchEvent({ type: "pointerup", pointerId: 32 });
+
+    assert.equal(mockRootElement.getAttribute("data-wbr-docked"), undefined);
+    assert.equal(mockRootElement.getAttribute("data-wbr-edge"), undefined);
+    assert.equal(mockRootElement.style.right, "764px"); // 1200 - 420 - 16
+
+    // 6. 贴边态进入保存态时自动退出贴边态，避免保存胶囊被截断
+    rectLeft = 16;
+    dockBtn.click();
+    assert.equal(mockRootElement.getAttribute("data-wbr-docked"), "true");
+    assert.equal(mockRootElement.getAttribute("data-wbr-edge"), "left");
+
+    widget.setSavingState(true);
+    assert.equal(mockRootElement.getAttribute("data-wbr-docked"), undefined);
+    assert.equal(mockRootElement.getAttribute("data-wbr-edge"), undefined);
+    assert.equal(mockRootElement.classList.contains("__wbr_saving__"), true);
+  });
+
+  test("PC 桌面端扩大拖拽热区：拖动红点或计时器同样可移动录制条并更新贴边方向", () => {
+    const win = globalThis.window as any;
+    win.innerWidth = 1200;
+    win.innerHeight = 800;
+    let rectLeft = 750;
+    let rectTop = 720;
+    mockRootElement.getBoundingClientRect = () => ({
+      left: rectLeft,
+      top: rectTop,
+      right: rectLeft + 420,
+      bottom: rectTop + 36,
+      width: 420,
+      height: 36,
+    });
+
+    widget = new RecordingWidget(callbacks);
+    widget.mount();
+
+    const timerEl = mockRootElement.querySelector("#__wbr_timer_display__");
+    const dotEl = mockRootElement.querySelector(".__wbr_dot");
+    assert.ok(timerEl);
+    assert.ok(dotEl);
+
+    timerEl.dispatchEvent({
+      type: "pointerdown",
+      pointerId: 41,
+      button: 0,
+      clientX: 800,
+      clientY: 738,
+    });
+    assert.deepEqual(timerEl.capturedPointerIds, [41]);
+
+    rectLeft = 40;
+    rectTop = 180;
+    win.dispatchEvent({
+      type: "pointermove",
+      pointerId: 41,
+      clientX: 90,
+      clientY: 198,
+    });
+    assert.equal(mockRootElement.getAttribute("data-wbr-dock-side"), "left");
+    win.dispatchEvent({ type: "pointerup", pointerId: 41 });
+    assert.deepEqual(timerEl.releasedPointerIds, [41]);
+
+    dotEl.dispatchEvent({
+      type: "pointerdown",
+      pointerId: 42,
+      button: 0,
+      clientX: 70,
+      clientY: 198,
+    });
+    assert.deepEqual(dotEl.capturedPointerIds, [42]);
+    win.dispatchEvent({ type: "pointerup", pointerId: 42 });
+    assert.deepEqual(dotEl.releasedPointerIds, [42]);
+  });
+
+  test("桌面主动贴边模板包含内嵌贴边按钮与水平边缘胶囊样式，且双语 i18n 齐全", () => {
+    const html = buildWidgetRootHtml({
+      shortcutKeyText: "⌥S",
+      stopShortcutKeyText: "⇧⌘Y",
+    });
+    assert.match(
+      html,
+      /<button id="__wbr_dock_btn__" class="__wbr_dock_btn__"/
+    );
+    assert.match(
+      html,
+      /:host\(:not\(\[data-layout="mobile"\]\)\[data-wbr-docked="true"\]:not\(\.__wbr_saving__\)\) \.wbr-shell\{min-width:72px;max-width:86px;height:32px;/
+    );
+    assert.match(
+      html,
+      /:host\(\[data-layout="mobile"\]\) \.__wbr_dock_btn__\{display:none;\}/
+    );
+    assert.match(
+      html,
+      /:host\(:not\(\[data-layout="mobile"\]\):not\(\[data-wbr-docked="true"\]\):not\(\.__wbr_saving__\)\) \.__wbr_dot/
+    );
+
+    const zh = loadDict("zh_CN");
+    const en = loadDict("en");
+    assert.ok(zh.widgetDockToEdge?.message);
+    assert.ok(en.widgetDockToEdge?.message);
+    assert.ok(zh.widgetExpandFromEdge?.message);
+    assert.ok(en.widgetExpandFromEdge?.message);
   });
 
   test("移动仿真态全新双态交互：默认侧边磁吸胶囊、轻点侧边菜单展开、一键换边、全胶囊拖拽吸附与子流程互斥隐身", () => {
@@ -1396,7 +2332,7 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
     assert.equal(mockRootElement.classList.contains("__wbr_saving__"), false);
   });
 
-  test("移动端切回 PC 桌面端：清除移动态 inline 坐标样式，防移动端位置污染 PC 端，恢复 PC 默认右下角定位", () => {
+  test("移动端切回 PC 桌面端：清除移动态坐标与闲置态，并切换为桌面 1.5 秒闲置计时", () => {
     const win = globalThis.window as any;
     win.innerWidth = 375;
     win.innerHeight = 667;
@@ -1408,6 +2344,8 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
     // 移动态下确认有 inline top/right/left/bottom 样式
     assert.equal(mockRootElement.dataset.wbrMobileMode, "true");
     assert.notEqual(mockRootElement.style.top, "");
+    mockRootElement.classList.add("__wbr_idle_dim__");
+    (widget as any).guideBubbleController.dismiss();
 
     // 模拟切回 PC 桌面端 (1280x800)
     win.innerWidth = 1280;
@@ -1423,6 +2361,40 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
     assert.equal(mockRootElement.style.bottom, "");
     assert.equal(mockRootElement.style.left, "");
     assert.equal(mockRootElement.style.right, "");
+    assert.equal(
+      mockRootElement.classList.contains("__wbr_idle_dim__"),
+      false,
+      "切回桌面时必须先清除移动端遗留的闲置态"
+    );
+    assert.equal(
+      (widget as any).guideBubbleController.isShowing(),
+      false,
+      "引导关闭后不得阻塞桌面闲置计时"
+    );
+    assert.equal((widget as any).isHovering, false);
+    assert.notEqual(
+      (widget as any).idleDimTimer,
+      undefined,
+      "切回桌面后必须安排 1.5 秒闲置计时"
+    );
+
+    win.triggerIdleDimTimer();
+    assert.equal(
+      mockRootElement.classList.contains("__wbr_idle_dim__"),
+      true,
+      "桌面模式应重新启用自身的 1.5 秒闲置变淡计时"
+    );
+
+    // 再切回移动端时应清掉桌面闲置态，由移动端 3 秒计时接管
+    win.innerWidth = 375;
+    win.innerHeight = 667;
+    win.visualViewport.dispatchEvent({ type: "resize" });
+    assert.equal(mockRootElement.dataset.wbrMobileMode, "true");
+    assert.equal(
+      mockRootElement.classList.contains("__wbr_idle_dim__"),
+      false,
+      "切到移动端时必须清除桌面闲置态并交给移动端计时器"
+    );
   });
 
   test("移动仿真态 Code Review 缺陷修复综合验证：移动拖拽中 unmount 清理监听器、healthMsg XSS 转义、快捷键不裁切与气泡边界钳制", () => {
@@ -1544,6 +2516,302 @@ describe("RecordingWidget - Drag and Auto-Collapse", () => {
     assert.match(toast.style.cssText, /word-break:\s*break-word/);
   });
 
+  test("桌面模板使用流体设计令牌，闲置仅变淡且不隐藏四个操作按钮", () => {
+    const html = buildWidgetRootHtml({
+      shortcutKeyText: "Alt+S",
+      stopShortcutKeyText: "Ctrl+Shift+Y",
+    });
+
+    assert.doesNotMatch(
+      html,
+      /__wbr_collapsed__/,
+      "桌面模板不得残留旧折叠态 class 或按折叠态隐藏按钮的规则"
+    );
+    assert.match(
+      html,
+      /:host\(:not\(\[data-layout="mobile"\]\)\)\{--wbr-shell-h:clamp\(34px,calc\(30px \+ 0\.3125vw\),38px\);--wbr-shell-py:3px;[^}]*--wbr-btn-h:calc\(var\(--wbr-shell-h\) - var\(--wbr-shell-py\) \* 2 - 2px\);[^}]*--wbr-font-size:clamp\(11px,calc\(10px \+ 0\.078125vw\),12px\);[^}]*--wbr-saving-w:clamp\(224px,calc\(192px \+ 2\.5vw\),256px\);/,
+      "桌面流式令牌必须限定在非移动宿主并包含壳体、按钮、字号与保存宽度"
+    );
+    const desktopTokenBlock =
+      html.match(/:host\(:not\(\[data-layout="mobile"\]\)\)\{([^}]*)\}/)?.[1] ??
+      "";
+    for (const token of [
+      "--wbr-shell-h",
+      "--wbr-shell-py",
+      "--wbr-shell-pl",
+      "--wbr-shell-gap",
+      "--wbr-btn-h",
+      "--wbr-font-size",
+      "--wbr-btn-px",
+      "--wbr-stop-px",
+      "--wbr-discard-px",
+      "--wbr-discard-confirm-px",
+      "--wbr-btn-gap",
+      "--wbr-group-gap",
+      "--wbr-icon-size",
+      "--wbr-stop-icon-size",
+      "--wbr-dot-size",
+      "--wbr-handle-font",
+      "--wbr-divider-h",
+      "--wbr-kbd-h",
+      "--wbr-kbd-px",
+      "--wbr-kbd-font",
+      "--wbr-rec-font",
+      "--wbr-saving-w",
+      "--wbr-saving-px",
+      "--wbr-saving-label-font",
+      "--wbr-saving-pct-font",
+      "--wbr-health-max-w",
+    ]) {
+      assert.ok(
+        desktopTokenBlock.includes(`${token}:`),
+        `桌面作用域必须定义 ${token}`
+      );
+    }
+    assert.equal(
+      desktopTokenBlock.match(/--wbr-[\w-]+:/g)?.length,
+      26,
+      "桌面流体令牌列表必须保持 26 个统一设计变量"
+    );
+    assert.match(
+      html,
+      /:host\(:not\(\[data-layout="mobile"\]\)\) \.wbr-shell\{[^}]*gap:var\(--wbr-shell-gap\);[^}]*height:var\(--wbr-shell-h\);[^}]*padding:var\(--wbr-shell-py\) var\(--wbr-shell-py\) var\(--wbr-shell-py\) var\(--wbr-shell-pl\);/,
+      "桌面完整胶囊应使用同心流体内边距和壳体高度令牌"
+    );
+    assert.match(
+      html,
+      /\.wbr-shell\{[^}]*font:12px\/1 [^}]*\}/,
+      "共享壳体应保留移动端安全的 12px 字体基准"
+    );
+    assert.match(
+      html,
+      /:host\(:not\(\[data-layout="mobile"\]\)\.__wbr_idle_dim__\) \.wbr-shell\{opacity:\.62;/,
+      "桌面闲置态应通过软透明度降低视觉权重"
+    );
+    assert.match(
+      html,
+      /\.__wbr_btn\{[^}]*height:var\(--wbr-btn-h,28px\);[^}]*padding:0 var\(--wbr-btn-px,7px\);[^}]*font:500 var\(--wbr-font-size,11\.5px\)\/1 [^}]*gap:var\(--wbr-btn-gap,4px\);/,
+      "按钮应使用桌面流体高度、内边距、字号与间距令牌，并保留移动端回退值"
+    );
+    assert.match(
+      html,
+      /\.__wbr_saving_label__\{display:block;overflow:hidden;font-size:var\(--wbr-saving-label-font,12px\);/,
+      "保存标签应使用独立的桌面流体字号并保留 12px 回退值"
+    );
+    assert.match(
+      html,
+      /\.__wbr_btn_icon__\{width:var\(--wbr-icon-size,12px\);height:var\(--wbr-icon-size,12px\);/,
+      "操作图标应通过 CSS 宽高令牌缩放并保留 viewBox 清晰度"
+    );
+    assert.match(
+      html,
+      /:host\(\[data-layout="mobile"\]\) \.wbr-shell\{min-width:68px;max-width:80px;height:32px;/,
+      "移动端壳体必须继续使用固定 68–80 × 32px 布局"
+    );
+    assert.match(
+      html,
+      /<span class="__wbr_divider__" aria-hidden="true"><\/span><div class="__wbr_btn_group">/,
+      "状态区与操作区之间应保留垂直分隔线"
+    );
+    assert.match(
+      html,
+      /M14 2L7\.2 8\.8/,
+      "提工单按钮应使用区别于取景框的纸飞机图标"
+    );
+    assert.doesNotMatch(
+      html,
+      /__wbr_idle_dim__[^{}]*#__wbr_(?:issue|ticket|discard)_btn__/,
+      "桌面闲置变淡规则不得隐藏任何操作按钮"
+    );
+    for (const id of [
+      "__wbr_issue_btn__",
+      "__wbr_ticket_btn__",
+      "__wbr_stop_btn__",
+      "__wbr_discard_btn__",
+    ]) {
+      assert.ok(html.includes(`id="${id}"`), `桌面模板必须保留按钮 ${id}`);
+    }
+  });
+
+  test("保存态模板使用流体宽度令牌与 Codex 字素扫光，同时保持移动端宽度", () => {
+    const html = buildWidgetRootHtml({
+      shortcutKeyText: "Alt+S",
+      stopShortcutKeyText: "Ctrl+Shift+Y",
+    });
+
+    assert.match(
+      html,
+      /@property --wbr-saving-w\{syntax:"<length>";inherits:true;initial-value:240px;\}/,
+      "保存宽度必须注册为可计算长度的 CSS 自定义属性"
+    );
+    assert.match(
+      html,
+      /:host\(:not\(\[data-layout="mobile"\]\)\.__wbr_saving__\) \.wbr-shell\{width:var\(--wbr-saving-w\);height:var\(--wbr-shell-h\);min-width:var\(--wbr-saving-w\);max-width:var\(--wbr-saving-w\);/,
+      "桌面保存壳宽高必须绑定流体保存宽度与壳体高度令牌"
+    );
+    assert.match(
+      html,
+      /:host\(\[data-layout="mobile"\]\.__wbr_saving__\) \.wbr-shell\{width:88px;min-width:80px;max-width:96px;/,
+      "移动保存壳应收敛到 80–96px 的吸边胶囊"
+    );
+    assert.match(
+      html,
+      /\.__wbr_spinner\.__wbr_saving_orb__\{[^}]*width:8px;height:8px;[^}]*background:conic-gradient\(#38bdf8,#818cf8,#38bdf8\);[^}]*animation:wbr-orb-spin 3s linear infinite;/,
+      "左侧状态应由 8px、3 秒旋转的极光光球编码"
+    );
+    assert.doesNotMatch(
+      html,
+      /__wbr_saving_ring__|__wbr_ring_arc__|__wbr_ring_check__/,
+      "保存模板不得残留旧进度环结构"
+    );
+    assert.match(
+      html,
+      /:host\(\.__wbr_saving__\) \.__wbr_saving_fill__,:host\(\.__wbr_saving__\) \.__wbr_saving_front__\{display:none !important;\}/,
+      "整颗胶囊的羽化底色和前沿光必须彻底关闭"
+    );
+    assert.match(
+      html,
+      /\.__wbr_saving_track__\{[^}]*grid-column:2\/4;[^}]*height:4px;[^}]*background:rgba\(255,255,255,0\.08\);/,
+      "保存态必须提供固定的 4px 长条轨道"
+    );
+    assert.match(
+      html,
+      /\.__wbr_saving_track_fill__\{[^}]*width:var\(--wbr-save-position,12%\);[^}]*background:linear-gradient\(90deg,#38bdf8,#818cf8\);/,
+      "长条填充必须直接由真实进度驱动"
+    );
+    assert.match(
+      html,
+      /:host\(\.__wbr_saving__\[data-wbr-saving-done="true"\]\) \.__wbr_saving_track_fill__\{background:linear-gradient\(90deg,#10b981,#6ee7b7\);/,
+      "完成态长条必须切换为翠绿渐变"
+    );
+    assert.match(
+      html,
+      /\.__wbr_saving_grapheme__\{color:inherit;-webkit-text-fill-color:currentColor;\}/,
+      "文案必须拆成可逐字素着色的 span"
+    );
+    assert.match(
+      html,
+      /animation:wbr-saving-cursor 900ms ease-in-out infinite;/,
+      "运行态必须保留 900ms 呼吸的流式光标"
+    );
+    assert.match(
+      html,
+      /:host\(\.__wbr_saving__\[data-wbr-saving-done="true"\]\) \.__wbr_saving_grapheme__\{color:#d1fae5 !important;-webkit-text-fill-color:#d1fae5 !important;\}/,
+      "完成态必须强制覆盖所有字素颜色"
+    );
+    assert.match(
+      html,
+      /:host\(\.__wbr_saving__\[data-wbr-saving-done="true"\]\) \.wbr-shell::after\{animation:wbr-border-sweep \.4s/,
+      "完成态应通过 400ms 翠绿边框光扫收尾"
+    );
+    assert.match(
+      html,
+      /:host\(\.__wbr_saving__\[data-wbr-saving-done="true"\]\) \.__wbr_saving_pct__\{display:block;visibility:hidden;\}/,
+      "完成态必须隐藏 100% 但保留占位，避免轨道横向跳动"
+    );
+    assert.match(
+      html,
+      /:host\(:not\(\[data-layout="mobile"\]\)\.__wbr_saving__\[data-wbr-saving-kind="discard"\]\) \.wbr-shell\{width:var\(--wbr-saving-w\);min-width:var\(--wbr-saving-w\);max-width:var\(--wbr-saving-w\);border-color:rgba\(255,255,255,0\.13\);\}/,
+      "丢弃态必须与导出态同宽并移除红色边框"
+    );
+    assert.match(
+      html,
+      /:host\(\[data-layout="mobile"\]\.__wbr_saving__\) \.__wbr_saving_text_wrap__/,
+      "移动端必须隐藏阶段文字"
+    );
+    assert.match(
+      html,
+      /:host\(\.__wbr_saving__:not\(\[data-wbr-saving-kind="discard"\]\)\) \.__wbr_saving_track__\{display:block;\}/,
+      "移动端仍必须显示固定长条"
+    );
+    assert.match(
+      html,
+      /@media \(prefers-reduced-motion:reduce\)\{[\s\S]*__wbr_spinner\.__wbr_saving_orb__[^{}]*\{animation:none;/,
+      "减少动态效果模式必须停用光球和呼吸动效"
+    );
+    assert.match(
+      html,
+      /@media \(prefers-reduced-motion:reduce\)\{[\s\S]*__wbr_saving_track_fill__::after\{animation:none;/,
+      "减少动态效果模式必须停用长条 sheen 和流式光标"
+    );
+    assert.match(
+      html,
+      /\.__wbr_drag_handle,\.__wbr_dot,\[data-wbr-rec-tag\],\.__wbr_btn_group,\.__wbr_divider__,\.__wbr_mobile_arrow__\{transition:opacity \.11s ease-out,transform \.12s cubic-bezier\(\.4,0,1,1\),filter \.11s ease-out;\}/,
+      "录制态元素进入保存态时必须具备退场过渡，避免同步硬切"
+    );
+    assert.match(
+      html,
+      /:host\(:not\(\[data-layout="mobile"\]\)\.__wbr_saving__\) \.wbr-shell\{[^}]*justify-content:flex-end;/,
+      "桌面保存态壳体须右对齐锚定退场按钮组，避免计时脱流引发左跳"
+    );
+    assert.match(
+      html,
+      /:host\(:not\(\[data-layout="mobile"\]\)\.__wbr_saving__\.__wbr_saving_morph__\) \.wbr-shell\{min-width:0;max-width:none;\}/,
+      "形变过渡期间必须解除 min/max-width 钳位，避免 width transition 在首帧被 max-width 截断"
+    );
+    assert.match(
+      html,
+      /@keyframes wbr-saving-content-in\{from\{opacity:0;transform:translateX\(10px\) scale\(\.97\);filter:blur\(2px\);\}to\{opacity:1;transform:translateX\(0\) scale\(1\);filter:blur\(0\);\}\}/,
+      "保存态内容须沿收缩方向带微位移顺势落位"
+    );
+  });
+
+  test("普通录制隐藏冗余 REC 标签，暂停及非 RECORDING 健康状态自动显示", () => {
+    const html = buildWidgetRootHtml({
+      shortcutKeyText: "Alt+S",
+      stopShortcutKeyText: "Ctrl+Shift+Y",
+    });
+    assert.match(
+      html,
+      /<span data-wbr-rec-tag data-wbr-rec-idle="true">REC<\/span>/
+    );
+    assert.match(
+      html,
+      /\[data-wbr-rec-tag\]\[data-wbr-rec-idle="true"\]\{display:none;\}/
+    );
+
+    widget = new RecordingWidget(callbacks);
+    widget.mount();
+    const recTag = mockRootElement.querySelector("[data-wbr-rec-tag]");
+    assert.equal(recTag.textContent, "REC");
+    assert.equal(recTag.getAttribute("data-wbr-rec-idle"), "true");
+
+    widget.updatePauseState(true);
+    assert.equal(recTag.textContent, t("widgetPaused"));
+    assert.equal(recTag.getAttribute("data-wbr-rec-idle"), undefined);
+
+    widget.updatePauseState(false);
+    assert.equal(recTag.textContent, "REC");
+    assert.equal(recTag.getAttribute("data-wbr-rec-idle"), "true");
+
+    widget.updateHealth({
+      code: "STORAGE_NEAR_LIMIT",
+      badgeText: "FULL",
+      badgeColor: "#f79009",
+      message: "storage nearly full",
+    } as any);
+    assert.equal(recTag.textContent, "FULL");
+    assert.equal(recTag.getAttribute("data-wbr-rec-idle"), undefined);
+
+    widget.updateHealth({
+      code: "RECORDING",
+      badgeText: "REC",
+      badgeColor: "#d92d20",
+      message: "healthy",
+    } as any);
+    assert.equal(recTag.textContent, "REC");
+    assert.equal(recTag.getAttribute("data-wbr-rec-idle"), "true");
+
+    widget.updateHealth({
+      code: "UNRECOVERABLE",
+      badgeText: "ERR",
+      badgeColor: "#101828",
+      message: "unrecoverable",
+    } as any);
+    assert.equal(recTag.textContent, "ERR");
+    assert.equal(recTag.getAttribute("data-wbr-rec-idle"), undefined);
+  });
+
   test("支持 attachShadow 时优先挂载 Open Shadow DOM 并设置 data-layout 响应式属性", () => {
     let capturedMode: string | undefined;
     let shadowHtml = "";
@@ -1612,8 +2880,15 @@ describe("RecordingWidget - i18n", () => {
       "discardRecording",
       "confirmDiscard",
       "widgetToolbarDiscardTooltip",
+      "widgetStopAndExport",
       "discarding",
       "recordingDiscarded",
+      "savingPhaseFinalizing",
+      "savingPhaseAssembling",
+      "savingPhasePacking",
+      "savingPhaseDownloading",
+      "savingDoneAi",
+      "savingDoneTicket",
     ] as const) {
       assert.ok(key in zhDict, `i18n key '${key}' 缺失于 zh_CN/messages.json`);
       assert.ok(key in enDict, `i18n key '${key}' 缺失于 en/messages.json`);
@@ -1624,6 +2899,8 @@ describe("RecordingWidget - i18n", () => {
         `en 文案 '${key}' 不得混入中文`
       );
     }
+    assert.equal(zhDict.widgetStopAndExport.message, "结束并导出");
+    assert.equal(enDict.widgetStopAndExport.message, "Stop & Export");
   });
 
   test("悬浮条圈选与停止按钮具有强化的 Tooltip 语义与快捷键提示", () => {
@@ -1971,7 +3248,7 @@ describe("RecordingWidget - Smooth Close and Saving Lifecycle", () => {
     await p;
   });
 
-  test("setSavingState(false) 恢复非保存状态并触发自动折叠定时器", () => {
+  test("setSavingState 处理期间保持明亮，结束后重新启动 1.5 秒闲置变淡计时", () => {
     let timeoutMs = 0;
     const origSetTimeout = (globalThis as any).window.setTimeout;
     (globalThis as any).window.setTimeout = (fn: () => void, ms: number) => {
@@ -1981,7 +3258,13 @@ describe("RecordingWidget - Smooth Close and Saving Lifecycle", () => {
     try {
       widget = new RecordingWidget(callbacks);
       widget.mount();
+      mockRootElement.classList.add("__wbr_idle_dim__");
       widget.setSavingState(true);
+      assert.equal(
+        mockRootElement.classList.contains("__wbr_idle_dim__"),
+        false,
+        "进入保存态时必须立即清除桌面闲置变淡"
+      );
       widget.setSavingState(false);
       assert.equal(widget.isSaving, false);
       assert.equal(timeoutMs, 1500);

@@ -71,6 +71,7 @@ const INITIAL_REC_OPTS = {
   captureNetworkBodies: true,
   captureFullResponseBody: false,
   captureFrameworkState: true,
+  captureCircleGesture: true,
   privacyMode: "safe" as "safe" | "strict" | "raw",
 };
 type PopupRecOpts = typeof INITIAL_REC_OPTS;
@@ -166,6 +167,10 @@ function mergeStoredRecOpts(
       last.captureFrameworkState,
       prev.captureFrameworkState
     ),
+    captureCircleGesture: pickBool(
+      last.captureCircleGesture,
+      prev.captureCircleGesture
+    ),
     privacyMode:
       last.privacyMode === "safe" ||
       last.privacyMode === "strict" ||
@@ -236,6 +241,7 @@ export function PopupApp() {
     captureNetworkBodies,
     captureFullResponseBody,
     captureFrameworkState,
+    captureCircleGesture,
     privacyMode,
   } = recOpts;
 
@@ -354,6 +360,7 @@ export function PopupApp() {
         ? captureFullResponseBody
         : false,
       captureFrameworkState,
+      captureCircleGesture,
       privacyMode,
     };
     void chrome.storage.local
@@ -442,6 +449,7 @@ export function PopupApp() {
         captureNetwork && captureNetworkBodies
           ? captureFullResponseBody
           : false,
+      captureCircleGesture,
     };
     void chrome.storage.local
       .set({
@@ -710,6 +718,7 @@ export function PopupApp() {
           }
           onSetResponseBodyPolicy={handleSetResponseBodyPolicy}
           onSetCaptureFrameworkState={(v) => setOpt("captureFrameworkState", v)}
+          onSetCaptureCircleGesture={(v) => setOpt("captureCircleGesture", v)}
           onSetPrivacyMode={(v) => setOpt("privacyMode", v)}
         />
       </section>

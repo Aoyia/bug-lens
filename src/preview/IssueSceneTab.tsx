@@ -23,7 +23,8 @@ const SEQUENCE_KIND_KEYS: Record<IssueSequenceInteraction["kind"], string> = {
 };
 
 function sequenceKindLabel(kind: IssueSequenceInteraction["kind"]): string {
-  return t(SEQUENCE_KIND_KEYS[kind]) || kind;
+  const key = (SEQUENCE_KIND_KEYS as Record<string, string | undefined>)[kind];
+  return key ? t(key) || kind : kind;
 }
 
 function formatSequenceOffset(offsetMs: number): string {

@@ -10,12 +10,6 @@ import type { IssueScenePreview } from "../../preview/issue-scene-view";
 import { EvidenceReportView } from "../../preview/evidence-report-view";
 import { bindWorkspaceResizer } from "../../preview/workspace-resizer";
 import { applyI18n, isEn, t } from "../../shared/i18n";
-import {
-  DEFAULT_THEME,
-  THEME_IDS,
-  normalizeTheme,
-  type ThemeId,
-} from "../../shared/theme";
 import "../../shared/ui/truncated-text";
 
 type StaticReportData = {
@@ -36,61 +30,12 @@ declare global {
   }
 }
 
-const THEME_LABEL_FALLBACKS: Record<ThemeId, [string, string, string]> = {
-  sunset: ["reportThemeSwitchToSunset", "落日柔雾", "Sunset Mist"],
-  neko: ["reportThemeSwitchToNeko", "猫猫", "Neko"],
-  classic: ["reportThemeSwitchToClassic", "经典瓷白", "Classic"],
-};
-
 function tf(key: string, zh: string, en = zh): string {
   const v = t(key);
   return v && v !== key ? v : isEn() ? en : zh;
 }
 
-function getNextReportTheme(current: ThemeId): ThemeId {
-  return THEME_IDS[(THEME_IDS.indexOf(current) + 1) % THEME_IDS.length];
-}
-
-function bindReportThemeToggle(): void {
-  const toggleBtn = document.querySelector<HTMLButtonElement>(
-    "#report-theme-toggle"
-  );
-  if (!toggleBtn) return;
-
-  const syncState = () => {
-    const current = normalizeTheme(
-      document.documentElement.getAttribute("data-theme")
-    );
-    const next = getNextReportTheme(current);
-    const [k, zh, en] =
-      THEME_LABEL_FALLBACKS[next] ?? THEME_LABEL_FALLBACKS.classic;
-    toggleBtn.textContent = tf(k, zh, en);
-    toggleBtn.dataset.theme = current;
-    toggleBtn.dataset.nextTheme = next;
-    toggleBtn.title = tf(
-      "reportThemeToggleTitle",
-      "切换报告外观皮肤",
-      "Toggle report visual theme"
-    );
-    toggleBtn.setAttribute("aria-pressed", String(current !== DEFAULT_THEME));
-  };
-
-  syncState();
-  toggleBtn.addEventListener("click", () => {
-    const next = getNextReportTheme(
-      normalizeTheme(document.documentElement.getAttribute("data-theme"))
-    );
-    if (next === DEFAULT_THEME) {
-      document.documentElement.removeAttribute("data-theme");
-    } else {
-      document.documentElement.setAttribute("data-theme", next);
-    }
-    syncState();
-  });
-}
-
 applyI18n();
-bindReportThemeToggle();
 // 顶层绑定工作区分隔栏拖拽，保证数据缺失或版本异常降级时仍可交互
 bindWorkspaceResizer(document);
 

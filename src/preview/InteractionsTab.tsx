@@ -35,11 +35,6 @@ function StepUrl({ url }: { url: string }) {
     </span>
   );
 }
-import {
-  getCardVisibilityStyle,
-  ProgressiveListControls,
-  useProgressiveList,
-} from "./ProgressiveList.tsx";
 
 function formatStepForAi(
   card: GroupedInteractionCard,
@@ -120,10 +115,6 @@ export const InteractionsTab = memo(function InteractionsTab({
   const groupedCards = useMemo(() => {
     return groupInteractions(snapshot.included, t);
   }, [snapshot.included]);
-  const progressive = useProgressiveList(
-    groupedCards,
-    snapshot.included.length
-  );
 
   // 会话时间原点：与 NetworkTab / StreamTab / ConsoleTab 一致，行时间优先显示相对录制起点的耗时
   const originEpochMs = snapshot.startedAtEpochMs;
@@ -146,11 +137,9 @@ export const InteractionsTab = memo(function InteractionsTab({
     );
   }
 
-  const cardStyle = getCardVisibilityStyle(progressive.visibleCount);
-
   return (
     <>
-      {progressive.visibleItems.map((card, cardIndex) => {
+      {groupedCards.map((card, cardIndex) => {
         const primary = card.primaryRecord;
         const primaryOriginalIndex = snapshot.all.findIndex(
           (item) => item.id === primary.id
@@ -235,7 +224,6 @@ export const InteractionsTab = memo(function InteractionsTab({
           <article
             key={card.id}
             className={`item grouped-card ${isActive ? "active" : ""} ${card.kind}`}
-            style={cardStyle}
             data-index={primaryOriginalIndex}
             data-step={cardIndex + 1}
             data-interaction-ids={card.children.map((c) => c.id).join(",")}
@@ -569,13 +557,6 @@ export const InteractionsTab = memo(function InteractionsTab({
           </article>
         );
       })}
-      <ProgressiveListControls
-        visibleCount={progressive.visibleCount}
-        totalCount={progressive.totalCount}
-        remaining={progressive.remaining}
-        onShowMore={progressive.showMore}
-        onExpandAll={progressive.expandAll}
-      />
     </>
   );
 });

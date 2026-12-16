@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, test } from "node:test";
 
+// @ts-expect-error scripts/build.mjs 是未生成类型声明的构建脚本
+import { compileReportStaticCss } from "../scripts/build.mjs";
 import {
   buildEvidencePackage,
   type EvidencePackageSnapshot,
@@ -97,7 +99,7 @@ describe("theme helpers", () => {
     }
   });
 
-  test("mergeAppSettings backfills missing theme fields, preserves explicit values, and falls back on invalid theme", () => {
+  test("mergeAppSettings backfills theme, ignores legacy syncReportTheme, and falls back on invalid theme", () => {
     const legacyMerged = mergeAppSettings(DEFAULT_APP_SETTINGS, {
       workflow: {
         language: "zh-CN",
@@ -107,7 +109,13 @@ describe("theme helpers", () => {
       },
     });
     assert.equal(legacyMerged.workflow.theme, "classic");
-    assert.equal(legacyMerged.workflow.syncReportTheme, true);
+    assert.equal(
+      Object.prototype.hasOwnProperty.call(
+        legacyMerged.workflow,
+        "syncReportTheme"
+      ),
+      false
+    );
     assert.equal(legacyMerged.workflow.language, "zh-CN");
     assert.equal(legacyMerged.workflow.stopAction, "silentExport");
 
@@ -118,16 +126,13 @@ describe("theme helpers", () => {
       },
     });
     assert.equal(sunsetMerged.workflow.theme, "sunset");
-    assert.equal(sunsetMerged.workflow.syncReportTheme, false);
-
-    const nekoMerged = mergeAppSettings(DEFAULT_APP_SETTINGS, {
-      workflow: {
-        theme: "neko",
-        syncReportTheme: true,
-      },
-    });
-    assert.equal(nekoMerged.workflow.theme, "neko");
-    assert.equal(nekoMerged.workflow.syncReportTheme, true);
+    assert.equal(
+      Object.prototype.hasOwnProperty.call(
+        sunsetMerged.workflow,
+        "syncReportTheme"
+      ),
+      false
+    );
 
     const invalidMerged = mergeAppSettings(DEFAULT_APP_SETTINGS, {
       workflow: {
@@ -136,10 +141,16 @@ describe("theme helpers", () => {
       },
     });
     assert.equal(invalidMerged.workflow.theme, "classic");
-    assert.equal(invalidMerged.workflow.syncReportTheme, false);
+    assert.equal(
+      Object.prototype.hasOwnProperty.call(
+        invalidMerged.workflow,
+        "syncReportTheme"
+      ),
+      false
+    );
   });
 
-  test("buildEvidencePackage injects data-theme and replaces html lang based on theme option", () => {
+  test("buildEvidencePackage always strips data-theme and replaces html lang", () => {
     const session: RecordingSession = {
       id: "theme-test-session",
       schemaVersion: 2,
@@ -205,31 +216,19 @@ describe("theme helpers", () => {
       return new TextDecoder().decode(reportFile.data);
     };
 
-    const defaultHtml = readReportHtml(buildEvidencePackage(snapshot, assets));
-    assert.equal(defaultHtml.includes('data-theme="'), false);
-    assert.ok(defaultHtml.includes(`<html lang="${expectedLocale}">`));
-
-    const classicHtml = readReportHtml(
-      buildEvidencePackage(snapshot, assets, { theme: "classic" })
-    );
-    assert.equal(classicHtml.includes('data-theme="'), false);
-    assert.ok(classicHtml.includes(`<html lang="${expectedLocale}">`));
-
-    const sunsetHtml = readReportHtml(
-      buildEvidencePackage(snapshot, assets, { theme: "sunset" })
-    );
-    assert.ok(sunsetHtml.includes('data-theme="sunset"'));
-    assert.ok(
-      sunsetHtml.includes(`<html lang="${expectedLocale}" data-theme="sunset">`)
-    );
-
-    const nekoHtml = readReportHtml(
-      buildEvidencePackage(snapshot, assets, { theme: "neko" })
-    );
-    assert.ok(nekoHtml.includes('data-theme="neko"'));
-    assert.ok(
-      nekoHtml.includes(`<html lang="${expectedLocale}" data-theme="neko">`)
-    );
+    for (const html of [
+      assets.html,
+      assets.html.replace(
+        '<html lang="en">',
+        '<html lang="en" data-theme="neko">'
+      ),
+    ]) {
+      const reportHtml = readReportHtml(
+        buildEvidencePackage(snapshot, { ...assets, html })
+      );
+      assert.ok(reportHtml.includes(`<html lang="${expectedLocale}">`));
+      assert.equal(reportHtml.match(/data-theme=/g)?.length ?? 0, 0);
+    }
   });
 
   test("neko preview theme keeps overflow-visible stickers while bounding grid row and panel heights for scrolling", () => {
@@ -312,39 +311,60 @@ describe("theme helpers", () => {
     }
   });
 
-  test("report static.css preserves data-next-theme dot specificity and <=900px stacked layout overrides", () => {
+  test("offline report source excludes runtime theme switching and preserves stacked layout", () => {
+    const reportHtml = readFileSync(
+      resolve(import.meta.dirname, "../src/entrypoints/report/index.html"),
+      "utf-8"
+    );
+    const reportScript = readFileSync(
+      resolve(import.meta.dirname, "../src/entrypoints/report/index.ts"),
+      "utf-8"
+    );
     const reportStaticCss = readFileSync(
       resolve(import.meta.dirname, "../src/entrypoints/report/static.css"),
       "utf-8"
     );
 
+    assert.equal(reportHtml.includes("report-theme-toggle"), false);
     assert.equal(
-      /html\[data-theme="(?:sunset|neko)"\]\s+\.report-theme-toggle::before\s*\{/.test(
-        reportStaticCss
-      ),
+      reportScript.includes("shared/theme"),
       false,
-      "theme-scoped ::before overrides must not hijack [data-next-theme]::before dot colors"
+      "offline report entry must not import extension theme runtime"
     );
-
-    for (const nextTheme of ["classic", "sunset", "neko"]) {
-      assert.match(
-        reportStaticCss,
-        new RegExp(
-          `:root\\s+\\.report-theme-toggle\\[data-next-theme="${nextTheme}"\\]::before`
-        ),
-        `report/static.css must define high-specificity dot rule for data-next-theme="${nextTheme}"`
-      );
-    }
+    assert.equal(reportScript.includes("report-theme-toggle"), false);
+    assert.equal(reportScript.includes("data-theme"), false);
+    assert.equal(reportStaticCss.includes("report-theme-toggle"), false);
+    assert.equal(reportStaticCss.includes("data-theme"), false);
 
     const stackedMediaMatch = reportStaticCss.match(
       /@media\s*\(max-width:\s*900px\)\s*\{([\s\S]*?)\n\}/
     );
     assert.ok(stackedMediaMatch, "@media (max-width: 900px) block must exist");
     const stackedBlock = stackedMediaMatch[1];
-    assert.match(stackedBlock, /html\[data-theme\]\s+\.zen-titlebar/);
-    assert.match(stackedBlock, /html\[data-theme\]\s+\.zen-workspace/);
-    assert.match(stackedBlock, /html\[data-theme\]\s+\.zen-left-panel/);
-    assert.match(stackedBlock, /html\[data-theme\]\s+\.zen-right-panel/);
+    assert.match(stackedBlock, /\.zen-titlebar\s*\{/);
+    assert.match(stackedBlock, /\.zen-workspace\s*\{/);
+    assert.match(
+      stackedBlock,
+      /\.zen-left-panel,[\s\S]*?\.zen-right-panel\s*\{/
+    );
+  });
+
+  test("compiled offline report CSS contains only shared report styles", async () => {
+    const css = await compileReportStaticCss({ minify: true });
+
+    assert.ok(css.length > 0, "compiled report CSS must be non-empty");
+    assert.match(css, /\.zen-workspace/);
+    assert.match(css, /\.report-status/);
+    assert.equal(css.includes("data-theme"), false);
+    assert.equal(css.includes("data:image/webp"), false);
+    assert.equal(css.includes(".ticket-modal-header"), false);
+    assert.equal(css.includes(".ticket-modal-tabs"), false);
+    assert.equal(css.includes(".playwright-script-output"), false);
+    assert.match(css, /\.confirm-dialog/);
+    assert.ok(
+      Buffer.byteLength(css, "utf8") < 80_000,
+      "offline report CSS must stay below 80 KB"
+    );
   });
 
   test("neko responsive sticker guards and preview issue-pane scroll rules are present", () => {

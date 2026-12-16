@@ -17,6 +17,7 @@ export const DEFAULT_RECORDING_OPTIONS: RecordingOptions = {
   captureStaticBodies: false,
   captureFullResponseBody: false,
   captureFrameworkState: true,
+  captureCircleGesture: true,
   privacyMode: "safe",
   mediaTimesliceMs: 1_000,
   maxResponseBodyBytes: DEFAULT_STORAGE_POLICY.maxResponseBodyBytes,

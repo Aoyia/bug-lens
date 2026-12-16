@@ -66,9 +66,13 @@ function stoppedTimeline(
 ): RecordingSession["timeline"] {
   const startedAt =
     session.timeline.startedAtEpochMs ?? session.timeline.createdAtEpochMs;
+  const openPauseDelta =
+    session.timeline.isPaused && session.timeline.pausedAtEpochMs != null
+      ? Math.max(0, stoppedAtEpochMs - session.timeline.pausedAtEpochMs)
+      : 0;
   const paused = Math.max(
     pausedDurationMs ?? 0,
-    session.timeline.pausedDurationMs ?? 0
+    (session.timeline.pausedDurationMs ?? 0) + openPauseDelta
   );
   return {
     ...session.timeline,
@@ -113,26 +117,39 @@ export function applySessionEvent(
 
     case "paused": {
       if (!ACTIVE_STATUSES.has(session.status)) return session;
+      if (session.timeline.isPaused) return session;
       return {
         ...session,
         timeline: {
           ...session.timeline,
           isPaused: true,
           pausedAtEpochMs: event.atEpochMs,
-          pausedDurationMs: event.pausedDurationMs,
+          pausedDurationMs: Math.max(
+            session.timeline.pausedDurationMs ?? 0,
+            event.pausedDurationMs ?? 0
+          ),
         },
       };
     }
 
     case "resumed": {
       if (!ACTIVE_STATUSES.has(session.status)) return session;
+      if (!session.timeline.isPaused) return session;
+      const prevPaused = session.timeline.pausedDurationMs ?? 0;
+      const elapsedPause =
+        session.timeline.pausedAtEpochMs != null
+          ? Math.max(0, event.atEpochMs - session.timeline.pausedAtEpochMs)
+          : 0;
       return {
         ...session,
         timeline: {
           ...session.timeline,
           isPaused: false,
           pausedAtEpochMs: undefined,
-          pausedDurationMs: event.pausedDurationMs,
+          pausedDurationMs: Math.max(
+            prevPaused + elapsedPause,
+            event.pausedDurationMs ?? 0
+          ),
         },
       };
     }

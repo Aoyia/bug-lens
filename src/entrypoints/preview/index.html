@@ -299,7 +299,7 @@
 
         <!-- 右侧 Tab 调试工作区 Right Panel: Zen Tabbed Workspace -->
         <div class="zen-right-panel">
-          <div class="zen-tab-box">
+          <div class="zen-tab-box" data-loading="pending">
             <!-- 极简 Segmented Tab Header -->
             <div
               class="zen-tab-bar"
@@ -406,58 +406,71 @@
               </div>
             </div>
 
-            <!-- Tab 面板 1：问题现场 (单卡片整合) -->
-            <div
-              id="tab-pane-issues"
-              class="zen-tab-pane"
-              role="tabpanel"
-              aria-labelledby="tab-btn-issues"
-            >
-              <div class="integrated-card-panel">
-                <div id="issue-scenes" class="issue-scenes-list"></div>
+            <div class="zen-tab-body">
+              <div
+                id="workspace-load-beam"
+                class="zen-load-beam"
+                role="status"
+                aria-live="polite"
+                hidden
+              >
+                <span class="sr-only" data-i18n="loading">加载中…</span>
               </div>
-            </div>
+              <div class="zen-stage-ambient" aria-hidden="true"></div>
 
-            <!-- Tab 面板 2：交互步骤 (时间轴线性流式面板) -->
-            <div
-              id="tab-pane-steps"
-              class="zen-tab-pane"
-              hidden
-              role="tabpanel"
-              aria-labelledby="tab-btn-steps"
-            >
-              <div id="interactions" class="list large-list"></div>
-            </div>
+              <!-- Tab 面板 1：问题现场 (单卡片整合) -->
+              <div
+                id="tab-pane-issues"
+                class="zen-tab-pane"
+                role="tabpanel"
+                aria-labelledby="tab-btn-issues"
+              >
+                <div class="integrated-card-panel">
+                  <div id="issue-scenes" class="issue-scenes-list"></div>
+                </div>
+              </div>
 
-            <!-- Tab 面板 3–6：由 Preact 按需挂载 -->
-            <div
-              id="tab-pane-console"
-              class="zen-tab-pane"
-              hidden
-              role="tabpanel"
-              aria-labelledby="tab-btn-console"
-            ></div>
-            <div
-              id="tab-pane-network"
-              class="zen-tab-pane"
-              hidden
-              role="tabpanel"
-              aria-labelledby="tab-btn-network"
-            ></div>
-            <div
-              id="tab-pane-framework"
-              class="zen-tab-pane"
-              hidden
-              role="tabpanel"
-              aria-labelledby="tab-btn-framework"
-            ></div>
-            <div
-              id="tab-pane-stream"
-              class="zen-tab-pane"
-              hidden
-              role="tabpanel"
-              aria-labelledby="tab-btn-stream"
-            ></div>
+              <!-- Tab 面板 2：交互步骤 (时间轴线性流式面板) -->
+              <div
+                id="tab-pane-steps"
+                class="zen-tab-pane"
+                hidden
+                role="tabpanel"
+                aria-labelledby="tab-btn-steps"
+              >
+                <div id="interactions" class="list large-list"></div>
+              </div>
+
+              <!-- Tab 面板 3–6：由 Preact 按需挂载 -->
+              <div
+                id="tab-pane-console"
+                class="zen-tab-pane"
+                hidden
+                role="tabpanel"
+                aria-labelledby="tab-btn-console"
+              ></div>
+              <div
+                id="tab-pane-network"
+                class="zen-tab-pane"
+                hidden
+                role="tabpanel"
+                aria-labelledby="tab-btn-network"
+              ></div>
+              <div
+                id="tab-pane-framework"
+                class="zen-tab-pane"
+                hidden
+                role="tabpanel"
+                aria-labelledby="tab-btn-framework"
+              ></div>
+              <div
+                id="tab-pane-stream"
+                class="zen-tab-pane"
+                hidden
+                role="tabpanel"
+                aria-labelledby="tab-btn-stream"
+              ></div>
+            </div>
           </div>
         </div>
       </main>

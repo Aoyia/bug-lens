@@ -25,7 +25,7 @@ export class MultiTabManager {
   private primaryWindowId: number | undefined;
   private primaryTabActive = true;
   private primaryWindowFocused = true;
-  private autoPausedVideo = false;
+  private lastVideoPaused = false;
   private windowBlurTimer: ReturnType<typeof setTimeout> | undefined;
   private attached = false;
 
@@ -71,7 +71,7 @@ export class MultiTabManager {
     this.primaryWindowId = session.target.windowId;
     this.primaryTabActive = true;
     this.primaryWindowFocused = true;
-    this.autoPausedVideo = false;
+    this.lastVideoPaused = Boolean(session.timeline.isPaused);
     const initialTarget: TargetTabInfo = {
       tabId: session.target.tabId,
       windowId: session.target.windowId,
@@ -170,15 +170,11 @@ export class MultiTabManager {
     this.primaryWindowId = undefined;
     this.primaryTabActive = true;
     this.primaryWindowFocused = true;
-    this.autoPausedVideo = false;
+    this.lastVideoPaused = false;
   }
 
   isPrimaryTabVisible(): boolean {
     return this.primaryTabActive && this.primaryWindowFocused;
-  }
-
-  markAutoPausedForBackground(): void {
-    if (!this.isPrimaryTabVisible()) this.autoPausedVideo = true;
   }
 
   private clearWindowBlurTimer(): void {
@@ -188,27 +184,29 @@ export class MultiTabManager {
     }
   }
 
-  /** 单标签页录屏模式下按主标签页可见性自动暂停/恢复视频编码，消除后台无效录制与存储浪费 */
-  private syncAutoVideoPause(session: RecordingSession): void {
+  /**
+   * 唯一媒体暂停/恢复仲裁点：
+   * 由全局暂停态（isPaused）与单标签页主窗口可见性（isPrimaryTabVisible）共同推导目标状态，
+   * 幂等同步给 Offscreen MediaRecorder，消除多源竞态与副 Tab 后台偷录。
+   */
+  syncVideoPauseState(session: RecordingSession): void {
+    if (!session.options.captureVideo) return;
     const source =
       session.captureSource ?? session.options.captureSource ?? "tab";
-    if (source !== "tab" || !session.options.captureVideo) return;
-    const send = (type: "offscreen/pause-media" | "offscreen/resume-media") => {
-      if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
-        chrome.runtime
-          .sendMessage(
-            message(type, { sessionId: session.id }, session.id, "offscreen")
-          )
-          .catch(() => undefined);
-      }
-    };
-    const visible = this.isPrimaryTabVisible();
-    if (!visible && !this.autoPausedVideo && !session.timeline.isPaused) {
-      this.autoPausedVideo = true;
-      send("offscreen/pause-media");
-    } else if (visible && this.autoPausedVideo) {
-      this.autoPausedVideo = false;
-      if (!session.timeline.isPaused) send("offscreen/resume-media");
+    const shouldPause =
+      Boolean(session.timeline.isPaused) ||
+      (source === "tab" && !this.isPrimaryTabVisible());
+    if (shouldPause === this.lastVideoPaused) return;
+    this.lastVideoPaused = shouldPause;
+    if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+      const type = shouldPause
+        ? "offscreen/pause-media"
+        : "offscreen/resume-media";
+      chrome.runtime
+        .sendMessage(
+          message(type, { sessionId: session.id }, session.id, "offscreen")
+        )
+        .catch(() => undefined);
     }
   }
 
@@ -335,10 +333,15 @@ export class MultiTabManager {
 
   private createStateSyncMessage(session: RecordingSession) {
     const targets = this.getTargets();
+    const isPaused = Boolean(session.timeline.isPaused);
+    const pausedDurationMs = session.timeline.pausedDurationMs ?? 0;
+    const pausedAtEpochMs = isPaused
+      ? session.timeline.pausedAtEpochMs
+      : undefined;
+    const referenceNow =
+      isPaused && pausedAtEpochMs !== undefined ? pausedAtEpochMs : Date.now();
     const durationMs = session.timeline.startedAtEpochMs
-      ? Date.now() -
-        session.timeline.startedAtEpochMs -
-        (session.timeline.pausedDurationMs ?? 0)
+      ? referenceNow - session.timeline.startedAtEpochMs - pausedDurationMs
       : 0;
 
     return {
@@ -347,8 +350,10 @@ export class MultiTabManager {
         "tab/state-sync",
         {
           sessionId: session.id,
-          isPaused: Boolean(session.timeline.isPaused),
+          isPaused,
           durationMs: Math.max(0, durationMs),
+          pausedDurationMs,
+          ...(pausedAtEpochMs !== undefined ? { pausedAtEpochMs } : {}),
           targets,
         },
         session.id,
@@ -501,13 +506,13 @@ export class MultiTabManager {
         this.primaryWindowId = activeInfo.windowId;
         this.primaryTabActive = true;
         this.primaryWindowFocused = true;
-        this.syncAutoVideoPause(session);
+        this.syncVideoPauseState(session);
       } else if (
         this.primaryWindowId == null ||
         activeInfo.windowId === this.primaryWindowId
       ) {
         this.primaryTabActive = false;
-        this.syncAutoVideoPause(session);
+        this.syncVideoPauseState(session);
       }
     }
 
@@ -547,7 +552,7 @@ export class MultiTabManager {
       this.primaryWindowFocused = focused;
       const session = await this.repository.getActiveSession();
       if (session && ["RECORDING", "DEGRADED"].includes(session.status)) {
-        this.syncAutoVideoPause(session);
+        this.syncVideoPauseState(session);
       }
     };
     if (windowId === this.primaryWindowId) {

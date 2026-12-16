@@ -9,20 +9,9 @@ export const ROW_CONTENT_VISIBILITY_STYLE = {
   containIntrinsicSize: "auto 36px",
 } as const;
 
-export const CARD_CONTENT_VISIBILITY_STYLE = {
-  contentVisibility: "auto",
-  containIntrinsicSize: "auto 180px",
-} as const;
-
 export function getRowVisibilityStyle(visibleCount: number) {
   return visibleCount >= CONTENT_VISIBILITY_THRESHOLD
     ? ROW_CONTENT_VISIBILITY_STYLE
-    : undefined;
-}
-
-export function getCardVisibilityStyle(visibleCount: number) {
-  return visibleCount >= CONTENT_VISIBILITY_THRESHOLD
-    ? CARD_CONTENT_VISIBILITY_STYLE
     : undefined;
 }
 

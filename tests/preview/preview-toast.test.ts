@@ -144,11 +144,12 @@ test("PreviewPageShell.notify 支持 aiPromptCopied 双行提示", () => {
 
   try {
     const shell = new PreviewPageShell(doc, () => {});
-    shell.notify(
-      "AI Prompt 已复制\n直接在 Grok Build / Codex 等 AI 中按 ⌘V 粘贴即可排查"
-    );
+    shell.notify("AI Prompt 已复制\n按 ⌘V 直接粘贴");
     assert.equal(toast.hidden, false);
     assert.ok(toast.innerHTML.includes("AI Prompt 已复制"));
+    assert.ok(
+      toast.innerHTML.includes('<span class="toast-icon" aria-hidden="true">')
+    );
     assert.ok(toast.innerHTML.includes("toast-kbd"));
   } finally {
     globalScope.window = prevWindow;

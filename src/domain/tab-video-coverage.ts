@@ -390,6 +390,16 @@ export function compileSessionTimeline(
   };
 }
 
+export const getSessionWallSpanMs = (
+  session: RecordingSession | undefined,
+  interactions: readonly InteractionRecord[] = []
+): number => {
+  if (!session) return 0;
+  return Math.round(
+    compileSessionTimeline(session, interactions).totalDurationSec * 1000
+  );
+};
+
 export const getEffectiveVideoDurationMs = (
   session: RecordingSession | undefined,
   interactions: readonly InteractionRecord[] = []

@@ -1,6 +1,7 @@
 import {
   message,
   type ExportArtifact,
+  type ExportProgressPayload,
   type RecordingSession,
 } from "../../../shared/protocol";
 import { applySessionEvent as reduceSession } from "../../../domain/recording-session";
@@ -26,6 +27,34 @@ import {
   type Stage5Metrics,
 } from "../../../export/export-trace";
 
+function emitContentExportProgress(
+  tabId: number | undefined,
+  payload: ExportProgressPayload
+): void {
+  if (
+    typeof tabId !== "number" ||
+    typeof chrome === "undefined" ||
+    typeof chrome.tabs?.sendMessage !== "function"
+  ) {
+    return;
+  }
+  try {
+    void chrome.tabs
+      .sendMessage(
+        tabId,
+        message(
+          "content/export-progress",
+          payload,
+          payload.sessionId,
+          "content"
+        )
+      )
+      .catch(() => undefined);
+  } catch {
+    // 进度通知属于尽力而为，任何同步异常都不能影响导出主流程
+  }
+}
+
 export async function performSilentExport(
   ctx: BackgroundContext,
   deps: {
@@ -40,7 +69,8 @@ export async function performSilentExport(
     note?: string;
   }>,
   traceContext?: ExportTraceContext,
-  exportMode: "ai" | "ticket" = "ai"
+  exportMode: "ai" | "ticket" = "ai",
+  originTabId?: number
 ): Promise<RecordingSession> {
   const { db, contentScripts } = ctx;
   let prompt: string | undefined;
@@ -57,10 +87,22 @@ export async function performSilentExport(
     const promptSettings = await loadAppSettings()
       .then((settings) => settings.ai)
       .catch(() => undefined);
+    emitContentExportProgress(originTabId, {
+      sessionId: session.id,
+      phase: "assembling",
+      percent: 32,
+      exportMode,
+    });
     packResult = (await chrome.runtime.sendMessage(
       message(
         "offscreen/export-pack",
-        { sessionId: session.id, traceContext, exportMode, promptSettings },
+        {
+          sessionId: session.id,
+          traceContext,
+          exportMode,
+          promptSettings,
+          originTabId,
+        },
         undefined,
         "offscreen"
       )
@@ -108,6 +150,12 @@ export async function performSilentExport(
       let downloadId: number | undefined;
       let downloadCallDurationMs = 0;
       try {
+        emitContentExportProgress(originTabId, {
+          sessionId: session.id,
+          phase: "downloading",
+          percent: 90,
+          exportMode,
+        });
         downloadId = await chrome.downloads.download({
           url: packResult.blobUrl,
           filename: packResult.filename,

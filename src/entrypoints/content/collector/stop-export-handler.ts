@@ -27,6 +27,7 @@ import type { InactivityMonitor } from "./inactivity-monitor";
 export function createStopExportHandler(deps: {
   getWidget: () => RecordingWidget;
   getMonitor: () => InactivityMonitor | undefined;
+  getPausedDurationMs?: () => number;
   getSessionId: () => string | undefined;
   clearSession: () => void;
 }): (clickInfo?: WidgetClickInfo) => Promise<void> {
@@ -39,11 +40,13 @@ export function createStopExportHandler(deps: {
     const t0Perf = clickInfo?.clickTimestamp ?? performance.now();
     const clickResponseDurationMs = Math.max(0, performance.now() - t0Perf);
     const tFreezeStart = performance.now();
-    widget.setSavingState(true);
+    const exportMode = clickInfo?.exportMode ?? "ai";
+    const pausedDurationMs =
+      deps.getPausedDurationMs?.() ?? monitor?.getPausedDurationMs() ?? 0;
+    widget.setSavingState(true, undefined, { kind: "export", exportMode });
     monitor?.stop();
     const uiFreezeDurationMs = performance.now() - tFreezeStart;
 
-    const exportMode = clickInfo?.exportMode ?? "ai";
     const traceContext = createExportTraceContext(t0EpochMs);
     const tSendEpochMs = getEpochTimestampMs();
     traceContext.stage1 = {
@@ -63,7 +66,7 @@ export function createStopExportHandler(deps: {
           exportMode,
           traceStartMs: t0Perf,
           traceContext,
-          pausedDurationMs: monitor?.getPausedDurationMs() ?? 0,
+          pausedDurationMs,
         })
       );
       const exportFailure = getSilentExportFailure(res, t("stopFailed"));
@@ -181,6 +184,13 @@ export function createStopExportHandler(deps: {
         } catch {
           // 忽略 Toast 展示异常
         }
+        const doneLabel =
+          effectiveExportMode === "ticket"
+            ? t("savingDoneTicket")
+            : t("savingDoneAi");
+        await widget
+          .completeSavingVisual(doneLabel, 560)
+          .catch(() => undefined);
       }
       const toastDurationMs = performance.now() - toastStart;
 
