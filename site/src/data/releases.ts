@@ -14,6 +14,34 @@ export interface ReleaseEntry {
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: "0.7.51",
+    date: "2026-12-17",
+    cliCommand: "npx skills add Aoyia/bug-lens-skill -g -y",
+    highlights: {
+      zh: [
+        {
+          title: "画圈手势智能圈选与导出保存分阶段进度流水线：",
+          desc: "录制期间新增鼠标画圈手势识别（circle-gesture-detector）与实时光晕目标解析覆盖层，支持快捷圈选问题区域；同步上线打包导出分阶段进度同步与悬浮挂件微光提示（finalizing → assembling → packing → downloading），并在原生 Rust CLI 中补齐暂停区间扣除与有效视频时长标注。",
+        },
+        {
+          title: "多标签页闲置漂移修复与预览工作区体验升级：",
+          desc: "修复跨标签页录制闲置计时漂移、页面刷新挂件重复挂载及播放器图标状态切换；新增预览工作区入场动效（支持减弱动态）、步骤卡片与工单弹窗长 URL 折叠展示，以及预览页与离线报告共享主题样式抽离。",
+        },
+      ],
+      en: [
+        {
+          title:
+            "Circle-to-Select Gesture Capture & Staged Saving Progress Pipeline: ",
+          desc: "Adds pointer circle-gesture detection and a live region-target resolution overlay for instant issue annotation during recording; introduces staged export progress reporting with a shimmer indicator on the recording widget and paused-interval wall-span / effective video duration reporting in the native Rust CLI.",
+        },
+        {
+          title: "Multi-Tab Idle Drift Fix & Preview Workspace Polish: ",
+          desc: "Fixes multi-tab idle-time drift, duplicate recording widget injection on page refresh, and timeline player icon state toggles; adds reduced-motion-aware preview workspace entrance motion, collapsible long URLs in step cards and ticket previews, and shared preview/report theme styles.",
+        },
+      ],
+    },
+  },
+  {
     version: "0.7.50",
     date: "2026-12-10",
     cliCommand: "npx skills add Aoyia/bug-lens-skill -g -y",

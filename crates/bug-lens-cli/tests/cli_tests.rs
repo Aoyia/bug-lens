@@ -1770,6 +1770,7 @@ fn test_p0_console_multiline_truncation_repeat_prefix_and_open_pack_headings() {
 
 #[test]
 fn open_pack_uses_wall_span_and_annotates_effective_video_when_paused_intervals_exist() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let temp_root = make_temp_dir("wall-span-video-pause");
     let prev_ws = std::env::var("BUG_LENS_CLI_WORKSPACE").ok();
     std::env::set_var("BUG_LENS_CLI_WORKSPACE", temp_root.join("ws"));

@@ -66,10 +66,15 @@ const targets = [
   {
     relPath: "src/options/OptionsApp.tsx",
     replace: (content) =>
-      content.replace(
-        new RegExp(`(:\\s*")${escapeRegExp(oldVersion)}("\\})`),
-        `$1${newVersion}$2`
-      ),
+      content
+        .replace(
+          new RegExp(`(extensionVersion:\\s*")${escapeRegExp(oldVersion)}(")`),
+          `$1${newVersion}$2`
+        )
+        .replace(
+          new RegExp(`(:\\s*")${escapeRegExp(oldVersion)}("(?:\\}|;))`),
+          `$1${newVersion}$2`
+        ),
   },
   {
     relPath: "CHROMEWEBSTORE.md",
