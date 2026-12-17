@@ -90,9 +90,9 @@ test.describe("Options Page 端到端自动化测试覆盖体系", () => {
     await expect(page.locator(".section-title")).toContainText(
       /(工作流偏好|Workflow)/
     );
-    // 验证语言与停止后行为两个分段控件及三个开关（含皮肤同步开关 + 自动复制 + 工作流引导）
+    // 验证语言与停止后行为两个分段控件及两个开关（自动复制 + 工作流引导）
     await expect(page.locator(".segmented-control")).toHaveCount(2);
-    await expect(page.locator(".switch")).toHaveCount(3);
+    await expect(page.locator(".switch")).toHaveCount(2);
 
     // Tab 2: AI 定制 (AI)
     await navItems.nth(1).click();
@@ -148,8 +148,8 @@ test.describe("Options Page 端到端自动化测试覆盖体系", () => {
     await expect(page.locator(".section-title")).toContainText(
       /(默认录制通道|Default Streams)/
     );
-    // 6 个开关（视频、音频、截图、控制台、网络、框架状态）
-    await expect(page.locator(".switch")).toHaveCount(6);
+    // 7 个开关（视频、音频、截图、控制台、网络、框架状态、画圈手势）
+    await expect(page.locator(".switch")).toHaveCount(7);
     // 2 个分段选择器（响应体策略、脱敏模式）
     await expect(page.locator(".segmented-control")).toHaveCount(2);
 

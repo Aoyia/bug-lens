@@ -719,6 +719,7 @@ export class RecordingWidget {
       const initialLabel = customLabel ?? t("savingPhaseFinalizing");
       this.savingCustomLabel = customLabel;
       this.lastSavingLabel = initialLabel;
+      this.savingLabelShownAt = getSavingLabelNow();
       if (display) {
         display.innerHTML = buildSavingContentHtml({
           kind: "export",
@@ -730,7 +731,6 @@ export class RecordingWidget {
         );
         if (labelEl) {
           this.renderSavingLabelText(labelEl, initialLabel);
-          this.savingLabelShownAt = getSavingLabelNow();
         }
         this.savingLabelShimmer.start();
       }

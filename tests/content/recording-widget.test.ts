@@ -324,6 +324,14 @@ describe("RecordingWidget - Drag and Idle Dimming", () => {
         const percentMatch = val.match(/class="__wbr_saving_pct__">([^<]*)</);
         if (percentMatch) savingPct.textContent = percentMatch[1];
       },
+      querySelector(sel: string) {
+        if (sel.includes("__wbr_saving_label__")) {
+          return this._innerHTML.includes("__wbr_saving_label__")
+            ? savingLabel
+            : null;
+        }
+        return null;
+      },
     };
 
     const recTag = {
@@ -1211,53 +1219,105 @@ describe("RecordingWidget - Drag and Idle Dimming", () => {
     }
   });
 
-  test("快速导出会合并中间阶段并保证文案最短停留", async () => {
-    widget = new RecordingWidget(callbacks);
-    widget.mount();
+  test("快速导出会合并中间阶段并保证文案最短停留", () => {
+    const win = globalThis.window as any;
+    const perf = globalThis.performance;
+    const originalSetTimeout = win.setTimeout;
+    const originalClearTimeout = win.clearTimeout;
+    const originalPerfNow = perf.now;
 
-    widget.setSavingState(true, undefined, {
-      kind: "export",
-      exportMode: "ai",
-    });
-    const label = () =>
-      mockRootElement.querySelector(".__wbr_saving_label__").textContent;
-    assert.equal(label(), t("savingPhaseFinalizing"));
+    let nowMs = 10_000;
+    let nextTimerId = 9000;
+    let captureLabelTimers = false;
+    const scheduled = new Map<number, { fn: () => void; ms: number }>();
 
-    widget.updateSavingProgress({
-      sessionId: "saving-fast",
-      phase: "assembling",
-      percent: 38,
-      exportMode: "ai",
-    });
-    widget.updateSavingProgress({
-      sessionId: "saving-fast",
-      phase: "packing",
-      percent: 62,
-      exportMode: "ai",
-    });
+    perf.now = () => nowMs;
+    win.setTimeout = (fn: () => void, ms: number) => {
+      if (captureLabelTimers && ms > 250 && ms <= 420) {
+        const id = ++nextTimerId;
+        scheduled.set(id, { fn, ms });
+        return id;
+      }
+      return originalSetTimeout(fn, ms);
+    };
+    win.clearTimeout = (id: number) => {
+      if (scheduled.delete(id)) return;
+      originalClearTimeout(id);
+    };
 
-    assert.equal(
-      label(),
-      t("savingPhaseFinalizing"),
-      "阶段切换前必须保留当前文案的最短停留"
-    );
+    try {
+      widget = new RecordingWidget(callbacks);
+      widget.mount();
 
-    await new Promise((resolve) => setTimeout(resolve, 430));
-    assert.equal(
-      label(),
-      t("savingPhasePacking"),
-      "快速阶段必须合并，只显示最新文案"
-    );
-    assert.notEqual(label(), t("savingPhaseAssembling"));
+      widget.setSavingState(true, undefined, {
+        kind: "export",
+        exportMode: "ai",
+      });
+      const label = () =>
+        mockRootElement.querySelector(".__wbr_saving_label__").textContent;
+      assert.equal(label(), t("savingPhaseFinalizing"));
 
-    widget.updateSavingProgress({
-      sessionId: "saving-fast",
-      phase: "done",
-      percent: 100,
-      exportMode: "ai",
-    });
-    assert.equal(label(), t("savingDoneAi"));
-    assert.equal(mockRootElement.getAttribute("data-wbr-saving-done"), "true");
+      // 经过 50ms 后快速连续到达 assembling 和 packing
+      captureLabelTimers = true;
+      nowMs += 50;
+      widget.updateSavingProgress({
+        sessionId: "saving-fast",
+        phase: "assembling",
+        percent: 38,
+        exportMode: "ai",
+      });
+      assert.equal(scheduled.size, 1);
+
+      nowMs += 20;
+      widget.updateSavingProgress({
+        sessionId: "saving-fast",
+        phase: "packing",
+        percent: 62,
+        exportMode: "ai",
+      });
+
+      assert.equal(
+        label(),
+        t("savingPhaseFinalizing"),
+        "阶段切换前必须保留当前文案的最短停留"
+      );
+      assert.equal(
+        scheduled.size,
+        1,
+        "前一个待定阶段定时器应被取消并合并为最新阶段定时器"
+      );
+
+      const pendingEntry = Array.from(scheduled.values())[0];
+      assert.ok(pendingEntry.ms > 0 && pendingEntry.ms <= 370);
+
+      // 模拟最短停留结束并触发定时器回调
+      nowMs += pendingEntry.ms;
+      scheduled.clear();
+      pendingEntry.fn();
+
+      assert.equal(
+        label(),
+        t("savingPhasePacking"),
+        "快速阶段必须合并，只显示最新文案"
+      );
+      assert.notEqual(label(), t("savingPhaseAssembling"));
+
+      widget.updateSavingProgress({
+        sessionId: "saving-fast",
+        phase: "done",
+        percent: 100,
+        exportMode: "ai",
+      });
+      assert.equal(label(), t("savingDoneAi"));
+      assert.equal(
+        mockRootElement.getAttribute("data-wbr-saving-done"),
+        "true"
+      );
+    } finally {
+      perf.now = originalPerfNow;
+      win.setTimeout = originalSetTimeout;
+      win.clearTimeout = originalClearTimeout;
+    }
   });
 
   test("桌面进入保存态先锁定原宽度再 FLIP 到视口响应宽度，失败退出时清理形变状态", () => {
