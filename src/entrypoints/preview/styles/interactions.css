@@ -29,6 +29,23 @@
   border-color: var(--bl-primary);
   box-shadow: var(--bl-shadow-pill);
 }
+.item.is-locating {
+  animation: step-locate-pulse 1.3s ease-out;
+}
+@keyframes step-locate-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--bl-primary) 45%, transparent);
+    background: var(--bl-primary-light);
+  }
+  45% {
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--bl-primary) 0%, transparent);
+    background: #ffffff;
+  }
+  100% {
+    box-shadow: var(--bl-shadow-pill);
+    background: #ffffff;
+  }
+}
 .item-actions {
   display: inline-flex;
   align-items: center;

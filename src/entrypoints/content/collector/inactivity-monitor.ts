@@ -6,9 +6,11 @@ export type InactivityCallbacks = {
 
 export class InactivityMonitor {
   private readonly TIMEOUT_MS = 30_000;
+  private readonly REMOTE_RESUME_POINTER_DISTANCE_PX = 4;
   private lastActivityTime = Date.now();
   private _isIdlePaused = false;
   private _isRemoteIdlePaused = false;
+  private remotePausePointerAnchor: { x: number; y: number } | undefined;
   private checkInterval: number | undefined;
   private listenersAttached = false;
   private visibilityAttached = false;
@@ -44,6 +46,7 @@ export class InactivityMonitor {
     this.lastActivityTime = Date.now();
     this._isIdlePaused = false;
     this._isRemoteIdlePaused = false;
+    this.remotePausePointerAnchor = undefined;
     this.accumulatedPausedMs = 0;
     this.pauseStartMs = undefined;
 
@@ -117,6 +120,7 @@ export class InactivityMonitor {
     const wasPaused = this._isIdlePaused || this.isManualPaused;
     this._isIdlePaused = false;
     this.isManualPaused = false;
+    this.remotePausePointerAnchor = undefined;
     const now = Date.now();
     this.lastActivityTime = now;
     if (wasPaused) {
@@ -148,6 +152,7 @@ export class InactivityMonitor {
     }
     this._isIdlePaused = false;
     this._isRemoteIdlePaused = false;
+    this.remotePausePointerAnchor = undefined;
     this.isManualPaused = false;
     this.accumulatedPausedMs = 0;
     this.pauseStartMs = undefined;
@@ -167,9 +172,13 @@ export class InactivityMonitor {
       }
       this._isIdlePaused = false;
       this._isRemoteIdlePaused = false;
+      this.remotePausePointerAnchor = undefined;
       this.pauseStartMs = undefined;
       this.lastActivityTime = now;
     } else if (!this._isIdlePaused) {
+      if (!this._isRemoteIdlePaused) {
+        this.remotePausePointerAnchor = undefined;
+      }
       this._isRemoteIdlePaused = true;
     }
   }
@@ -191,13 +200,43 @@ export class InactivityMonitor {
     }
   };
 
-  private handleActivity = (): void => {
+  private handleActivity = (event?: Event): void => {
     if (this.isManualPaused) return;
+    if (
+      this._isRemoteIdlePaused &&
+      !this._isIdlePaused &&
+      event?.type === "pointermove"
+    ) {
+      const pointer = event as { clientX?: unknown; clientY?: unknown };
+      if (
+        typeof pointer.clientX === "number" &&
+        Number.isFinite(pointer.clientX) &&
+        typeof pointer.clientY === "number" &&
+        Number.isFinite(pointer.clientY)
+      ) {
+        if (!this.remotePausePointerAnchor) {
+          // 切回后台标签页时浏览器会合成首个光标位置同步 pointermove，仅建立基准不误唤醒远端暂停
+          this.remotePausePointerAnchor = {
+            x: pointer.clientX,
+            y: pointer.clientY,
+          };
+          return;
+        }
+        const distance = Math.hypot(
+          pointer.clientX - this.remotePausePointerAnchor.x,
+          pointer.clientY - this.remotePausePointerAnchor.y
+        );
+        if (distance < this.REMOTE_RESUME_POINTER_DISTANCE_PX) {
+          return;
+        }
+      }
+    }
     const now = Date.now();
     this.lastActivityTime = now;
     if (this._isIdlePaused || this._isRemoteIdlePaused) {
       this._isIdlePaused = false;
       this._isRemoteIdlePaused = false;
+      this.remotePausePointerAnchor = undefined;
       if (this.pauseStartMs !== undefined) {
         this.accumulatedPausedMs += Math.max(0, now - this.pauseStartMs);
         this.pauseStartMs = undefined;

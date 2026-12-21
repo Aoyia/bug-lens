@@ -14,6 +14,33 @@ export interface ReleaseEntry {
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: "0.7.52",
+    date: "2026-12-21",
+    cliCommand: "npx skills add Aoyia/bug-lens-skill -g -y",
+    highlights: {
+      zh: [
+        {
+          title: "截图大图一键定位交互步骤：",
+          desc: "在预览工作区与离线 HTML 报告的大图查看器工具栏新增「定位步骤」按钮与 L 快捷键（忽略带修饰键组合），点击后自动收起上层工单弹窗、切回步骤页签并按聚合卡片 ID 精确定位，居中平滑滚动、脉冲高亮并联动录像时间轴；标题同步显示聚合步骤编号，问题现场图与回退图自动隐藏该按钮。",
+        },
+        {
+          title: "多标签闲置恢复防误触与录制导出稳定性加固：",
+          desc: "过滤切回标签页时首个合成 pointermove（4px 基准锚点）避免误解除远端闲置暂停；为 CDP 启用/自动附加指令增加 5s 超时、移动端视口探测增加 2s 超时；将富文本工单 HTML 剪贴板写入严格限定于 ticket 导出模式，并稳定保存进度文案时机与原生 CLI 二进制原子替换。",
+        },
+      ],
+      en: [
+        {
+          title: "One-Click Locate Step from Screenshot Lightbox: ",
+          desc: "Adds a Locate Step toolbar button and L shortcut (ignoring modifier combos) to the screenshot viewer across both Preview and offline HTML reports—closing overlapping ticket modals, switching to the Steps tab, scrolling the matched grouped card into view with a pulse highlight, and syncing video playback. Viewer titles now reflect grouped step numbers, and the button hides on issue-scene and fallback images.",
+        },
+        {
+          title: "Multi-Tab Idle Resume Guard & Recording/Export Hardening: ",
+          desc: "Ignores the initial synthetic pointermove (4px anchor) when switching back to a tab during remote idle pause; adds 5s timeouts to CDP enable/auto-attach commands and a 2s timeout to mobile viewport probing; scopes rich-text ticket HTML clipboard copy strictly to ticket export mode; stabilizes saving progress label timing and switches native CLI binary installation to atomic replace.",
+        },
+      ],
+    },
+  },
+  {
     version: "0.7.51",
     date: "2026-12-17",
     cliCommand: "npx skills add Aoyia/bug-lens-skill -g -y",

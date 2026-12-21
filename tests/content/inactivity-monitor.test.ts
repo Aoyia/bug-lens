@@ -6,7 +6,7 @@ import { InactivityMonitor } from "../../src/entrypoints/content/collector/inact
 // InactivityMonitor 直接引用全局 window（setInterval / addEventListener），
 // 在 node 测试环境注入 fake window：收集事件监听器并暴露手动派发能力。
 type FakeWindow = {
-  dispatch: (type: string) => void;
+  dispatch: (type: string, extra?: Record<string, unknown>) => void;
   tickAllIntervals: () => void;
 };
 
@@ -42,8 +42,8 @@ function installFakeWindow(): FakeWindow {
   };
 
   return {
-    dispatch(type: string) {
-      (listeners[type] ?? []).forEach((entry) => entry.fn({ type }));
+    dispatch(type: string, extra?: Record<string, unknown>) {
+      (listeners[type] ?? []).forEach((entry) => entry.fn({ type, ...extra }));
     },
     tickAllIntervals() {
       [...intervals.values()].forEach((fn) => fn());
@@ -242,6 +242,29 @@ describe("InactivityMonitor - 暂停/继续竞态修复 (A3)", () => {
     monitor.syncRemotePauseState(true);
     fw.dispatch("pointermove");
     assert.equal(onResumeCalls, 1, "远端暂停态下本页交互应触发 onResume");
+    monitor.stop();
+  });
+
+  test("远端暂停态下首个带坐标 pointermove 与微小抖动不误唤醒，真实移动或点击立即唤醒", () => {
+    monitor.start();
+    monitor.syncRemotePauseState(true);
+
+    // 模拟切回后台 Tab 时浏览器合成的光标位置同步 pointermove
+    fw.dispatch("pointermove", { clientX: 600, clientY: 320 });
+    assert.equal(onResumeCalls, 0, "首个带坐标 pointermove 应仅建立基准");
+
+    // 小于 4px 的微小抖动仍不误唤醒
+    fw.dispatch("pointermove", { clientX: 602, clientY: 322 });
+    assert.equal(onResumeCalls, 0, "小于阈值的位移不应误唤醒");
+
+    // 真实移动 >= 4px 立即唤醒
+    fw.dispatch("pointermove", { clientX: 610, clientY: 320 });
+    assert.equal(onResumeCalls, 1, "达到阈值的鼠标移动应唤醒全局会话");
+
+    // 再次进入远端暂停后，pointerdown 立即唤醒无需先移动
+    monitor.syncRemotePauseState(true);
+    fw.dispatch("pointerdown", { clientX: 610, clientY: 320 });
+    assert.equal(onResumeCalls, 2, "点击事件应立即唤醒全局会话");
     monitor.stop();
   });
 });

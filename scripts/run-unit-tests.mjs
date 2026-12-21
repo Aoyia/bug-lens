@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import { buildTriageSkillCli, getTriageCliBinaryPath } from "./build.mjs";
 
 const repoRoot = resolve(import.meta.dirname, "..");
 const testsDir = resolve(repoRoot, "tests");
 const extraArgs = process.argv.slice(2);
 
-const hasExplicitTestTarget = extraArgs.some(
+const explicitTestTargets = extraArgs.filter(
   (arg) =>
     !arg.startsWith("-") &&
     (arg.endsWith(".test.ts") || arg.endsWith(".test.tsx"))
 );
+const hasExplicitTestTarget = explicitTestTargets.length > 0;
 
 const discoveredTests = hasExplicitTestTarget
   ? []
@@ -25,6 +27,18 @@ const discoveredTests = hasExplicitTestTarget
 if (!hasExplicitTestTarget && discoveredTests.length === 0) {
   console.error(`[run-unit-tests] No *.test.ts files found under ${testsDir}`);
   process.exit(1);
+}
+
+const targetTests = hasExplicitTestTarget
+  ? explicitTestTargets.map((entry) => entry.replaceAll("\\", "/"))
+  : discoveredTests;
+const requiresNativeCli = targetTests.some(
+  (entry) =>
+    entry.includes("tests/triage-cli/") ||
+    entry.endsWith("tests/export/export-filename.test.ts")
+);
+if (requiresNativeCli && !existsSync(getTriageCliBinaryPath())) {
+  await buildTriageSkillCli();
 }
 
 const require = createRequire(import.meta.url);

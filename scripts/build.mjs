@@ -1,9 +1,11 @@
 import { build, context, transform } from "esbuild";
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   chmod,
   cp,
   mkdir,
+  rename,
   rm,
   readFile,
   symlink,
@@ -380,9 +382,21 @@ export async function buildTriageSkillCli(customOutfile) {
   }
 
   await mkdir(dirname(skillCliOut), { recursive: true });
-  await cp(builtBinaryPath, skillCliOut, { force: true });
+  const tempOut = join(
+    dirname(skillCliOut),
+    `.${binName}.${process.pid}.${randomUUID()}.tmp`
+  );
+  try {
+    await cp(builtBinaryPath, tempOut, { force: true });
+    if (process.platform !== "win32") {
+      await chmod(tempOut, 0o755);
+    }
+    await rename(tempOut, skillCliOut);
+  } catch (err) {
+    await rm(tempOut, { force: true }).catch(() => undefined);
+    throw err;
+  }
   if (process.platform !== "win32") {
-    await chmod(skillCliOut, 0o755);
     // 本地构建（非 CI 且未指定自定义路径）best-effort 维护 ~/.local/bin 软链，便于跨 AI 工具通过 PATH 发现
     if (!process.env.CI && !customOutfile) {
       try {

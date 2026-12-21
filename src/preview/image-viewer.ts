@@ -1,13 +1,20 @@
 import type { InteractionRecord } from "../shared/protocol";
 import type { IssueScenePreview } from "./issue-scene-view";
+import { groupInteractions } from "../domain/interaction-grouping.ts";
 import { getLocale, t } from "../shared/i18n.ts";
 import { formatTime } from "../shared/intl-formatter.ts";
 
 type ViewerImageItem = {
   id: string;
+  kind: "interaction" | "scene" | "fallback";
+  interactionId?: string;
   title: string;
   downloadName: string;
   dataUrl: string;
+};
+
+export type ImageViewerCallbacks = {
+  onLocateStep?: (interactionId: string) => void;
 };
 
 function dataUrlToBlob(dataUrl: string): Blob {
@@ -24,6 +31,7 @@ function dataUrlToBlob(dataUrl: string): Blob {
 export class ImageViewer {
   private readonly root: Document;
   private readonly notify: (message: string) => void;
+  private readonly callbacks: ImageViewerCallbacks;
   private items: ViewerImageItem[] = [];
   private currentIndex = 0;
   private scale = 1;
@@ -34,9 +42,14 @@ export class ImageViewer {
   private dragStartX = 0;
   private dragStartY = 0;
 
-  constructor(root: Document, notify: (message: string) => void) {
+  constructor(
+    root: Document,
+    notify: (message: string) => void,
+    callbacks: ImageViewerCallbacks = {}
+  ) {
     this.root = root;
     this.notify = notify;
+    this.callbacks = callbacks;
     this.bindEvents();
   }
 
@@ -45,14 +58,25 @@ export class ImageViewer {
     interactionId: string,
     fallback?: { title: string; dataUrl: string; downloadName?: string }
   ): void {
+    const grouped = groupInteractions(interactions, t);
+    const stepNumberById = new Map<string, number>();
+    grouped.forEach((card, cardIndex) => {
+      for (const child of card.children) {
+        stepNumberById.set(child.id, cardIndex + 1);
+      }
+    });
+
     const items: ViewerImageItem[] = interactions.flatMap((interaction, i) => {
       const dataUrl = interaction.screenshot.dataUrl;
+      const stepNumber = stepNumberById.get(interaction.id) ?? i + 1;
       return dataUrl
         ? [
             {
               id: interaction.id,
+              kind: "interaction" as const,
+              interactionId: interaction.id,
               title: t("stepScreenshotTitle", [
-                String(i + 1),
+                String(stepNumber),
                 interaction.element.text || interaction.element.tagName,
               ]),
               downloadName: `step-${i + 1}-screenshot.png`,
@@ -64,6 +88,7 @@ export class ImageViewer {
     if (fallback?.dataUrl && !items.some((item) => item.id === interactionId)) {
       items.push({
         id: interactionId || "fallback-screenshot",
+        kind: "fallback",
         title: fallback.title,
         downloadName: fallback.downloadName || "step-screenshot.png",
         dataUrl: fallback.dataUrl,
@@ -90,6 +115,7 @@ export class ImageViewer {
         const id = `${scene.id}:${m}`;
         items.push({
           id,
+          kind: "scene",
           title: t("issueSceneTitle", [
             String(sceneIndex + 1),
             formatTime(scene.observedAtEpochMs, undefined, getLocale()),
@@ -174,7 +200,30 @@ export class ImageViewer {
     const copyText = this.root.querySelector<HTMLElement>("#modal-copy-text");
     if (copyText) copyText.textContent = t("copyShort");
     this.el("#modal-copy-btn").classList.remove("copied");
+    const locateBtn =
+      this.root.querySelector<HTMLButtonElement>("#modal-locate-btn");
+    if (locateBtn) {
+      const canLocate = this.canLocateItem(current);
+      locateBtn.hidden = !canLocate;
+      locateBtn.disabled = !canLocate;
+    }
     this.resetTransform();
+  }
+
+  private canLocateItem(item: ViewerImageItem | undefined): boolean {
+    return Boolean(
+      this.callbacks.onLocateStep &&
+      item?.kind === "interaction" &&
+      item.interactionId
+    );
+  }
+
+  private locateCurrent(): void {
+    const current = this.items[this.currentIndex];
+    if (!this.canLocateItem(current) || !current?.interactionId) return;
+    const interactionId = current.interactionId;
+    this.close();
+    this.callbacks.onLocateStep?.(interactionId);
   }
 
   private close(): void {
@@ -228,6 +277,12 @@ export class ImageViewer {
     bindBtn("#modal-next-btn", () => this.step(1));
     bindBtn("#modal-copy-btn", () => void this.copyCurrent());
     bindBtn("#modal-download-btn", () => this.downloadCurrent());
+    this.root
+      .querySelector<HTMLButtonElement>("#modal-locate-btn")
+      ?.addEventListener("click", (event) => {
+        event.stopPropagation();
+        this.locateCurrent();
+      });
     bindBtn("#modal-zoom-in-btn", () => this.zoom(1.25));
     bindBtn("#modal-zoom-out-btn", () => this.zoom(0.8));
     bindBtn("#modal-rotate-btn", () => this.rotate());
@@ -301,7 +356,14 @@ export class ImageViewer {
       else if (["+", "="].includes(event.key)) this.zoom(1.25);
       else if (["-", "_"].includes(event.key)) this.zoom(0.8);
       else if (["r", "R"].includes(event.key)) this.rotate();
-      else if (event.key === "0") this.resetTransform();
+      else if (
+        ["l", "L"].includes(event.key) &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey
+      ) {
+        this.locateCurrent();
+      } else if (event.key === "0") this.resetTransform();
     });
   }
 }

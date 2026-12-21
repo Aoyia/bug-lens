@@ -87,6 +87,8 @@ export class EvidenceReportView {
   private activeInteractionId: string | undefined;
   private readonly cardByInteractionId = new Map<string, HTMLElement>();
   private activeCardEl: HTMLElement | null = null;
+  private locatingCardEl: HTMLElement | null = null;
+  private locateHighlightTimer: number | undefined;
   private hasInitializedDefaultTab = false;
   private readonly dirtyTabs = new Set<PreviewTab>();
 
@@ -106,8 +108,13 @@ export class EvidenceReportView {
       this.flushActiveTabIfDirty();
       this.updateRestoreButtons();
     });
-    this.imageViewer = new ImageViewer(root, (message) =>
-      this.shell.notify(message)
+    this.imageViewer = new ImageViewer(
+      root,
+      (message) => this.shell.notify(message),
+      {
+        onLocateStep: (interactionId) =>
+          this.locateInteractionStep(interactionId),
+      }
     );
     this.player = new SessionTimelinePlayer(
       root,
@@ -276,6 +283,71 @@ export class EvidenceReportView {
     this.activeCardEl?.classList.remove("active");
     nextCard?.classList.add("active");
     this.activeCardEl = nextCard;
+  }
+
+  private locateInteractionStep(interactionId: string): void {
+    // 若从工单预览弹窗内打开图片，关闭上层弹窗以露出步骤列表
+    const ticketModal = this.root.querySelector<HTMLElement>("#ticket-modal");
+    if (ticketModal && !ticketModal.hidden) {
+      const ticketClose = this.root.querySelector<HTMLButtonElement>(
+        "#ticket-modal-close"
+      );
+      if (ticketClose) ticketClose.click();
+      else ticketModal.hidden = true;
+    }
+
+    this.activeInteractionId = interactionId;
+    if (this.shell.activeTab !== "steps") {
+      this.shell.selectTab("steps");
+    }
+    this.flushActiveTabIfDirty();
+    if (this.cardByInteractionId.size === 0) {
+      this.rebuildInteractionCardIndex();
+    }
+
+    const card = this.cardByInteractionId.get(interactionId);
+    if (!card) {
+      this.shell.notify(t("stepNotFoundInList"));
+      return;
+    }
+
+    this.syncActiveInteractionHighlight(interactionId);
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+
+    if (this.locateHighlightTimer !== undefined) {
+      window.clearTimeout(this.locateHighlightTimer);
+      this.locateHighlightTimer = undefined;
+    }
+    if (this.locatingCardEl && this.locatingCardEl !== card) {
+      this.locatingCardEl.classList.remove("is-locating");
+    }
+    card.classList.remove("is-locating");
+    void card.offsetWidth;
+    card.classList.add("is-locating");
+    this.locatingCardEl = card;
+    this.locateHighlightTimer = window.setTimeout(() => {
+      card.classList.remove("is-locating");
+      if (this.locatingCardEl === card) this.locatingCardEl = null;
+      this.locateHighlightTimer = undefined;
+    }, 1400);
+
+    const snapshot = this.adapter.getSnapshot();
+    const record = snapshot?.interactions.included.find(
+      (item) => item.id === interactionId
+    );
+    if (snapshot?.hasMedia && record) {
+      this.player.seekToEpoch(record.createdAt, {
+        interaction: record,
+        screenshotRecord: record,
+      });
+    }
+
+    const stepLabel = card.dataset.step;
+    this.shell.notify(
+      stepLabel
+        ? t("locatedStepToast", stepLabel)
+        : t("locatedStepToastFallback")
+    );
   }
 
   render(targetTabs?: PreviewTab[]): void {

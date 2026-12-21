@@ -203,6 +203,7 @@ test("shortcutsPanel 快捷键速查面板各按键说明与 aria-label 应具�
     "shortcutPrevNext",
     "shortcutZoomInOut",
     "shortcutRotate",
+    "shortcutLocateStep",
     "shortcutResetZoom",
     "shortcutSecWorkspace",
     "shortcutSwitchTab",

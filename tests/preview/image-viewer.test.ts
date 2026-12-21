@@ -15,6 +15,7 @@ type FakeElement = {
   src: string;
   textContent: string;
   style: Record<string, string>;
+  listeners: Map<string, Array<(event: never) => void>>;
   classList: {
     add(...names: string[]): void;
     remove(...names: string[]): void;
@@ -31,26 +32,33 @@ type FakeElement = {
 };
 
 function fakeElement(): FakeElement {
+  const listeners = new Map<string, Array<(event: never) => void>>();
   return {
     hidden: false,
     disabled: false,
     src: "",
     textContent: "",
     style: {},
+    listeners,
     classList: { add() {}, remove() {} },
-    addEventListener() {},
+    addEventListener(type, listener) {
+      const list = listeners.get(type) ?? [];
+      list.push(listener);
+      listeners.set(type, list);
+    },
     closest: () => null,
     appendChild() {},
     remove() {},
-    click() {},
+    click() {
+      for (const listener of listeners.get("click") ?? []) {
+        listener({ stopPropagation() {}, preventDefault() {} } as never);
+      }
+    },
   };
 }
 
-function previewDocument(): Document {
-  const html = readFileSync(
-    new URL("../../src/entrypoints/preview/index.html", import.meta.url),
-    "utf8"
-  );
+function templateDocument(relativePath: string): Document {
+  const html = readFileSync(new URL(relativePath, import.meta.url), "utf8");
   const nodes = new Map(
     [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => [
       `#${match[1]}`,
@@ -62,6 +70,14 @@ function previewDocument(): Document {
     createElement: () => fakeElement(),
     body: fakeElement(),
   } as unknown as Document;
+}
+
+function previewDocument(): Document {
+  return templateDocument("../../src/entrypoints/preview/index.html");
+}
+
+function reportDocument(): Document {
+  return templateDocument("../../src/entrypoints/report/index.html");
 }
 
 const screenshotInteraction: InteractionRecord = {
@@ -242,4 +258,91 @@ test("image viewer opens with fallback when interactionId is not in interactions
     assert.equal(modalImage.src, "data:image/png;base64,FALLBACK==");
     assert.equal(modalTitle.textContent, "Fallback Title");
   });
+});
+
+test("image viewer locates the active interaction step via button and L shortcut", () => {
+  const keydownListeners: Array<(event: Partial<KeyboardEvent>) => void> = [];
+  const previousWindow = globalThis.window;
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      addEventListener(
+        type: string,
+        listener: (event: Partial<KeyboardEvent>) => void
+      ) {
+        if (type === "keydown") keydownListeners.push(listener);
+      },
+      setTimeout,
+    },
+  });
+
+  try {
+    const located: string[] = [];
+    const root = reportDocument();
+    const viewer = new ImageViewer(root, () => undefined, {
+      onLocateStep: (id) => located.push(id),
+    });
+    const modal = root.querySelector("#image-modal") as unknown as FakeElement;
+    const locateBtn = root.querySelector(
+      "#modal-locate-btn"
+    ) as unknown as FakeElement;
+    assert.ok(locateBtn, "report 模板应包含 #modal-locate-btn");
+
+    const second: InteractionRecord = {
+      ...screenshotInteraction,
+      id: "interaction-2",
+      createdAt: 5000,
+    };
+    viewer.open([screenshotInteraction, second], second.id);
+    assert.equal(modal.hidden, false);
+    assert.equal(locateBtn.hidden, false);
+    assert.equal(locateBtn.disabled, false);
+
+    // 点击按钮：关闭查看器并回调当前交互步骤 ID
+    locateBtn.click();
+    assert.equal(modal.hidden, true);
+    assert.deepEqual(located, ["interaction-2"]);
+
+    // 快捷键 L（忽略带修饰键的 Cmd/Ctrl/Alt+L）
+    viewer.open([screenshotInteraction, second], screenshotInteraction.id);
+    for (const listener of keydownListeners) {
+      listener({ key: "l", metaKey: true });
+      listener({ key: "L", ctrlKey: true });
+      listener({ key: "l", altKey: true });
+    }
+    assert.equal(modal.hidden, false);
+    assert.deepEqual(located, ["interaction-2"]);
+
+    for (const listener of keydownListeners) {
+      listener({ key: "L" });
+    }
+    assert.equal(modal.hidden, true);
+    assert.deepEqual(located, ["interaction-2", "interaction"]);
+
+    // 问题现场图与 fallback 图不显示定位按钮
+    viewer.openScenes(
+      [
+        {
+          scene: buildScene("scene-locate"),
+          originalSource: "data:image/png;base64,AA==",
+        },
+      ],
+      "scene-locate",
+      "original"
+    );
+    assert.equal(locateBtn.hidden, true);
+    assert.equal(locateBtn.disabled, true);
+
+    viewer.open([], "missing-id", {
+      title: "Fallback",
+      dataUrl: "data:image/png;base64,BB==",
+    });
+    assert.equal(locateBtn.hidden, true);
+    assert.equal(locateBtn.disabled, true);
+  } finally {
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: previousWindow,
+    });
+  }
 });

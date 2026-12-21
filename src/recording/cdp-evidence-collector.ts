@@ -548,27 +548,37 @@ export class CdpEvidenceCollector {
       this.attachedTabs.add(tabId);
       this.setActiveSession(session);
       if (session.options.captureConsole) {
-        await chrome.debugger.sendCommand({ tabId }, "Runtime.enable");
-        await chrome.debugger
-          .sendCommand({ tabId }, "Log.enable")
-          .catch(() => undefined);
+        await withTimeout(
+          chrome.debugger.sendCommand({ tabId }, "Runtime.enable"),
+          5_000,
+          "CDP_RUNTIME_ENABLE_TIMEOUT"
+        ).catch(() => undefined);
+        await withTimeout(
+          chrome.debugger.sendCommand({ tabId }, "Log.enable"),
+          5_000,
+          "CDP_LOG_ENABLE_TIMEOUT"
+        ).catch(() => undefined);
       }
       if (session.options.captureNetwork) {
-        await chrome.debugger
-          .sendCommand(
+        await withTimeout(
+          chrome.debugger.sendCommand(
             { tabId },
             "Network.enable",
             getNetworkEnableParams(session.options)
-          )
-          .catch(() => undefined);
+          ),
+          5_000,
+          "CDP_NETWORK_ENABLE_TIMEOUT"
+        ).catch(() => undefined);
       }
-      await chrome.debugger
-        .sendCommand({ tabId }, "Target.setAutoAttach", {
+      await withTimeout(
+        chrome.debugger.sendCommand({ tabId }, "Target.setAutoAttach", {
           autoAttach: true,
           waitForDebuggerOnStart: false,
           flatten: true,
-        })
-        .catch(() => undefined);
+        }),
+        5_000,
+        "CDP_AUTO_ATTACH_TIMEOUT"
+      ).catch(() => undefined);
       return undefined;
     } catch (error) {
       return captureIssue(

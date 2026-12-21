@@ -137,6 +137,34 @@ button.arco-toolbar-btn:hover:not(:disabled) {
 button.arco-toolbar-btn.copied {
   color: var(--bl-success) !important;
 }
+.arco-toolbar-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--bl-border);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+.arco-toolbar-divider:has(+ #modal-locate-btn[hidden]) {
+  display: none;
+}
+button.arco-toolbar-btn.arco-toolbar-btn-labeled {
+  width: auto !important;
+  padding: 0 10px !important;
+  border-radius: 999px !important;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--bl-primary) !important;
+  background: var(--bl-primary-light) !important;
+  white-space: nowrap;
+}
+button.arco-toolbar-btn.arco-toolbar-btn-labeled:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bl-primary) 16%, transparent) !important;
+  color: var(--bl-primary) !important;
+}
+button.arco-toolbar-btn[hidden] {
+  display: none !important;
+}
 
 /* Toast 悬浮通知 */
 .toast {

@@ -105,10 +105,11 @@ export function createStopExportHandler(deps: {
       const clipboardStart = performance.now();
       const prompt = res?.session?.silentPrompt;
       const ticketHtml = res?.session?.silentTicketHtml;
+      const effectiveExportMode = res?.session?.silentExportMode ?? exportMode;
       let copiedPrompt = false;
       if (prompt && shouldAutoCopy) {
         try {
-          if (ticketHtml) {
+          if (effectiveExportMode === "ticket" && ticketHtml) {
             await copyRichTextToClipboard({
               html: ticketHtml,
               text: prompt,
@@ -131,7 +132,6 @@ export function createStopExportHandler(deps: {
         res?.session?.id ??
         (res?.session as { sessionId?: string })?.sessionId ??
         sessionIdSnapshot;
-      const effectiveExportMode = res?.session?.silentExportMode ?? exportMode;
       let openedStage1Preview = false;
 
       if (appSettings.workflow.stopAction === "preview" && targetSessionId) {

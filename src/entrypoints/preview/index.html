@@ -701,6 +701,33 @@
             <line x1="12" y1="15" x2="12" y2="3"></line>
           </svg>
         </button>
+        <span class="arco-toolbar-divider" aria-hidden="true"></span>
+        <button
+          id="modal-locate-btn"
+          class="arco-toolbar-btn arco-toolbar-btn-labeled"
+          data-i18n-title="locateStep"
+          title="定位步骤 (L)"
+          hidden
+        >
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <circle cx="12" cy="12" r="7"></circle>
+            <line x1="12" y1="2" x2="12" y2="5"></line>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
+            <line x1="2" y1="12" x2="5" y2="12"></line>
+            <line x1="19" y1="12" x2="22" y2="12"></line>
+            <circle cx="12" cy="12" r="1.5" fill="currentColor"></circle>
+          </svg>
+          <span data-i18n="locateStepShort">定位步骤</span>
+        </button>
       </div>
     </div>
 
@@ -824,6 +851,12 @@
           <div class="shortcut-row">
             <span class="shortcut-desc" data-i18n="shortcutRotate">旋转</span>
             <span class="shortcut-keys"><kbd class="shortcut-key">R</kbd></span>
+          </div>
+          <div class="shortcut-row">
+            <span class="shortcut-desc" data-i18n="shortcutLocateStep"
+              >定位步骤</span
+            >
+            <span class="shortcut-keys"><kbd class="shortcut-key">L</kbd></span>
           </div>
           <div class="shortcut-row">
             <span class="shortcut-desc" data-i18n="shortcutResetZoom"

@@ -2593,5 +2593,26 @@
   },
   "clickToZoomSnapshot": {
     "message": "Click to zoom"
+  },
+  "locateStep": {
+    "message": "Locate step (L)"
+  },
+  "locateStepShort": {
+    "message": "Locate step"
+  },
+  "shortcutLocateStep": {
+    "message": "Locate step"
+  },
+  "locatedStepToast": {
+    "message": "Located step $STEP$",
+    "placeholders": {
+      "step": { "content": "$1" }
+    }
+  },
+  "locatedStepToastFallback": {
+    "message": "Located matching step"
+  },
+  "stepNotFoundInList": {
+    "message": "Matching step not found in current list"
   }
 }

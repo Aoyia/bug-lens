@@ -407,7 +407,8 @@ export async function performSilentExport(
     ...finalSession,
     silentPrompt: prompt,
     silentTicketTemplate: packResult?.ticketTemplate,
-    silentTicketHtml: packResult?.ticketHtml,
+    silentTicketHtml:
+      exportMode === "ticket" ? packResult?.ticketHtml : undefined,
     silentExportMode: exportMode,
     silentExportResult,
   };

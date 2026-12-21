@@ -2593,5 +2593,26 @@
   },
   "clickToZoomSnapshot": {
     "message": "点击查看大图"
+  },
+  "locateStep": {
+    "message": "定位步骤 (L)"
+  },
+  "locateStepShort": {
+    "message": "定位步骤"
+  },
+  "shortcutLocateStep": {
+    "message": "定位步骤"
+  },
+  "locatedStepToast": {
+    "message": "已定位到步骤 $STEP$",
+    "placeholders": {
+      "step": { "content": "$1" }
+    }
+  },
+  "locatedStepToastFallback": {
+    "message": "已定位到对应步骤"
+  },
+  "stepNotFoundInList": {
+    "message": "未在当前步骤列表中找到对应步骤"
   }
 }
