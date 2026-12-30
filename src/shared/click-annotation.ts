@@ -10,6 +10,12 @@ export type ClickAnnotationPayload = {
   clientY: number;
   viewportWidth: number;
   viewportHeight: number;
+  highlightBox?: {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  };
 };
 
 /** 截图最长边上限，超出后等比缩放 */
@@ -68,23 +74,75 @@ export async function annotateClickImage(
       targetHeight
     );
 
-    // 交互点击坐标：按视口尺寸比例换算为图片像素坐标
-    const x =
-      payload.clientX * (targetWidth / Math.max(1, payload.viewportWidth));
-    const y =
-      payload.clientY * (targetHeight / Math.max(1, payload.viewportHeight));
-    const radius = Math.max(12, Math.min(targetWidth, targetHeight) * 0.018);
-    context.beginPath();
-    context.arc(x, y, radius, 0, Math.PI * 2);
-    context.lineWidth = Math.max(7, radius * 0.45);
-    context.strokeStyle = "rgba(255,255,255,.95)";
-    context.stroke();
-    // 外白内红双圈，模拟点击水波纹效果
-    context.beginPath();
-    context.arc(x, y, radius, 0, Math.PI * 2);
-    context.lineWidth = Math.max(3, radius * 0.22);
-    context.strokeStyle = "#ef233c";
-    context.stroke();
+    const scaleX = targetWidth / Math.max(1, payload.viewportWidth);
+    const scaleY = targetHeight / Math.max(1, payload.viewportHeight);
+    const highlightBox = payload.highlightBox;
+    if (highlightBox && highlightBox.width > 0 && highlightBox.height > 0) {
+      const left = Math.min(
+        targetWidth,
+        Math.max(0, highlightBox.left * scaleX)
+      );
+      const top = Math.min(
+        targetHeight,
+        Math.max(0, highlightBox.top * scaleY)
+      );
+      const right = Math.min(
+        targetWidth,
+        Math.max(0, (highlightBox.left + highlightBox.width) * scaleX)
+      );
+      const bottom = Math.min(
+        targetHeight,
+        Math.max(0, (highlightBox.top + highlightBox.height) * scaleY)
+      );
+      const width = right - left;
+      const height = bottom - top;
+      if (width > 0 && height > 0) {
+        const radius = Math.min(14, width / 2, height / 2);
+        const fillBox = () => {
+          if (typeof context.roundRect === "function") {
+            context.beginPath();
+            context.roundRect(left, top, width, height, radius);
+            context.fill();
+          } else {
+            context.fillRect(left, top, width, height);
+          }
+        };
+        const strokeBox = () => {
+          if (typeof context.roundRect !== "function") {
+            context.strokeRect(left, top, width, height);
+            return;
+          }
+          context.beginPath();
+          context.roundRect(left, top, width, height, radius);
+          context.stroke();
+        };
+        context.fillStyle = "rgba(239, 35, 60, 0.06)";
+        fillBox();
+        context.lineJoin = "round";
+        context.strokeStyle = "rgba(255, 255, 255, 0.95)";
+        context.lineWidth = Math.max(5, Math.round(scaleX * 4));
+        strokeBox();
+        context.strokeStyle = "#ef233c";
+        context.lineWidth = Math.max(2.5, Math.round(scaleX * 2.2));
+        strokeBox();
+      }
+    } else {
+      // 交互点击坐标：按视口尺寸比例换算为图片像素坐标
+      const x = payload.clientX * scaleX;
+      const y = payload.clientY * scaleY;
+      const radius = Math.max(12, Math.min(targetWidth, targetHeight) * 0.018);
+      context.beginPath();
+      context.arc(x, y, radius, 0, Math.PI * 2);
+      context.lineWidth = Math.max(7, radius * 0.45);
+      context.strokeStyle = "rgba(255,255,255,.95)";
+      context.stroke();
+      // 外白内红双圈，模拟点击水波纹效果
+      context.beginPath();
+      context.arc(x, y, radius, 0, Math.PI * 2);
+      context.lineWidth = Math.max(3, radius * 0.22);
+      context.strokeStyle = "#ef233c";
+      context.stroke();
+    }
 
     return await canvas.convertToBlob({ type: "image/jpeg", quality });
   } finally {

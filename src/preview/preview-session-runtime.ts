@@ -138,11 +138,15 @@ export class PreviewSessionRuntime {
       }
     }
 
+    const promotedInteractionIds = new Set(
+      rawIssueScenes
+        .map((scene) => scene.sourceInteractionId)
+        .filter((id): id is string => Boolean(id))
+    );
     this.interactions = rawInteractions
       .filter(
         (item) =>
-          item.status !== "cancelled" &&
-          (item.kind as string) !== "circle_highlight"
+          item.status !== "cancelled" && !promotedInteractionIds.has(item.id)
       )
       .sort((a, b) => a.createdAt - b.createdAt)
       .map((item) => {

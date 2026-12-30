@@ -8,6 +8,7 @@ import { InactivityMonitor } from "../../src/entrypoints/content/collector/inact
 type FakeWindow = {
   dispatch: (type: string, extra?: Record<string, unknown>) => void;
   tickAllIntervals: () => void;
+  activeIntervalCount: () => number;
 };
 
 function installFakeWindow(): FakeWindow {
@@ -47,6 +48,9 @@ function installFakeWindow(): FakeWindow {
     },
     tickAllIntervals() {
       [...intervals.values()].forEach((fn) => fn());
+    },
+    activeIntervalCount() {
+      return intervals.size;
     },
   };
 }
@@ -265,6 +269,66 @@ describe("InactivityMonitor - 暂停/继续竞态修复 (A3)", () => {
     monitor.syncRemotePauseState(true);
     fw.dispatch("pointerdown", { clientX: 610, clientY: 320 });
     assert.equal(onResumeCalls, 2, "点击事件应立即唤醒全局会话");
+    monitor.stop();
+  });
+
+  test("自定义闲置阈值（60 秒）在 31 秒不暂停，满 60 秒才暂停", () => {
+    monitor.start(60_000);
+    mock.timers.tick(31_000);
+    fw.tickAllIntervals();
+    assert.equal(monitor.isIdlePaused, false);
+    assert.equal(onPauseCalls, 0);
+
+    mock.timers.tick(30_000);
+    fw.tickAllIntervals();
+    assert.equal(monitor.isIdlePaused, true);
+    assert.equal(onPauseCalls, 1);
+
+    // stop() 后无参 start() 仍保留已配置的 60s 阈值
+    monitor.stop();
+    monitor.start();
+    mock.timers.tick(31_000);
+    fw.tickAllIntervals();
+    assert.equal(monitor.isIdlePaused, false);
+    mock.timers.tick(30_000);
+    fw.tickAllIntervals();
+    assert.equal(monitor.isIdlePaused, true);
+    assert.equal(onPauseCalls, 2);
+    monitor.stop();
+  });
+
+  test("阈值为 0 时禁用自动暂停（一直录制），且 stop/start 后保持禁用", () => {
+    monitor.start(0);
+    assert.equal(
+      fw.activeIntervalCount(),
+      0,
+      "禁用自动暂停时不应创建检测定时器"
+    );
+    mock.timers.tick(10 * 60_000);
+    fw.tickAllIntervals();
+    assert.equal(monitor.isIdlePaused, false);
+    assert.equal(onPauseCalls, 0);
+
+    // 传入非法值时保留既有阈值（0），不应被静默重置为默认值
+    monitor.start(Number.NaN);
+    assert.equal(fw.activeIntervalCount(), 0);
+
+    // 停止后无参重启仍不启用自动暂停
+    monitor.stop();
+    monitor.start();
+    assert.equal(fw.activeIntervalCount(), 0);
+    mock.timers.tick(10 * 60_000);
+    fw.tickAllIntervals();
+    assert.equal(monitor.isIdlePaused, false);
+    assert.equal(onPauseCalls, 0);
+
+    // 手动暂停与恢复仍可正常工作
+    monitor.toggleManualPause();
+    assert.equal(monitor.isIdlePaused, true);
+    assert.equal(onPauseCalls, 1);
+    monitor.resume();
+    assert.equal(monitor.isIdlePaused, false);
+    assert.equal(onResumeCalls, 1);
     monitor.stop();
   });
 });

@@ -1,3 +1,8 @@
+import {
+  DEFAULT_IDLE_PAUSE_TIMEOUT_MS,
+  normalizeIdlePauseTimeoutMs,
+} from "../../../shared/recording-defaults";
+
 export type InactivityCallbacks = {
   onPause(): void;
   onResume(): void;
@@ -5,7 +10,7 @@ export type InactivityCallbacks = {
 };
 
 export class InactivityMonitor {
-  private readonly TIMEOUT_MS = 30_000;
+  private timeoutMs: number;
   private readonly REMOTE_RESUME_POINTER_DISTANCE_PX = 4;
   private lastActivityTime = Date.now();
   private _isIdlePaused = false;
@@ -25,7 +30,12 @@ export class InactivityMonitor {
     "touchstart",
   ];
 
-  constructor(private readonly callbacks: InactivityCallbacks) {}
+  constructor(
+    private readonly callbacks: InactivityCallbacks,
+    timeoutMs: number = DEFAULT_IDLE_PAUSE_TIMEOUT_MS
+  ) {
+    this.timeoutMs = normalizeIdlePauseTimeoutMs(timeoutMs);
+  }
 
   private isManualPaused = false;
 
@@ -41,7 +51,10 @@ export class InactivityMonitor {
     return this.accumulatedPausedMs + currentPause;
   }
 
-  start(): void {
+  start(timeoutMs?: number): void {
+    if (timeoutMs !== undefined) {
+      this.timeoutMs = normalizeIdlePauseTimeoutMs(timeoutMs, this.timeoutMs);
+    }
     this.stop();
     this.lastActivityTime = Date.now();
     this._isIdlePaused = false;
@@ -68,24 +81,26 @@ export class InactivityMonitor {
       this.visibilityAttached = true;
     }
 
-    this.checkInterval = window.setInterval(() => {
-      if (this.callbacks.isBlocked()) return;
-      if (
-        typeof document !== "undefined" &&
-        document.visibilityState === "hidden"
-      ) {
-        return;
-      }
-      if (
-        !this._isIdlePaused &&
-        !this._isRemoteIdlePaused &&
-        Date.now() - this.lastActivityTime >= this.TIMEOUT_MS
-      ) {
-        this._isIdlePaused = true;
-        this.pauseStartMs = Date.now();
-        this.callbacks.onPause();
-      }
-    }, 2_000);
+    if (this.timeoutMs > 0) {
+      this.checkInterval = window.setInterval(() => {
+        if (this.callbacks.isBlocked()) return;
+        if (
+          typeof document !== "undefined" &&
+          document.visibilityState === "hidden"
+        ) {
+          return;
+        }
+        if (
+          !this._isIdlePaused &&
+          !this._isRemoteIdlePaused &&
+          Date.now() - this.lastActivityTime >= this.timeoutMs
+        ) {
+          this._isIdlePaused = true;
+          this.pauseStartMs = Date.now();
+          this.callbacks.onPause();
+        }
+      }, 2_000);
+    }
   }
 
   toggleManualPause(): boolean {

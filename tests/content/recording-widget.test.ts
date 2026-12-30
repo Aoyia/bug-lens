@@ -362,6 +362,15 @@ describe("RecordingWidget - Drag and Idle Dimming", () => {
       style: {},
     };
 
+    const mobileStatusDot = {
+      style: {} as Record<string, string>,
+    };
+
+    const mobileRecTag = {
+      textContent: "REC",
+      style: {} as Record<string, string>,
+    };
+
     const mobileHealthMsg = {
       textContent: "",
       title: "",
@@ -370,6 +379,18 @@ describe("RecordingWidget - Drag and Idle Dimming", () => {
 
     const mobileIssueLabel = {
       textContent: "标记截图",
+    };
+
+    const mobileTicketLabel = {
+      textContent: "提工单",
+    };
+
+    const mobileStopLabel = {
+      textContent: "结束并导出",
+    };
+
+    const mobileDiscardLabel = {
+      textContent: "丢弃",
     };
 
     const mobileDockBtn = {
@@ -578,6 +599,9 @@ describe("RecordingWidget - Drag and Idle Dimming", () => {
         }
         if (sel.includes("drag_handle")) return dragHandle;
         if (sel === "#__wbr_dock_btn__") return dockBtn;
+        if (sel === ".__wbr_mobile_menu_header__ .__wbr_dot")
+          return mobileStatusDot;
+        if (sel === "[data-wbr-mobile-rec-tag]") return mobileRecTag;
         if (sel === ".__wbr_dot") return statusDot;
         if (sel.includes("stop_btn") && !sel.includes("mobile")) return stopBtn;
         if (sel.includes("issue_btn") && !sel.includes("mobile"))
@@ -589,6 +613,9 @@ describe("RecordingWidget - Drag and Idle Dimming", () => {
         if (sel.includes("mobile_arrow")) return mobileArrow;
         if (sel.includes("mobile_menu_timer")) return mobileMenuTimer;
         if (sel.includes("mobile_health_msg")) return mobileHealthMsg;
+        if (sel.includes("mobile_ticket_label")) return mobileTicketLabel;
+        if (sel.includes("mobile_stop_label")) return mobileStopLabel;
+        if (sel.includes("mobile_discard_label")) return mobileDiscardLabel;
         if (sel.includes("mobile_issue_label")) return mobileIssueLabel;
         if (sel.includes("mobile_dock_btn")) return mobileDockBtn;
         if (sel.includes("mobile_close_btn")) return mobileCloseBtn;
@@ -823,6 +850,17 @@ describe("RecordingWidget - Drag and Idle Dimming", () => {
       widget.unmount();
     }
   });
+
+  const openMobileMenu = () => {
+    mockRootElement.dispatchEvent({
+      type: "pointerdown",
+      button: 0,
+      clientX: 350,
+      clientY: 400,
+    });
+    (globalThis.window as any).dispatchEvent({ type: "pointerup" });
+    return (globalThis.document as any).querySelector("#__wbr_mobile_menu__");
+  };
 
   test("mounts with drag handle and elements rendered", () => {
     widget = new RecordingWidget(callbacks);
@@ -2390,6 +2428,166 @@ describe("RecordingWidget - Drag and Idle Dimming", () => {
     );
     widget.setSavingState(false);
     assert.equal(mockRootElement.classList.contains("__wbr_saving__"), false);
+  });
+
+  test("移动菜单操作按钮使用桌面文案和 tooltip，并在语言热更新时同步", () => {
+    const win = globalThis.window as any;
+    win.innerWidth = 375;
+    win.innerHeight = 667;
+
+    widget = new RecordingWidget(callbacks);
+    widget.mount();
+    const menu = openMobileMenu();
+    assert.ok(menu);
+
+    const zhTitles = [
+      ["__wbr_mobile_issue_btn__", `圈选异常区域 (${widget.shortcutKeyText})`],
+      ["__wbr_mobile_ticket_btn__", "结束录制并复制工单模板"],
+      [
+        "__wbr_mobile_stop_btn__",
+        `结束录制并复制 AI Prompt (${widget.stopShortcutKeyText})`,
+      ],
+      ["__wbr_mobile_discard_btn__", "放弃并删除本次录制"],
+    ] as const;
+    for (const [id, title] of zhTitles) {
+      assert.ok(
+        menu.innerHTML.includes(
+          `id="${id}" type="button" class="__wbr_mobile_action_btn__" title="${title}"`
+        ),
+        `${id} 首次渲染应带桌面同款中文 tooltip`
+      );
+    }
+    assert.ok(
+      menu.innerHTML.includes(
+        '<span class="__wbr_mobile_stop_label__">结束并导出</span>'
+      ),
+      "停止按钮首次渲染应使用结束并导出文案"
+    );
+
+    win.__WEB_BUG_REPORT_I18N__ = {
+      locale: "en-US",
+      dict: loadDict("en"),
+    };
+    widget.updateLanguage();
+
+    const enTitles = [
+      [
+        "#__wbr_mobile_issue_btn__",
+        `Capture Issue Area (${widget.shortcutKeyText})`,
+      ],
+      ["#__wbr_mobile_ticket_btn__", "Stop recording and copy ticket template"],
+      [
+        "#__wbr_mobile_stop_btn__",
+        `Stop Recording & Copy AI Prompt (${widget.stopShortcutKeyText})`,
+      ],
+      ["#__wbr_mobile_discard_btn__", "Discard and delete this recording"],
+    ] as const;
+    for (const [selector, title] of enTitles) {
+      assert.equal(
+        mockRootElement.querySelector(selector).title,
+        title,
+        `${selector} 语言热更新后应刷新 tooltip`
+      );
+    }
+    assert.equal(
+      mockRootElement.querySelector(".__wbr_mobile_stop_label__").textContent,
+      "Stop & Export",
+      "停止按钮语言热更新后应与桌面文案一致"
+    );
+  });
+
+  test("打开暂停菜单时同步状态徽标，并在恢复与健康状态变化时实时更新", () => {
+    const win = globalThis.window as any;
+    win.innerWidth = 375;
+    win.innerHeight = 667;
+    let paused = true;
+
+    widget = new RecordingWidget({
+      ...callbacks,
+      isPaused: () => paused,
+      isIdlePaused: () => false,
+    });
+    widget.mount();
+    widget.updatePauseState(true);
+
+    const menu = openMobileMenu();
+    assert.ok(menu);
+    assert.match(
+      menu.innerHTML,
+      /<span class="__wbr_dot dot" style="background:#ffc107;animation:none"><\/span><span class="rec" data-wbr-mobile-rec-tag style="color:#ffc107">已暂停<\/span>/
+    );
+
+    paused = false;
+    widget.updatePauseState(false);
+    const dot = mockRootElement.querySelector(
+      ".__wbr_mobile_menu_header__ .__wbr_dot"
+    );
+    const tag = mockRootElement.querySelector("[data-wbr-mobile-rec-tag]");
+    assert.equal(dot.style.background, "#f53f3f");
+    assert.equal(dot.style.animation, "wbr-pulse 1.5s infinite");
+    assert.equal(tag.textContent, "REC");
+    assert.equal(tag.style.color, "#fff");
+
+    widget.updateHealth({
+      code: "STORAGE_NEAR_LIMIT",
+      badgeText: "FULL",
+      badgeColor: "#f79009",
+      message: "storage nearly full",
+    } as any);
+    assert.equal(dot.style.background, "#f79009");
+    assert.equal(dot.style.animation, "none");
+    assert.equal(tag.textContent, "FULL");
+    assert.equal(tag.style.color, "#f79009");
+  });
+
+  test("闲置暂停菜单标签随语言热更新，并覆盖普通暂停标签", () => {
+    const win = globalThis.window as any;
+    win.innerWidth = 375;
+    win.innerHeight = 667;
+    let paused = true;
+    let idlePaused = true;
+
+    widget = new RecordingWidget({
+      ...callbacks,
+      isPaused: () => paused,
+      isIdlePaused: () => idlePaused,
+    });
+    widget.mount();
+    widget.updatePauseState(true);
+
+    const menu = openMobileMenu();
+    assert.ok(menu);
+    assert.ok(menu.innerHTML.includes(">闲置已暂停</span>"));
+
+    win.__WEB_BUG_REPORT_I18N__ = {
+      locale: "en-US",
+      dict: loadDict("en"),
+    };
+    widget.updateLanguage();
+    const mobileTag = mockRootElement.querySelector(
+      "[data-wbr-mobile-rec-tag]"
+    );
+    assert.equal(
+      mockRootElement.querySelector("[data-wbr-rec-tag]").textContent,
+      "Paused (Idle)"
+    );
+    assert.equal(mobileTag.textContent, "Paused (Idle)");
+
+    idlePaused = false;
+    widget.updatePauseState(true);
+    assert.equal(mobileTag.textContent, "Paused");
+
+    win.__WEB_BUG_REPORT_I18N__ = {
+      locale: "zh-CN",
+      dict: loadDict("zh_CN"),
+    };
+    widget.updateLanguage();
+    assert.equal(
+      mockRootElement.querySelector("[data-wbr-rec-tag]").textContent,
+      "已暂停"
+    );
+    assert.equal(mobileTag.textContent, "已暂停");
+    assert.equal(paused, true);
   });
 
   test("移动端切回 PC 桌面端：清除移动态坐标与闲置态，并切换为桌面 1.5 秒闲置计时", () => {

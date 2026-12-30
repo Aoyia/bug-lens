@@ -312,10 +312,40 @@
     "message": "Circle to Mark Scene"
   },
   "circleGestureDesc": {
-    "message": "Detect mouse circling gestures during recording to show a quick \"Mark Scene\" button without logging timeline data"
+    "message": "Detect mouse circling gestures during recording to log the circled area with a highlighted screenshot; clicking \"Mark Scene\" promotes it without duplicating"
   },
   "circleGestureMarkIssue": {
     "message": "Mark Scene"
+  },
+  "stepCircleHighlight": {
+    "message": "Circle highlight"
+  },
+  "circleHighlightBadge": {
+    "message": "Circle"
+  },
+  "circleHighlightRegionLabel": {
+    "message": "circled region"
+  },
+  "kindCircleHighlight": {
+    "message": "Circle"
+  },
+  "idlePauseTimeoutLabel": {
+    "message": "Idle Auto-Pause"
+  },
+  "idlePauseTimeoutDesc": {
+    "message": "Automatically pause recording after inactivity on the active tab; choose Never to disable idle auto-pause (switching tabs or losing window focus may still pause video)"
+  },
+  "idlePause30s": {
+    "message": "30s"
+  },
+  "idlePause1m": {
+    "message": "1 min"
+  },
+  "idlePause5m": {
+    "message": "5 min"
+  },
+  "idlePauseNever": {
+    "message": "Never"
   },
   "privacyModeLabel": {
     "message": "Masking"
@@ -2459,7 +2489,7 @@
     "message": "Close menu"
   },
   "widgetMobileGuideTip": {
-    "message": "Click the pill to control recording or press $SHORTCUT$ to mark. Drag to dock left or right.",
+    "message": "Click the pill to control recording or press $SHORTCUT$ to pinpoint an issue. Drag to dock left or right.",
     "placeholders": {
       "shortcut": {
         "content": "$1"

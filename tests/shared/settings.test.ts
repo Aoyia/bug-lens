@@ -664,4 +664,76 @@ describe("Storage 存储读写与历史版本兼容迁移测试", () => {
     assert.equal(updated.workflow.stopAction, "silentExport");
     assert.equal(updated.workflow.language, "zh-CN");
   });
+
+  test("idlePauseTimeoutMs supports 0 (never pause), clamping, fallback, migration and mirroring", async () => {
+    assert.equal(
+      DEFAULT_APP_SETTINGS.defaultRecording.idlePauseTimeoutMs,
+      30_000
+    );
+    assert.equal(
+      mergeAppSettings(DEFAULT_APP_SETTINGS, {
+        defaultRecording: { idlePauseTimeoutMs: 0 },
+      }).defaultRecording.idlePauseTimeoutMs,
+      0
+    );
+    assert.equal(
+      mergeAppSettings(DEFAULT_APP_SETTINGS, {
+        defaultRecording: { idlePauseTimeoutMs: 1_000 },
+      }).defaultRecording.idlePauseTimeoutMs,
+      5_000
+    );
+    assert.equal(
+      mergeAppSettings(DEFAULT_APP_SETTINGS, {
+        defaultRecording: { idlePauseTimeoutMs: 9_999_999 },
+      }).defaultRecording.idlePauseTimeoutMs,
+      3_600_000
+    );
+    assert.equal(
+      mergeAppSettings(DEFAULT_APP_SETTINGS, {
+        defaultRecording: { idlePauseTimeoutMs: -10 },
+      }).defaultRecording.idlePauseTimeoutMs,
+      30_000
+    );
+    assert.equal(
+      mergeAppSettings(DEFAULT_APP_SETTINGS, {
+        defaultRecording: { idlePauseTimeoutMs: "invalid" as any },
+      }).defaultRecording.idlePauseTimeoutMs,
+      30_000
+    );
+
+    mockStorage.clear();
+    mockStorage.set("last-recording-options", { idlePauseTimeoutMs: 0 });
+    const migrated = await loadAppSettings();
+    assert.equal(migrated.defaultRecording.idlePauseTimeoutMs, 0);
+
+    await saveAppSettings({
+      defaultRecording: {
+        ...DEFAULT_APP_SETTINGS.defaultRecording,
+        idlePauseTimeoutMs: 300_000,
+      },
+    });
+    const mirrored = mockStorage.get("last-recording-options") as any;
+    assert.equal(mirrored.idlePauseTimeoutMs, 300_000);
+
+    // mirrorLegacy: false 仅更新 app-settings，不得反向覆写 last-recording-options
+    mockStorage.set("last-recording-options", {
+      captureVideo: false,
+      idlePauseTimeoutMs: 60_000,
+    });
+    await saveAppSettings(
+      (prev) => ({
+        ...prev,
+        defaultRecording: {
+          ...prev.defaultRecording,
+          idlePauseTimeoutMs: 0,
+        },
+      }),
+      { mirrorLegacy: false }
+    );
+    const appAfter = mockStorage.get(APP_SETTINGS_STORAGE_KEY) as AppSettings;
+    const legacyAfter = mockStorage.get("last-recording-options") as any;
+    assert.equal(appAfter.defaultRecording.idlePauseTimeoutMs, 0);
+    assert.equal(legacyAfter.captureVideo, false);
+    assert.equal(legacyAfter.idlePauseTimeoutMs, 60_000);
+  });
 });

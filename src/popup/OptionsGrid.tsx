@@ -6,6 +6,7 @@ import {
   applyRecordingOptionPatch,
   normalizeResponseBodyPolicy,
 } from "../domain/recording-options-patch";
+import { DEFAULT_IDLE_PAUSE_TIMEOUT_MS } from "../shared/recording-defaults";
 
 export type ResponseBodyPolicy = "disabled" | "standard" | "full";
 
@@ -22,6 +23,7 @@ export interface OptionsGridProps {
   responseBodyPolicy?: ResponseBodyPolicy;
   captureFrameworkState: boolean;
   captureCircleGesture?: boolean;
+  idlePauseTimeoutMs?: number;
   privacyMode: "safe" | "strict" | "raw";
   onToggleAdvanced: () => void;
   onSetCaptureVideo: (val: boolean) => void;
@@ -34,6 +36,7 @@ export interface OptionsGridProps {
   onSetResponseBodyPolicy?: (policy: ResponseBodyPolicy) => void;
   onSetCaptureFrameworkState: (val: boolean) => void;
   onSetCaptureCircleGesture?: (val: boolean) => void;
+  onSetIdlePauseTimeoutMs?: (ms: number) => void;
   onSetPrivacyMode: (mode: "safe" | "strict" | "raw") => void;
 }
 
@@ -50,6 +53,7 @@ export const OptionsGrid = memo(function OptionsGrid({
   responseBodyPolicy,
   captureFrameworkState,
   captureCircleGesture = true,
+  idlePauseTimeoutMs = DEFAULT_IDLE_PAUSE_TIMEOUT_MS,
   privacyMode,
   onToggleAdvanced,
   onSetCaptureVideo,
@@ -62,6 +66,7 @@ export const OptionsGrid = memo(function OptionsGrid({
   onSetResponseBodyPolicy,
   onSetCaptureFrameworkState,
   onSetCaptureCircleGesture,
+  onSetIdlePauseTimeoutMs,
   onSetPrivacyMode,
 }: OptionsGridProps) {
   const lockedTitle = controlsLocked
@@ -95,6 +100,13 @@ export const OptionsGrid = memo(function OptionsGrid({
     { value: "safe", label: t("safeMode") },
     { value: "strict", label: t("strictMode") },
     { value: "raw", label: t("rawMode") },
+  ];
+
+  const idlePauseTimeoutOptions: SelectOption<number>[] = [
+    { value: 30_000, label: t("idlePause30s") },
+    { value: 60_000, label: t("idlePause1m") },
+    { value: 300_000, label: t("idlePause5m") },
+    { value: 0, label: t("idlePauseNever") },
   ];
 
   return (
@@ -261,6 +273,23 @@ export const OptionsGrid = memo(function OptionsGrid({
                   }
                 />
               </div>
+            </div>
+            <div
+              className="video-quality-row"
+              title={lockedTitle ?? t("idlePauseTimeoutDesc")}
+            >
+              <span className="video-quality-label">
+                {t("idlePauseTimeoutLabel")}
+              </span>
+              <Select
+                id="idle-pause-timeout"
+                className="privacy-select"
+                value={idlePauseTimeoutMs}
+                options={idlePauseTimeoutOptions}
+                disabled={controlsLocked}
+                title={lockedTitle ?? t("idlePauseTimeoutDesc")}
+                onChange={(v) => onSetIdlePauseTimeoutMs?.(v)}
+              />
             </div>
           </div>
         </div>

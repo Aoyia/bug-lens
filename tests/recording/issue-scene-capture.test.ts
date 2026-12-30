@@ -76,7 +76,7 @@ test("cropViewportIfAspectMismatch: 桌面端尺寸匹配时零 fetch、零 crea
   }
 });
 
-test("IssueSceneCapture.capture: 真实解析 PNG data URL 的 MIME 类型落库而非硬编码", async () => {
+test("IssueSceneCapture: 保留来源交互直到提交，取消只删除问题现场", async () => {
   const session: RecordingSession = {
     schemaVersion: 2,
     extensionVersion: "0.7.0",
@@ -136,9 +136,15 @@ test("IssueSceneCapture.capture: 真实解析 PNG data URL 的 MIME 类型落库
 
   try {
     const capture = new IssueSceneCapture(() => false);
+    const sourceInteractionId = "circle-interaction-1";
+    const issueSender = {
+      tab: { id: 88, windowId: 8, width: 640, height: 480 } as any,
+      frameId: 0,
+    };
     const { scene } = await capture.capture(
       {
         nonce: "nonce-issue-mime-png",
+        sourceInteractionId,
         observedAtEpochMs: Date.now(),
         page: {
           url: "https://example.com/png",
@@ -159,18 +165,59 @@ test("IssueSceneCapture.capture: 真实解析 PNG data URL 的 MIME 类型落库
           computedStyle: {},
         } as any,
       } as any,
-      {
-        tab: { id: 88, windowId: 8, width: 640, height: 480 } as any,
-        frameId: 0,
-      }
+      issueSender
     );
 
     assert.equal(scene.screenshot.status, "captured");
+    assert.equal(scene.sourceInteractionId, sourceInteractionId);
     const asset = await db.getEvidenceAsset(scene.screenshot.originalAssetId!);
     assert.ok(asset);
     assert.equal(asset.mimeType, "image/png");
     assert.equal(asset.width, 640);
     assert.equal(asset.height, 480);
+
+    await db.saveInteraction({
+      id: sourceInteractionId,
+      sessionId: session.id,
+      kind: "circle_highlight",
+      status: "confirmed",
+      createdAt: Date.now(),
+      page: { url: "https://example.com/png", title: "PNG Test", frameId: 0 },
+      input: { pointerType: "mouse", button: 0, isTrusted: true },
+      coordinates: {
+        clientX: 100,
+        clientY: 100,
+        pageX: 100,
+        pageY: 100,
+        scrollX: 0,
+        scrollY: 0,
+        devicePixelRatio: 1,
+        viewport: { width: 640, height: 480 },
+      },
+      element: {
+        tagName: "div",
+        classNames: [],
+        attributes: {},
+        boundingBox: { x: 0, y: 0, width: 100, height: 100 },
+        locators: [],
+      },
+      screenshot: { status: "captured", source: "primary", assetId: "asset" },
+    });
+    const committed = await capture.commit(
+      {
+        issueSceneId: scene.id,
+        nonce: "nonce-issue-mime-png",
+        narrative: { actual: "按钮没有响应" },
+        annotation: scene.annotation,
+        stopAfterCommit: false,
+      },
+      issueSender
+    );
+    assert.equal(committed.sourceInteractionId, sourceInteractionId);
+
+    await capture.cancel(scene.id, "nonce-issue-mime-png", issueSender);
+    assert.equal(await db.getIssueScene(scene.id), undefined);
+    assert.ok(await db.getInteraction(sourceInteractionId));
   } finally {
     await db.clearActive(session.id);
     if (origChrome === undefined) delete (globalThis as any).chrome;

@@ -373,23 +373,41 @@ function buildCard(
 
   if (children.length === 1) {
     const record = children[0];
+    const circleRegionOnly =
+      record.kind === "circle_highlight" &&
+      record.element.tagName?.toLowerCase() === "region" &&
+      !record.element.accessibleName?.trim() &&
+      !record.element.text?.trim() &&
+      !record.element.id?.trim();
     const elemLabel = formatTargetLabel(
-      resolveSemanticTarget(record.element, isEnglish)
+      circleRegionOnly
+        ? { name: translate("circleHighlightRegionLabel"), quoted: false }
+        : resolveSemanticTarget(record.element, isEnglish)
     );
     const actionLabel =
-      record.kind === "click"
-        ? translate("stepClick")
-        : record.kind === "input"
-          ? translate("stepInput")
-          : record.kind === "keydown"
-            ? record.metadata?.shortcut
-              ? translate("stepShortcut", record.metadata.shortcut)
-              : translate("stepKey", record.metadata?.key ?? "")
-            : record.kind === "navigation"
-              ? translate("stepNavigation", [
-                  record.metadata?.navigationType ?? "navigation",
-                ])
-              : record.kind;
+      record.kind === "circle_highlight"
+        ? translate("stepCircleHighlight")
+        : record.kind === "click"
+          ? translate("stepClick")
+          : record.kind === "input"
+            ? translate("stepInput")
+            : record.kind === "keydown"
+              ? record.metadata?.shortcut
+                ? translate("stepShortcut", record.metadata.shortcut)
+                : translate("stepKey", record.metadata?.key ?? "")
+              : record.kind === "navigation"
+                ? translate("stepNavigation", [
+                    record.metadata?.navigationType ?? "navigation",
+                  ])
+                : record.kind;
+
+    const circleBounds =
+      record.kind === "circle_highlight"
+        ? record.metadata?.circleGesture?.bounds
+        : undefined;
+    const circleDescription = circleBounds
+      ? `${Math.round(circleBounds.width)}×${Math.round(circleBounds.height)} px · ${record.page.url}`
+      : record.page.url;
 
     return {
       id: record.id,
@@ -399,15 +417,17 @@ function buildCard(
       aggregatedMeta: {
         title: translate("stepAtomicTitle", [actionLabel, elemLabel]),
         description:
-          record.kind === "navigation"
-            ? (record.metadata?.toUrl ?? record.page.url)
-            : record.metadata?.value
-              ? translate("stepInputValue", record.metadata.value)
-              : record.metadata?.valueLength
-                ? translate("stepInputRedacted", [
-                    String(record.metadata.valueLength),
-                  ])
-                : record.page.url,
+          record.kind === "circle_highlight"
+            ? circleDescription
+            : record.kind === "navigation"
+              ? (record.metadata?.toUrl ?? record.page.url)
+              : record.metadata?.value
+                ? translate("stepInputValue", record.metadata.value)
+                : record.metadata?.valueLength
+                  ? translate("stepInputRedacted", [
+                      String(record.metadata.valueLength),
+                    ])
+                  : record.page.url,
         startTime: record.createdAt,
         endTime: record.createdAt,
         hasEnterSubmit:

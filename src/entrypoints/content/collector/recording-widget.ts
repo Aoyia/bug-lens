@@ -1070,6 +1070,9 @@ export class RecordingWidget {
     }
     this.mobileMenuController.updateLanguage();
     this.guideBubbleController.updateLanguage();
+    if (Boolean(this.callbacks.isPaused?.() || this.callbacks.isIdlePaused())) {
+      this.updatePauseState(true);
+    }
   }
 
   private applyStatusBadge(
@@ -1078,6 +1081,7 @@ export class RecordingWidget {
     text: string,
     textColor: string
   ): void {
+    this.ctx.currentStatusBadge = { color, pulsing, text, textColor };
     const dot = this.ctx.renderRoot?.querySelector<HTMLElement>(".__wbr_dot");
     const tag =
       this.ctx.renderRoot?.querySelector<HTMLElement>("[data-wbr-rec-tag]");
@@ -1094,6 +1098,7 @@ export class RecordingWidget {
         tag.removeAttribute?.("data-wbr-rec-idle");
       }
     }
+    this.mobileMenuController.updateStatusBadge(this.ctx.currentStatusBadge);
   }
 
   updatePauseState(paused: boolean): void {

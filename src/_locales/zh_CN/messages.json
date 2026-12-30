@@ -312,10 +312,40 @@
     "message": "画圈标记现场"
   },
   "circleGestureDesc": {
-    "message": "录屏时识别鼠标画圈手势，仅悬浮提示“标记现场”快捷入口（不主动采集数据）"
+    "message": "录屏时识别鼠标画圈手势，自动记录圈选聚焦区域与红框截图；点击“标记现场”可补充描述且不重复记录"
   },
   "circleGestureMarkIssue": {
     "message": "标记现场"
+  },
+  "stepCircleHighlight": {
+    "message": "画圈聚焦"
+  },
+  "circleHighlightBadge": {
+    "message": "画圈聚焦"
+  },
+  "circleHighlightRegionLabel": {
+    "message": "圈选区域"
+  },
+  "kindCircleHighlight": {
+    "message": "画圈聚焦"
+  },
+  "idlePauseTimeoutLabel": {
+    "message": "闲置自动暂停"
+  },
+  "idlePauseTimeoutDesc": {
+    "message": "前台页面无交互超过该时长后自动暂停录制；选择“不暂停”则不因闲置暂停（切离标签页或窗口失焦仍会按单页录制策略暂停视频）"
+  },
+  "idlePause30s": {
+    "message": "30 秒"
+  },
+  "idlePause1m": {
+    "message": "1 分钟"
+  },
+  "idlePause5m": {
+    "message": "5 分钟"
+  },
+  "idlePauseNever": {
+    "message": "不暂停"
   },
   "privacyModeLabel": {
     "message": "脱敏模式"
@@ -2459,7 +2489,7 @@
     "message": "关闭菜单"
   },
   "widgetMobileGuideTip": {
-    "message": "点击胶囊操作录制，或按 $SHORTCUT$ 标点，可上下拖动贴边",
+    "message": "点击胶囊操作录制，或按 $SHORTCUT$ 圈出问题，可上下拖动贴边",
     "placeholders": {
       "shortcut": {
         "content": "$1"

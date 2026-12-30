@@ -225,6 +225,8 @@ export type RecordingOptions = {
   captureFullResponseBody?: boolean;
   captureFrameworkState?: boolean;
   captureCircleGesture?: boolean;
+  /** 闲置自动暂停阈值（ms）；0 表示不自动暂停（一直录制），缺省为 30000。 */
+  idlePauseTimeoutMs?: number;
   captureSource?: "tab" | "window" | "screen";
   autoTrackDerivedTabs?: boolean;
   privacyMode: "safe" | "strict" | "raw";
@@ -471,6 +473,7 @@ export type InteractionRecord = {
   sessionId: string;
   kind:
     | "click"
+    | "circle_highlight"
     | "input"
     | "change"
     | "submit"
@@ -533,6 +536,13 @@ export type InteractionRecord = {
     fileTypes?: string[];
     fileSizes?: number[];
     fileAccept?: string;
+    circleGesture?: {
+      bounds: CircleGestureBounds;
+      ellipse: CircleGestureEllipse;
+      turns: number;
+      direction: "cw" | "ccw";
+      durationMs: number;
+    };
   };
   screenshot: {
     status: "pending" | "captured" | "unavailable" | "disabled";
@@ -849,6 +859,7 @@ export type IssueSequenceContext = {
 export type IssueScene = {
   id: string;
   sessionId: string;
+  sourceInteractionId?: string;
   status: IssueSceneStatus;
   observedAtEpochMs: number;
   selectionStartedAtEpochMs?: number;
@@ -1058,6 +1069,16 @@ export type RpcContract = {
     payload: { interactionId: string; interaction?: InteractionRecord };
     response: { ok: true };
   };
+  "interaction/update-circle-bounds": {
+    payload: {
+      interactionId: string;
+      bounds: CircleGestureBounds;
+      ellipse: CircleGestureEllipse;
+      coordinates: InteractionRecord["coordinates"];
+      element: ElementDescriptor;
+    };
+    response: { ok: true };
+  };
   "interaction/upgrade": {
     payload: { interactionId: string; kind: InteractionRecord["kind"] };
     response: { ok: true };
@@ -1066,6 +1087,7 @@ export type RpcContract = {
     payload: {
       captureId: string;
       nonce: string;
+      sourceInteractionId?: string;
       observedAtEpochMs: number;
       selectionStartedAtEpochMs?: number;
       /** 按下"标记问题"瞬间捕获的期望（速记卡确认结果） */
@@ -1106,6 +1128,7 @@ export type RpcContract = {
       privacyMode?: "safe" | "strict" | "raw";
       captureFrameworkState?: boolean;
       captureCircleGesture?: boolean;
+      idlePauseTimeoutMs?: number;
       health?: RecordingHealthInfo;
       frameId?: number;
       isPaused?: boolean;
@@ -1225,6 +1248,7 @@ export type RpcContract = {
       clientY: number;
       viewportWidth: number;
       viewportHeight: number;
+      highlightBox?: CircleGestureBounds;
     };
     response: { ok: true };
   };

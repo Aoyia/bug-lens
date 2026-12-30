@@ -78,4 +78,37 @@ describe("Recording video compression", () => {
     assert.equal(disabledWithNoNetwork.captureFullResponseBody, false);
     assert.equal(disabledWithNoNetwork.captureNetworkBodies, false);
   });
+
+  test("idlePauseTimeoutMs defaults to 30s, preserves 0, clamps positive values, and rejects invalid inputs", () => {
+    assert.equal(normalizeRecordingOptions({}).idlePauseTimeoutMs, 30_000);
+    assert.equal(
+      normalizeRecordingOptions({ idlePauseTimeoutMs: 0 }).idlePauseTimeoutMs,
+      0
+    );
+    assert.equal(
+      normalizeRecordingOptions({ idlePauseTimeoutMs: 300_000 })
+        .idlePauseTimeoutMs,
+      300_000
+    );
+    assert.equal(
+      normalizeRecordingOptions({ idlePauseTimeoutMs: 1_000 })
+        .idlePauseTimeoutMs,
+      5_000
+    );
+    assert.equal(
+      normalizeRecordingOptions({ idlePauseTimeoutMs: 9_999_999 })
+        .idlePauseTimeoutMs,
+      3_600_000
+    );
+    assert.equal(
+      normalizeRecordingOptions({ idlePauseTimeoutMs: -100 })
+        .idlePauseTimeoutMs,
+      30_000
+    );
+    assert.equal(
+      normalizeRecordingOptions({ idlePauseTimeoutMs: Number.NaN })
+        .idlePauseTimeoutMs,
+      30_000
+    );
+  });
 });

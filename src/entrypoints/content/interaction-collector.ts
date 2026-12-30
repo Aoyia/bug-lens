@@ -1,4 +1,5 @@
 import { isEnvelope, message } from "../../shared/protocol";
+import { normalizeIdlePauseTimeoutMs } from "../../shared/recording-defaults";
 import {
   initI18nPreference,
   onLanguagePreferenceChange,
@@ -10,7 +11,11 @@ import {
   CircleGestureDetector,
   type CircleGestureDetection,
 } from "../../domain/circle-gesture-detector";
-import type { FrameworkStateTrigger } from "../../shared/protocol";
+import type {
+  CircleGestureEllipse,
+  FrameworkStateTrigger,
+  InteractionRecord,
+} from "../../shared/protocol";
 import {
   RecordingWidget,
   type WidgetCallbacks,
@@ -43,6 +48,7 @@ type ContentSession = {
   privacyMode: "safe" | "strict" | "raw";
   captureFrameworkState?: boolean;
   captureCircleGesture?: boolean;
+  idlePauseTimeoutMs?: number;
   frameId?: number;
   isPaused?: boolean;
   pausedDurationMs?: number;
@@ -180,6 +186,9 @@ if (typeof window !== "undefined") {
                 privacyMode: normalizePrivacyMode(response.privacyMode),
                 captureFrameworkState: Boolean(response.captureFrameworkState),
                 captureCircleGesture: response.captureCircleGesture !== false,
+                idlePauseTimeoutMs: normalizeIdlePauseTimeoutMs(
+                  response.idlePauseTimeoutMs
+                ),
                 isPaused: Boolean(response.isPaused),
                 pausedDurationMs: response.pausedDurationMs,
                 pausedAtEpochMs: response.pausedAtEpochMs,
@@ -310,6 +319,33 @@ if (typeof window !== "undefined") {
       return { left, top, width: right - left, height: bottom - top };
     };
 
+    const buildCircleCoordinates = (
+      rect: ViewportRect,
+      viewport: { width: number; height: number }
+    ): InteractionRecord["coordinates"] => {
+      const clientX = Math.round(rect.left + rect.width / 2);
+      const clientY = Math.round(rect.top + rect.height / 2);
+      const scrollX = Math.round(window.scrollX || 0);
+      const scrollY = Math.round(window.scrollY || 0);
+      return {
+        clientX,
+        clientY,
+        pageX: clientX + scrollX,
+        pageY: clientY + scrollY,
+        scrollX,
+        scrollY,
+        devicePixelRatio: window.devicePixelRatio || 1,
+        viewport,
+      };
+    };
+
+    const ellipseFromRect = (rect: ViewportRect): CircleGestureEllipse => ({
+      cx: rect.left + rect.width / 2,
+      cy: rect.top + rect.height / 2,
+      rx: rect.width / 2,
+      ry: rect.height / 2,
+    });
+
     const handleCircleGestureDetection = (
       detection: CircleGestureDetection,
       activeSession: ContentSession
@@ -323,18 +359,102 @@ if (typeof window !== "undefined") {
         detection.bounds,
         viewport
       );
+      const initialTarget = resolveCircleTargetSnapshot(
+        faithfulBounds,
+        viewport,
+        (x, y) => elementAtPoint(x, y, { excludeRoot: true }) ?? undefined,
+        activeSession.privacyMode
+      );
+      const circleInteractionId = crypto.randomUUID();
+      const record: InteractionRecord = {
+        id: circleInteractionId,
+        sessionId: activeSession.nonce,
+        kind: "circle_highlight",
+        status: "confirmed",
+        createdAt: detection.detectedAtMs,
+        confirmedAt: detection.detectedAtMs,
+        page: {
+          url: location.href,
+          title: document.title,
+          frameId: activeSession.frameId ?? 0,
+        },
+        input: { pointerType: "mouse", button: 0, isTrusted: true },
+        coordinates: buildCircleCoordinates(
+          initialTarget.highlightRect,
+          viewport
+        ),
+        element: initialTarget.snapshot.element,
+        metadata: {
+          circleGesture: {
+            bounds: initialTarget.highlightRect,
+            ellipse: detection.ellipse,
+            turns: detection.turns,
+            direction: detection.direction,
+            durationMs: detection.durationMs,
+          },
+        },
+        screenshot: { status: "pending" },
+      };
+
+      void chrome.runtime
+        .sendMessage(
+          message(
+            "interaction/confirmed",
+            { interaction: record },
+            activeSession.nonce
+          )
+        )
+        .catch(() => undefined);
+      captureFrameworkTick("interaction");
+
       circleOverlay.show({
         trail: detection.trail,
         ellipse: detection.ellipse,
-        highlightRect: faithfulBounds,
+        highlightRect: initialTarget.highlightRect,
+        onRectAdjusted: (nextRect) => {
+          if (!session || session.sessionId !== activeSession.sessionId) return;
+          const currentViewport = {
+            width: Math.max(1, window.innerWidth),
+            height: Math.max(1, window.innerHeight),
+          };
+          const adjustedTarget = resolveCircleTargetSnapshot(
+            nextRect,
+            currentViewport,
+            (x, y) => elementAtPoint(x, y, { excludeRoot: true }) ?? undefined,
+            activeSession.privacyMode
+          );
+          void chrome.runtime
+            .sendMessage(
+              message(
+                "interaction/update-circle-bounds",
+                {
+                  interactionId: circleInteractionId,
+                  bounds: adjustedTarget.highlightRect,
+                  ellipse: ellipseFromRect(adjustedTarget.highlightRect),
+                  coordinates: buildCircleCoordinates(
+                    adjustedTarget.highlightRect,
+                    currentViewport
+                  ),
+                  element: adjustedTarget.snapshot.element,
+                },
+                activeSession.nonce
+              )
+            )
+            .catch(() => undefined);
+        },
         onMarkIssue: (finalRect) => {
+          const currentViewport = {
+            width: Math.max(1, window.innerWidth),
+            height: Math.max(1, window.innerHeight),
+          };
           const finalTarget = resolveCircleTargetSnapshot(
             finalRect,
-            viewport,
+            currentViewport,
             (x, y) => elementAtPoint(x, y, { excludeRoot: true }) ?? undefined,
             activeSession.privacyMode
           );
           issueFlow?.beginIssueFromCircleGesture({
+            sourceInteractionId: circleInteractionId,
             observedAtEpochMs: detection.detectedAtMs,
             target: finalTarget.snapshot,
             highlightRect: finalTarget.highlightRect,
@@ -746,7 +866,7 @@ if (typeof window !== "undefined") {
           mountedWidget?.mount();
           syncHostPlatform();
           if (health && mountedWidget) mountedWidget.updateHealth(health);
-          monitor?.start();
+          monitor?.start(next.idlePauseTimeoutMs);
           monitor?.syncRemotePauseState(isRemotePaused);
           if (isRemotePaused) {
             mountedWidget?.updatePauseState(true);
@@ -757,7 +877,11 @@ if (typeof window !== "undefined") {
           }
           captureFrameworkTick("start");
         } else {
-          iframeReporter?.start();
+          if (next.idlePauseTimeoutMs !== 0) {
+            iframeReporter?.start();
+          } else {
+            iframeReporter?.stop();
+          }
           captureFrameworkTick("start");
         }
       } else {
@@ -903,6 +1027,9 @@ if (typeof window !== "undefined") {
                     ),
                     captureCircleGesture:
                       response.captureCircleGesture !== false,
+                    idlePauseTimeoutMs: normalizeIdlePauseTimeoutMs(
+                      response.idlePauseTimeoutMs
+                    ),
                     isPaused: Boolean(response.isPaused),
                     pausedDurationMs: response.pausedDurationMs,
                     pausedAtEpochMs: response.pausedAtEpochMs,
@@ -946,6 +1073,9 @@ if (typeof window !== "undefined") {
                 privacyMode: normalizePrivacyMode(response.privacyMode),
                 captureFrameworkState: Boolean(response.captureFrameworkState),
                 captureCircleGesture: response.captureCircleGesture !== false,
+                idlePauseTimeoutMs: normalizeIdlePauseTimeoutMs(
+                  response.idlePauseTimeoutMs
+                ),
                 isPaused: Boolean(response.isPaused),
                 pausedDurationMs: response.pausedDurationMs,
                 pausedAtEpochMs: response.pausedAtEpochMs,

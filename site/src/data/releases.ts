@@ -14,6 +14,42 @@ export interface ReleaseEntry {
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: "0.7.53",
+    date: "2026-12-30",
+    cliCommand: "npx skills add Aoyia/bug-lens-skill -g -y",
+    highlights: {
+      zh: [
+        {
+          title: "画圈聚焦自动收集与额外标注三层防重复：",
+          desc: "恢复录屏画圈手势的自动收集（circle_highlight），识别瞬间抢在浮层出现前抓取干净画面并绘制外白内红高亮矩形框，拖拽或缩放选区框时基于短期内存原图缓存无重影重绘。点击浮层「标记现场」（含编辑器重选）提交后自动撤销原画圈并精确回扣质量计数，取消编辑保留原画圈；同时在问题上下文与预览/导出读取层兜底去重，未升级的画圈步骤会作为独立原子项展示并按需注入 AI Prompt 提示（Playwright 复现脚本继续跳过）。",
+        },
+        {
+          title: "闲置自动暂停阈值可配置：",
+          desc: "在 Popup 快捷面板与 Options 设置页新增「闲置自动暂停」选项（30 秒 / 1 分钟 / 5 分钟 / 不暂停），选择「不暂停」时停用子 iframe 活跃心跳上报并避免因无操作自动暂停录制；配置在存储策略、会话握手与双端偏好间保持同步。",
+        },
+        {
+          title: "移动端录制条文案、Tooltip 与暂停状态对齐桌面端：",
+          desc: "将移动端展开菜单的停止按钮文案统一为「结束并导出」，补齐 4 个操作按钮的悬浮提示并支持语言热更新；首次引导文案中的旧词「标点」更新为「圈出问题」，并同步菜单头部圆点与 REC / 已暂停 / 闲置已暂停 / 健康状态徽标。",
+        },
+      ],
+      en: [
+        {
+          title:
+            "Circle Highlight Auto-Collection & Three-Layer Deduplication: ",
+          desc: "Restores automatic circle_highlight recording with clean pre-overlay highlight-box screenshots and flicker-free re-annotation from a short-lived raw frame cache when dragging or resizing. Promoting a circle via Mark Scene (including editor Reselect) supersedes the original record and adjusts quality counts while cancelling restores it; sequence context and preview/export readers also enforce deduplication. Unpromoted circles appear as atomic steps and conditionally add AI prompt hints while Playwright generation continues skipping them.",
+        },
+        {
+          title: "Configurable Idle Auto-Pause Threshold: ",
+          desc: "Adds an Idle Auto-Pause setting (30s / 1 min / 5 min / Never) across both the Popup panel and Options page, disabling subframe activity heartbeats when set to Never and syncing consistently with storage policy, session handshake, and app settings.",
+        },
+        {
+          title: "Mobile Recording Bar Copy, Tooltips & Live Status Sync: ",
+          desc: "Aligns the mobile menu stop label with desktop Stop & Export, adds matching tooltips with language hot-reload across all 4 action buttons, updates mobile onboarding copy to say pinpoint an issue, and keeps the mobile menu header dot and status badge (REC / Paused / Idle Paused / Health) synced live.",
+        },
+      ],
+    },
+  },
+  {
     version: "0.7.52",
     date: "2026-12-21",
     cliCommand: "npx skills add Aoyia/bug-lens-skill -g -y",

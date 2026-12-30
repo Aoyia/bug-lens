@@ -398,14 +398,45 @@ test("reconcileSessionQuality: 重算质量快照写入会话", async () => {
       target: { selector: ".inp", label: "Input" },
       screenshot: { status: "unavailable" },
     },
+    {
+      id: "i3-circle-unpromoted",
+      sessionId: "sess-quality",
+      status: "confirmed",
+      kind: "circle_highlight",
+      screenshot: { status: "captured", source: "primary" },
+    },
+    {
+      id: "i4-circle-cancelled",
+      sessionId: "sess-quality",
+      status: "cancelled",
+      kind: "circle_highlight",
+      screenshot: { status: "unavailable" },
+    },
+    {
+      id: "i5-circle-promoted",
+      sessionId: "sess-quality",
+      status: "confirmed",
+      kind: "circle_highlight",
+      screenshot: { status: "captured", source: "fallback" },
+    },
   ];
   db.consoleEntries = [{ sessionId: "sess-quality", level: "error" }];
+  db.issueScenes = [
+    {
+      id: "scene-from-circle",
+      sessionId: "sess-quality",
+      status: "complete",
+      sourceInteractionId: "i5-circle-promoted",
+    },
+  ];
 
   await runtime.reconcileSessionQuality("sess-quality");
   const updated = db.sessions.get("sess-quality")!;
-  assert.equal(updated.quality.interactionCount, 1);
-  assert.equal(updated.quality.confirmedInteractionCount, 1);
-  assert.equal(updated.quality.primaryScreenshotCount, 1);
+  assert.equal(updated.quality.interactionCount, 2);
+  assert.equal(updated.quality.confirmedInteractionCount, 2);
+  assert.equal(updated.quality.primaryScreenshotCount, 2);
+  assert.equal(updated.quality.fallbackScreenshotCount, 0);
+  assert.equal(updated.quality.unavailableScreenshotCount, 0);
   assert.equal(updated.quality.consoleEntryCount, 1);
 });
 

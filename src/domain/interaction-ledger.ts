@@ -1,9 +1,22 @@
-import type { InteractionRecord } from "../shared/protocol";
+import type {
+  CircleGestureBounds,
+  CircleGestureEllipse,
+  ElementDescriptor,
+  InteractionRecord,
+} from "../shared/protocol";
 
 export type InteractionEvent =
   | { type: "candidate"; interaction: InteractionRecord }
   | { type: "confirmed"; interaction: InteractionRecord }
   | { type: "cancelled"; interaction?: InteractionRecord }
+  | { type: "superseded" }
+  | {
+      type: "circle-bounds-updated";
+      bounds: CircleGestureBounds;
+      ellipse: CircleGestureEllipse;
+      coordinates: InteractionRecord["coordinates"];
+      element: ElementDescriptor;
+    }
   | {
       type: "screenshot-captured";
       assetId?: string;
@@ -35,6 +48,36 @@ export function applyInteractionEvent(
       if (current.status === "confirmed" || current.status === "cancelled")
         return current;
       return { ...current, status: "cancelled" };
+
+    case "superseded":
+      if (!current || current.status === "cancelled") return current;
+      return { ...current, status: "cancelled" };
+
+    case "circle-bounds-updated": {
+      if (
+        !current ||
+        current.status === "cancelled" ||
+        current.kind !== "circle_highlight"
+      ) {
+        return current;
+      }
+      const circleGesture = current.metadata?.circleGesture;
+      return {
+        ...current,
+        coordinates: event.coordinates,
+        element: event.element,
+        metadata: circleGesture
+          ? {
+              ...current.metadata,
+              circleGesture: {
+                ...circleGesture,
+                bounds: event.bounds,
+                ellipse: event.ellipse,
+              },
+            }
+          : current.metadata,
+      };
+    }
 
     case "screenshot-captured":
       if (!current || current.status === "cancelled") return current;

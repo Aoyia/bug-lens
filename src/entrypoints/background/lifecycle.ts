@@ -134,10 +134,14 @@ export function createSessionLifecycle(
         db.getNetwork(sessionId),
         db.getIssueScenes(sessionId),
       ]);
+    const promotedInteractionIds = new Set(
+      issueScenes
+        .map((scene) => scene.sourceInteractionId)
+        .filter((id): id is string => Boolean(id))
+    );
     const included = interactions.filter(
       (entry) =>
-        entry.status !== "cancelled" &&
-        (entry.kind as string) !== "circle_highlight"
+        entry.status !== "cancelled" && !promotedInteractionIds.has(entry.id)
     );
     await ctx.applySessionEvent(sessionId, {
       type: "quality-snapshot",

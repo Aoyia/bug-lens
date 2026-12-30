@@ -3,6 +3,13 @@ import { escapeHtml } from "../../../../shared/html-escape.ts";
 
 export type DockEdge = "left" | "right";
 
+export type WidgetStatusBadge = {
+  color: string;
+  pulsing: boolean;
+  text: string;
+  textColor: string;
+};
+
 export interface WidgetContext {
   container?: HTMLDivElement;
   renderRoot?: ParentNode;
@@ -21,6 +28,7 @@ export interface WidgetContext {
   shortcutKeyText: string;
   stopShortcutKeyText: string;
   currentHealthMessage?: string;
+  currentStatusBadge?: WidgetStatusBadge;
   getSessionId(): string | undefined;
   getFormattedTimerText(): string;
   onStop(mode: "ai" | "ticket", ts: number, epochMs: number): void;
@@ -312,6 +320,7 @@ export function buildMobileMenuHtml(params: {
   edge: DockEdge;
   timerText: string;
   healthMsg?: string;
+  statusBadge?: WidgetStatusBadge;
   isSelectingIssue: boolean;
   shortcutKeyText: string;
   stopShortcutKeyText: string;
@@ -319,8 +328,18 @@ export function buildMobileMenuHtml(params: {
   const dockText =
     params.edge === "right" ? t("widgetDockLeft") : t("widgetDockRight");
   const escapedHealth = params.healthMsg ? escapeHtml(params.healthMsg) : "";
+  const statusBadge = params.statusBadge ?? {
+    color: "#f53f3f",
+    pulsing: true,
+    text: "REC",
+    textColor: "#fff",
+  };
+  const statusAnimation = statusBadge.pulsing
+    ? "wbr-pulse 1.5s infinite"
+    : "none";
   return `<style>
 :host{${HOST_BASE}display:block !important;width: max-content;min-width:148px;max-width: min(calc(100vw - 92px), 240px);}
+@keyframes wbr-pulse{0%{box-shadow:0 0 0 0 rgba(245,63,63,0.6);}70%{box-shadow:0 0 0 6px rgba(245,63,63,0);}100%{box-shadow:0 0 0 0 rgba(245,63,63,0);}}
 .menu-shell{${GLASS}display:flex;flex-direction:column;gap:2px;padding:6px;border-radius:10px;background:rgba(24,27,34,0.94);border-color:rgba(255,255,255,0.14);box-shadow:0 8px 24px rgba(0,0,0,0.36);}
 .__wbr_mobile_menu_header__{display:flex;align-items:center;justify-content:space-between;height:22px;padding:0 2px 4px;border-bottom:1px solid rgba(255,255,255,0.08);margin-bottom:4px;font-size:11px;}
 .row{display:flex;align-items:center;gap:5px;}.dot{width:6px;height:6px;border-radius:50%;display:inline-block;flex-shrink:0;}.rec{font-weight:600;letter-spacing:.5px;font-size:11px;line-height:1;}
@@ -335,7 +354,7 @@ export function buildMobileMenuHtml(params: {
 #__wbr_mobile_discard_btn__{margin-top:2px;border-top:1px solid rgba(255,255,255,0.07);height:24px;border-radius:4px;color:#9ca3af;justify-content:flex-start;}
 #__wbr_mobile_discard_btn__:hover{background:rgba(255,255,255,0.08);color:#f2f3f5;}#__wbr_mobile_discard_btn__.__wbr_confirming__{background:rgba(245,63,63,0.22);color:#ff7875;font-weight:600;}#__wbr_mobile_discard_btn__.__wbr_confirming__:hover{background:rgba(245,63,63,0.32);color:#ffa39e;}
 </style>
-<div class="menu-shell"><div class="__wbr_mobile_menu_header__"><div class="row"><span class="__wbr_dot dot" style="background:#f53f3f"></span><span class="rec">REC</span><span id="__wbr_mobile_menu_timer__">${params.timerText}</span></div><div class="row" style="gap:4px"><button id="__wbr_mobile_dock_btn__" class="icon-btn" type="button" title="${dockText}" aria-label="${dockText}">${getMobileDockIcon(params.edge)}<span class="__wbr_dock_text__">${dockText}</span></button><button id="__wbr_mobile_close_btn__" class="icon-btn" type="button" title="${t("widgetCloseMenu")}" aria-label="${t("widgetCloseMenu")}">✕</button></div></div><div id="__wbr_mobile_health_msg__" style="display:${params.healthMsg ? "block" : "none"}" title="${escapedHealth}">⚠️ ${escapedHealth}</div><div class="__wbr_mobile_menu_actions__"><button id="__wbr_mobile_issue_btn__" type="button" class="__wbr_mobile_action_btn__"><span class="row" style="gap:6px"><span class="dot" style="background:#f53f3f"></span><span class="__wbr_mobile_issue_label__">${params.isSelectingIssue ? t("selecting") : t("markIssue")}</span></span><span class="__wbr_mobile_issue_shortcut__ shortcut">${params.shortcutKeyText}</span></button><button id="__wbr_mobile_ticket_btn__" type="button" class="__wbr_mobile_action_btn__"><span class="row" style="gap:6px"><span class="dot" style="background:#3b82f6"></span><span class="__wbr_mobile_ticket_label__">${t("createTicket")}</span></span></button><button id="__wbr_mobile_stop_btn__" type="button" class="__wbr_mobile_action_btn__"><span class="row" style="gap:6px"><span class="dot" style="background:#34d399"></span><span class="__wbr_mobile_stop_label__">${t("widgetExportAiShort")}</span></span><span class="__wbr_mobile_stop_shortcut__ shortcut">${params.stopShortcutKeyText}</span></button><button id="__wbr_mobile_discard_btn__" type="button" class="__wbr_mobile_action_btn__"><span class="row" style="gap:6px"><span class="dot" style="background:#9ca3af"></span><span class="__wbr_mobile_discard_label__">${t("discardRecording")}</span></span></button></div></div>`;
+<div class="menu-shell"><div class="__wbr_mobile_menu_header__"><div class="row"><span class="__wbr_dot dot" style="background:${statusBadge.color};animation:${statusAnimation}"></span><span class="rec" data-wbr-mobile-rec-tag style="color:${statusBadge.textColor}">${escapeHtml(statusBadge.text)}</span><span id="__wbr_mobile_menu_timer__">${params.timerText}</span></div><div class="row" style="gap:4px"><button id="__wbr_mobile_dock_btn__" class="icon-btn" type="button" title="${dockText}" aria-label="${dockText}">${getMobileDockIcon(params.edge)}<span class="__wbr_dock_text__">${dockText}</span></button><button id="__wbr_mobile_close_btn__" class="icon-btn" type="button" title="${t("widgetCloseMenu")}" aria-label="${t("widgetCloseMenu")}">✕</button></div></div><div id="__wbr_mobile_health_msg__" style="display:${params.healthMsg ? "block" : "none"}" title="${escapedHealth}">⚠️ ${escapedHealth}</div><div class="__wbr_mobile_menu_actions__"><button id="__wbr_mobile_issue_btn__" type="button" class="__wbr_mobile_action_btn__" title="${t("widgetToolbarIssueTooltip", [params.shortcutKeyText])}"><span class="row" style="gap:6px"><span class="dot" style="background:#f53f3f"></span><span class="__wbr_mobile_issue_label__">${params.isSelectingIssue ? t("selecting") : t("markIssue")}</span></span><span class="__wbr_mobile_issue_shortcut__ shortcut">${params.shortcutKeyText}</span></button><button id="__wbr_mobile_ticket_btn__" type="button" class="__wbr_mobile_action_btn__" title="${t("widgetToolbarTicketTooltip")}"><span class="row" style="gap:6px"><span class="dot" style="background:#3b82f6"></span><span class="__wbr_mobile_ticket_label__">${t("createTicket")}</span></span></button><button id="__wbr_mobile_stop_btn__" type="button" class="__wbr_mobile_action_btn__" title="${t("widgetToolbarStopTooltip", [params.stopShortcutKeyText])}"><span class="row" style="gap:6px"><span class="dot" style="background:#34d399"></span><span class="__wbr_mobile_stop_label__">${t("widgetStopAndExport")}</span></span><span class="__wbr_mobile_stop_shortcut__ shortcut">${params.stopShortcutKeyText}</span></button><button id="__wbr_mobile_discard_btn__" type="button" class="__wbr_mobile_action_btn__" title="${t("widgetToolbarDiscardTooltip")}"><span class="row" style="gap:6px"><span class="dot" style="background:#9ca3af"></span><span class="__wbr_mobile_discard_label__">${t("discardRecording")}</span></span></button></div></div>`;
 }
 
 export function buildGuideBubbleHtml(

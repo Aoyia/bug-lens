@@ -9,6 +9,7 @@ import {
   setBoxPos,
   type DockEdge,
   type WidgetContext,
+  type WidgetStatusBadge,
 } from "./templates.ts";
 
 export class WidgetMobileMenuController {
@@ -87,6 +88,7 @@ export class WidgetMobileMenuController {
         edge: this.ctx.mobileEdge,
         timerText: this.ctx.getFormattedTimerText(),
         healthMsg: this.ctx.currentHealthMessage,
+        statusBadge: this.ctx.currentStatusBadge,
         isSelectingIssue: this.ctx.isSelectingIssue,
         shortcutKeyText: this.ctx.shortcutKeyText,
         stopShortcutKeyText: this.ctx.stopShortcutKeyText,
@@ -202,6 +204,23 @@ export class WidgetMobileMenuController {
     if (el) el.textContent = text;
   }
 
+  updateStatusBadge(badge: WidgetStatusBadge): void {
+    const dot = this.menuRoot?.querySelector<HTMLElement>(
+      ".__wbr_mobile_menu_header__ .__wbr_dot"
+    );
+    if (dot) {
+      dot.style.background = badge.color;
+      dot.style.animation = badge.pulsing ? "wbr-pulse 1.5s infinite" : "none";
+    }
+    const tag = this.menuRoot?.querySelector<HTMLElement>(
+      "[data-wbr-mobile-rec-tag]"
+    );
+    if (tag) {
+      tag.textContent = badge.text;
+      tag.style.color = badge.textColor;
+    }
+  }
+
   setIssueSelecting(selecting: boolean): void {
     const el = this.menuRoot?.querySelector(".__wbr_mobile_issue_label__");
     if (el) el.textContent = selecting ? t("selecting") : t("markIssue");
@@ -234,7 +253,7 @@ export class WidgetMobileMenuController {
       ],
       [".__wbr_mobile_issue_shortcut__", this.ctx.shortcutKeyText],
       [".__wbr_mobile_ticket_label__", t("createTicket")],
-      [".__wbr_mobile_stop_label__", t("widgetExportAiShort")],
+      [".__wbr_mobile_stop_label__", t("widgetStopAndExport")],
       [".__wbr_mobile_stop_shortcut__", this.ctx.stopShortcutKeyText],
       [
         ".__wbr_mobile_discard_label__",
@@ -246,6 +265,22 @@ export class WidgetMobileMenuController {
     for (const [sel, text] of pairs) {
       const el = this.menuRoot.querySelector(sel);
       if (el) el.textContent = text;
+    }
+    const tooltips: Array<[string, string]> = [
+      [
+        "#__wbr_mobile_issue_btn__",
+        t("widgetToolbarIssueTooltip", [this.ctx.shortcutKeyText]),
+      ],
+      ["#__wbr_mobile_ticket_btn__", t("widgetToolbarTicketTooltip")],
+      [
+        "#__wbr_mobile_stop_btn__",
+        t("widgetToolbarStopTooltip", [this.ctx.stopShortcutKeyText]),
+      ],
+      ["#__wbr_mobile_discard_btn__", t("widgetToolbarDiscardTooltip")],
+    ];
+    for (const [sel, title] of tooltips) {
+      const btn = this.menuRoot.querySelector<HTMLButtonElement>(sel);
+      if (btn) btn.title = title;
     }
   }
 

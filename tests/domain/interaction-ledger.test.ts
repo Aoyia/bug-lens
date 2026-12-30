@@ -149,3 +149,79 @@ test("a cancellation cannot be resurrected by a late confirmation", () => {
 
   assert.equal(result?.status, "cancelled");
 });
+
+test("superseded cancels a confirmed circle highlight and blocks late screenshots", () => {
+  const circle: InteractionRecord = {
+    ...interaction("confirmed"),
+    kind: "circle_highlight",
+    screenshot: { status: "pending" },
+  };
+  const superseded = applyInteractionEvent(circle, { type: "superseded" });
+
+  assert.equal(superseded?.status, "cancelled");
+  const afterLateScreenshot = applyInteractionEvent(superseded, {
+    type: "screenshot-captured",
+    source: "primary",
+    assetId: "late-asset",
+  });
+  assert.equal(afterLateScreenshot, superseded);
+  assert.equal(afterLateScreenshot?.screenshot.status, "pending");
+});
+
+test("circle-bounds-updated replaces geometry while preserving gesture metadata", () => {
+  const circle: InteractionRecord = {
+    ...interaction("confirmed"),
+    kind: "circle_highlight",
+    metadata: {
+      inputType: "pointer",
+      circleGesture: {
+        bounds: { left: 10, top: 20, width: 30, height: 40 },
+        ellipse: { cx: 25, cy: 40, rx: 15, ry: 20 },
+        turns: 1.25,
+        direction: "cw",
+        durationMs: 900,
+      },
+    },
+  };
+  const coordinates = {
+    ...circle.coordinates,
+    clientX: 80,
+    clientY: 90,
+    viewport: { width: 1024, height: 768 },
+  };
+  const element = { ...circle.element, text: "Updated target" };
+  const updated = applyInteractionEvent(circle, {
+    type: "circle-bounds-updated",
+    bounds: { left: 50, top: 60, width: 70, height: 80 },
+    ellipse: { cx: 85, cy: 100, rx: 35, ry: 40 },
+    coordinates,
+    element,
+  });
+
+  assert.equal(updated?.coordinates, coordinates);
+  assert.equal(updated?.element, element);
+  assert.deepEqual(updated?.metadata?.circleGesture?.bounds, {
+    left: 50,
+    top: 60,
+    width: 70,
+    height: 80,
+  });
+  assert.deepEqual(updated?.metadata?.circleGesture?.ellipse, {
+    cx: 85,
+    cy: 100,
+    rx: 35,
+    ry: 40,
+  });
+  assert.equal(updated?.metadata?.circleGesture?.turns, 1.25);
+  assert.equal(updated?.metadata?.inputType, "pointer");
+  assert.equal(
+    applyInteractionEvent(interaction("confirmed"), {
+      type: "circle-bounds-updated",
+      bounds: { left: 50, top: 60, width: 70, height: 80 },
+      ellipse: { cx: 85, cy: 100, rx: 35, ry: 40 },
+      coordinates,
+      element,
+    })?.kind,
+    "click"
+  );
+});

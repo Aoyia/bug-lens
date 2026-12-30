@@ -75,6 +75,31 @@ const interaction: InteractionRecord = {
   screenshot: { status: "pending" },
 };
 
+const circleBounds = { left: 10, top: 20, width: 30, height: 40 };
+const circleEllipse = { cx: 25, cy: 40, rx: 15, ry: 20 };
+
+function circleInteraction(
+  id: string,
+  overrides: Partial<InteractionRecord> = {}
+): InteractionRecord {
+  return {
+    ...interaction,
+    id,
+    kind: "circle_highlight",
+    status: "confirmed",
+    metadata: {
+      circleGesture: {
+        bounds: circleBounds,
+        ellipse: circleEllipse,
+        turns: 1.25,
+        direction: "cw",
+        durationMs: 900,
+      },
+    },
+    ...overrides,
+  };
+}
+
 test("interaction capture serializes accepted events behind one capture interface", async () => {
   let stored: InteractionRecord | undefined;
   const sessionEvents: RecordingSessionEvent[] = [];
@@ -1471,4 +1496,240 @@ test("saveInteractionWithinBudget 存在 200ms 批量合并延迟时，pointerdo
     storedMap.get("int-pre-capture-timing")?.screenshot.status,
     "captured"
   );
+});
+
+test("circle_highlight 截图写入 highlightBox，边界调整后从同一原始帧干净重绘", async () => {
+  const rawDataUrl = "data:image/jpeg;base64,UkFX";
+  const annotationMessages: any[] = [];
+  installChromeMock({
+    tabsQuery: async () => [{ id: 7, active: true }],
+    captureVisibleTab: async () => rawDataUrl,
+    sendMessage: async (request) => {
+      annotationMessages.push(request);
+      return {
+        ok: true,
+        dataUrl: `data:image/jpeg;base64,${Buffer.from(
+          `annotated-${annotationMessages.length}`
+        ).toString("base64")}`,
+      };
+    },
+  });
+
+  let stored: InteractionRecord | undefined;
+  const savedAssets: any[] = [];
+  const screenshotSession: RecordingSession = {
+    ...session,
+    options: { ...session.options, captureScreenshots: true },
+  };
+  const capture = new InteractionCapture(
+    {
+      getActiveSession: async () => screenshotSession,
+      getInteraction: async () => stored,
+      saveInteractionWithinBudget: async (next) => {
+        stored = next;
+        return { stored: true, usedBytes: 1, limitReached: false };
+      },
+      saveEvidenceAssetWithinBudget: async (asset) => {
+        savedAssets.push(asset);
+        return { stored: true, usedBytes: 1, limitReached: false };
+      },
+    },
+    async () => screenshotSession,
+    () => false
+  );
+  const sender = { tab: { id: 7 }, frameId: 0 } as any;
+  const item = circleInteraction("circle-live");
+
+  await capture.handle(item, sender);
+
+  const initialPayload = annotationMessages[0].payload;
+  assert.deepEqual(initialPayload.highlightBox, circleBounds);
+  assert.equal(savedAssets.length, 1);
+
+  const updatedBounds = { left: 50, top: 60, width: 70, height: 80 };
+  const updatedEllipse = { cx: 85, cy: 100, rx: 35, ry: 40 };
+  const updatedCoordinates = {
+    ...item.coordinates,
+    clientX: 85,
+    clientY: 100,
+    viewport: { width: 1024, height: 768 },
+  };
+  const updatedElement = { ...item.element, text: "调整后的目标" };
+  await capture.updateCircleBounds(
+    {
+      interactionId: item.id,
+      bounds: updatedBounds,
+      ellipse: updatedEllipse,
+      coordinates: updatedCoordinates,
+      element: updatedElement,
+    },
+    screenshotSession.nonce,
+    sender
+  );
+
+  assert.equal(annotationMessages.length, 2);
+  const redrawPayload = annotationMessages[1].payload;
+  assert.equal(redrawPayload.dataUrl, rawDataUrl);
+  assert.deepEqual(redrawPayload.highlightBox, updatedBounds);
+  assert.equal(savedAssets.length, 2);
+  assert.equal(savedAssets[1].id, `asset-interaction-${item.id}`);
+  assert.deepEqual(stored?.metadata?.circleGesture?.bounds, updatedBounds);
+  assert.deepEqual(stored?.metadata?.circleGesture?.ellipse, updatedEllipse);
+  assert.deepEqual(stored?.coordinates, updatedCoordinates);
+  assert.equal(stored?.element.text, "调整后的目标");
+  assert.deepEqual(await capture.drain(), []);
+});
+
+test("supersede 精确扣减已确认画圈交互及各类截图计数", async () => {
+  const records = new Map<string, InteractionRecord>([
+    [
+      "confirmed-primary",
+      circleInteraction("confirmed-primary", {
+        sessionId: session.id,
+        screenshot: {
+          status: "captured",
+          source: "primary",
+          assetId: "asset-confirmed-primary",
+        },
+      }),
+    ],
+    [
+      "candidate-fallback",
+      circleInteraction("candidate-fallback", {
+        sessionId: session.id,
+        status: "candidate",
+        screenshot: {
+          status: "captured",
+          source: "fallback",
+          assetId: "asset-candidate-fallback",
+        },
+      }),
+    ],
+    [
+      "candidate-unavailable",
+      circleInteraction("candidate-unavailable", {
+        sessionId: session.id,
+        status: "candidate",
+        screenshot: { status: "unavailable", issue: "capture failed" },
+      }),
+    ],
+  ]);
+  const events: RecordingSessionEvent[] = [];
+  const capture = new InteractionCapture(
+    {
+      getActiveSession: async () => session,
+      getInteraction: async (id) => records.get(id),
+      saveInteractionWithinBudget: async (next) => {
+        records.set(next.id, next);
+        return { stored: true, usedBytes: 1, limitReached: false };
+      },
+      saveEvidenceAssetWithinBudget: async () => ({
+        stored: true,
+        usedBytes: 1,
+        limitReached: false,
+      }),
+    },
+    async (_sessionId, event) => {
+      events.push(event);
+      return session;
+    },
+    () => false
+  );
+
+  await capture.supersede(session.id, "confirmed-primary");
+  await capture.supersede(session.id, "candidate-fallback");
+  await capture.supersede(session.id, "candidate-unavailable");
+
+  assert.deepEqual(records.get("confirmed-primary")?.status, "cancelled");
+  assert.deepEqual(
+    events.map((event) =>
+      event.type === "quality-delta" ? event.delta : null
+    ),
+    [
+      {
+        interactionCount: -1,
+        confirmedInteractionCount: -1,
+        primaryScreenshotCount: -1,
+      },
+      { interactionCount: -1, fallbackScreenshotCount: -1 },
+      { interactionCount: -1, unavailableScreenshotCount: -1 },
+    ]
+  );
+  assert.equal(
+    (capture as any).circleRawFrames.size,
+    0,
+    "晋升后应清理原始帧缓存"
+  );
+});
+
+test("supersede 阻止已开始标注的迟到截图写入资产和覆盖取消态", async () => {
+  const rawDataUrl = "data:image/jpeg;base64,UkFX";
+  let releaseAnnotation: (() => void) | undefined;
+  let markAnnotationStarted: (() => void) | undefined;
+  const annotationStarted = new Promise<void>((resolve) => {
+    markAnnotationStarted = resolve;
+  });
+  installChromeMock({
+    tabsQuery: async () => [{ id: 7, active: true }],
+    captureVisibleTab: async () => rawDataUrl,
+    sendMessage: async () =>
+      new Promise((resolve) => {
+        markAnnotationStarted?.();
+        releaseAnnotation = () =>
+          resolve({
+            ok: true,
+            dataUrl: "data:image/jpeg;base64,TEFURQ==",
+          });
+      }),
+  });
+
+  let stored: InteractionRecord | undefined;
+  const events: RecordingSessionEvent[] = [];
+  let assetWrites = 0;
+  const screenshotSession: RecordingSession = {
+    ...session,
+    options: { ...session.options, captureScreenshots: true },
+  };
+  const capture = new InteractionCapture(
+    {
+      getActiveSession: async () => screenshotSession,
+      getInteraction: async () => stored,
+      saveInteractionWithinBudget: async (next) => {
+        stored = next;
+        return { stored: true, usedBytes: 1, limitReached: false };
+      },
+      saveEvidenceAssetWithinBudget: async () => {
+        assetWrites += 1;
+        return { stored: true, usedBytes: 1, limitReached: false };
+      },
+    },
+    async (_sessionId, event) => {
+      events.push(event);
+      return screenshotSession;
+    },
+    () => false
+  );
+  const item = circleInteraction("circle-in-flight", {
+    screenshot: { status: "pending" },
+  });
+
+  const handling = capture.handle(item, { tab: { id: 7 }, frameId: 0 } as any);
+  await annotationStarted;
+  await capture.supersede(screenshotSession.id, item.id);
+  releaseAnnotation?.();
+  await handling;
+
+  assert.equal(stored?.status, "cancelled");
+  assert.equal(stored?.screenshot.status, "unavailable");
+  assert.equal(assetWrites, 0);
+  assert.equal(
+    events.some(
+      (event) =>
+        event.type === "quality-delta" &&
+        (event.delta.primaryScreenshotCount === 1 ||
+          event.delta.fallbackScreenshotCount === 1)
+    ),
+    false
+  );
+  assert.deepEqual(await capture.drain(), []);
 });

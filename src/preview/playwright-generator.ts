@@ -153,7 +153,7 @@ function formatStep(
   interaction: InteractionRecord,
   originEpochMs: number
 ): string[] {
-  if ((interaction.kind as string) === "circle_highlight") return [];
+  if (interaction.kind === "circle_highlight") return [];
 
   const lines: string[] = [];
 
@@ -280,7 +280,7 @@ function formatStep(
 export function generatePlaywrightScript(input: GeneratorInput): string {
   const { session, interactions, consoleEntries, networkEntries } = input;
   const executableInteractions = interactions.filter(
-    (interaction) => (interaction.kind as string) !== "circle_highlight"
+    (interaction) => interaction.kind !== "circle_highlight"
   );
   const originEpochMs =
     session.timeline.startedAtEpochMs ?? session.timeline.createdAtEpochMs;

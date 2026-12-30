@@ -17,6 +17,7 @@ import {
   annotateClickImage,
   canAnnotateInCurrentContext,
   dataUrlToBlob,
+  type ClickAnnotationPayload,
 } from "../shared/click-annotation.ts";
 import { getAdmissionRejection } from "../domain/session-admission.ts";
 import {
@@ -24,6 +25,7 @@ import {
   type CaptureIssue,
   type InteractionRecord,
   type RecordingSession,
+  type RuntimeMessage,
 } from "../shared/protocol.ts";
 import {
   buildCaptureIssue,
@@ -54,6 +56,17 @@ type SessionEventWriter = (
   event: RecordingSessionEvent
 ) => Promise<RecordingSession>;
 
+type UpdateCircleBoundsPayload = Extract<
+  RuntimeMessage,
+  { type: "interaction/update-circle-bounds" }
+>["payload"];
+
+type CircleRawFrame = {
+  rawDataUrl: string;
+  viewport: { width: number; height: number };
+  capturedAt: number;
+};
+
 const issue = (
   code: string,
   messageText: string,
@@ -71,6 +84,9 @@ export class InteractionCapture {
   private abortedSessionId?: string;
   private abortController = new AbortController();
   private readonly sessionInteractions = new Map<string, Set<string>>();
+  private readonly circleRawFrames = new Map<string, CircleRawFrame>();
+  private static readonly CIRCLE_RAW_FRAME_TTL_MS = 15_000;
+  private static readonly MAX_CIRCLE_RAW_FRAMES = 5;
   /**
    * CDP 截图熔断：按 tabId 记录熔断截止时间。
    * 单次超时只熔断对应标签页并在冷却后自动恢复，避免一次瞬时卡顿把整场录制永久降级到
@@ -109,6 +125,18 @@ export class InteractionCapture {
     );
   }
 
+  updateCircleBounds(
+    payload: UpdateCircleBoundsPayload,
+    nonce: string | undefined,
+    sender: chrome.runtime.MessageSender
+  ): Promise<void> {
+    return this.track(this.updateCircleBoundsImpl(payload, nonce, sender));
+  }
+
+  supersede(sessionId: string, interactionId: string): Promise<void> {
+    return this.track(this.supersedeImpl(sessionId, interactionId));
+  }
+
   async upgrade(
     interactionId: string,
     kind: InteractionRecord["kind"]
@@ -135,6 +163,7 @@ export class InteractionCapture {
     this.lastCapturedFrame = null;
     this.pending.clear();
     this.sessionInteractions.clear();
+    this.circleRawFrames.clear();
   }
 
   /** 停止时调用：立即熔断取消在途未截取的队列，并在超时保护下等待当前执行完成 */
@@ -618,6 +647,91 @@ export class InteractionCapture {
     };
   }
 
+  private async annotateRawFrame(
+    session: RecordingSession,
+    rawDataUrl: string,
+    payload: ClickAnnotationPayload
+  ): Promise<ArrayBuffer | undefined> {
+    const annotateTask: Promise<ArrayBuffer | undefined> =
+      canAnnotateInCurrentContext()
+        ? annotateClickImage(dataUrlToBlob(rawDataUrl), payload).then((blob) =>
+            blob.arrayBuffer()
+          )
+        : (
+            Promise.resolve().then(() =>
+              chrome.runtime.sendMessage(
+                message(
+                  "offscreen/annotate-image",
+                  { dataUrl: rawDataUrl, ...payload },
+                  session.id,
+                  "offscreen"
+                )
+              )
+            ) as Promise<{ ok?: boolean; dataUrl?: string; error?: string }>
+          ).then((annotated) =>
+            annotated?.ok && typeof annotated.dataUrl === "string"
+              ? dataUrlToBytes(annotated.dataUrl, {
+                  defaultMimeType: "image/jpeg",
+                }).buffer
+              : undefined
+          );
+    return withTimeout(
+      annotateTask,
+      1500,
+      "ANNOTATION_TIMEOUT",
+      this.abortController.signal
+    );
+  }
+
+  private async saveCircleScreenshotAssetIfActive(
+    session: RecordingSession,
+    interaction: InteractionRecord,
+    asset: Parameters<
+      InteractionRepository["saveEvidenceAssetWithinBudget"]
+    >[0],
+    rawDataUrl: string,
+    viewport: { width: number; height: number }
+  ) {
+    return this.enqueue(`${session.id}:${interaction.id}`, async () => {
+      const current = await this.repository.getInteraction(interaction.id);
+      if (
+        !current ||
+        current.sessionId !== session.id ||
+        current.status === "cancelled"
+      ) {
+        return undefined;
+      }
+
+      let nextAsset = asset;
+      const originalBounds = interaction.metadata?.circleGesture?.bounds;
+      const currentBounds = current.metadata?.circleGesture?.bounds;
+      const boundsChanged =
+        currentBounds &&
+        (!originalBounds ||
+          currentBounds.left !== originalBounds.left ||
+          currentBounds.top !== originalBounds.top ||
+          currentBounds.width !== originalBounds.width ||
+          currentBounds.height !== originalBounds.height);
+      if (boundsChanged && currentBounds) {
+        try {
+          const bytes = await this.annotateRawFrame(session, rawDataUrl, {
+            clientX: current.coordinates.clientX,
+            clientY: current.coordinates.clientY,
+            viewportWidth: viewport.width,
+            viewportHeight: viewport.height,
+            highlightBox: currentBounds,
+          });
+          if (bytes) {
+            nextAsset = { ...asset, mimeType: "image/jpeg", bytes };
+          }
+        } catch {
+          // 重绘失败时仍保留本次已得到的截图，避免整次捕获降级为无图。
+        }
+      }
+      return this.repository.saveEvidenceAssetWithinBudget(nextAsset);
+    });
+  }
+
   private async captureScreenshot(
     session: RecordingSession,
     interaction: InteractionRecord,
@@ -656,45 +770,41 @@ export class InteractionCapture {
               interaction.page.frameId
             );
 
+      if (interaction.kind === "circle_highlight") {
+        const cacheKey = `${session.id}:${interaction.id}`;
+        await this.enqueue(cacheKey, async () => {
+          const current = await this.repository.getInteraction(interaction.id);
+          if (
+            current?.sessionId === session.id &&
+            current.status !== "cancelled"
+          ) {
+            this.rememberCircleRawFrame(cacheKey, {
+              rawDataUrl,
+              viewport: { width: vp.width, height: vp.height },
+              capturedAt: Date.now(),
+            });
+          }
+        }).catch(() => undefined);
+      }
+
       let annotatedBytes: ArrayBuffer | undefined;
       try {
-        const annotatePayload = {
+        const annotatePayload: ClickAnnotationPayload = {
           clientX: interaction.coordinates.clientX,
           clientY: interaction.coordinates.clientY,
           viewportWidth: vp.width,
           viewportHeight: vp.height,
+          ...(interaction.kind === "circle_highlight" &&
+          interaction.metadata?.circleGesture?.bounds
+            ? { highlightBox: interaction.metadata.circleGesture.bounds }
+            : {}),
         };
         // 优先在 Service Worker 内本地标注：免去 Offscreen IPC 往返、两次 base64 编解码，
         // 以及隐藏文档 convertToBlob 空闲任务调度带来的约 1s 固定延迟；不具备能力时回退 Offscreen
-        const annotateTask: Promise<ArrayBuffer | undefined> =
-          canAnnotateInCurrentContext()
-            ? annotateClickImage(
-                dataUrlToBlob(rawDataUrl),
-                annotatePayload
-              ).then((blob) => blob.arrayBuffer())
-            : (
-                Promise.resolve().then(() =>
-                  chrome.runtime.sendMessage(
-                    message(
-                      "offscreen/annotate-image",
-                      { dataUrl: rawDataUrl, ...annotatePayload },
-                      session.id,
-                      "offscreen"
-                    )
-                  )
-                ) as Promise<{ ok?: boolean; dataUrl?: string; error?: string }>
-              ).then((annotated) =>
-                annotated?.ok && typeof annotated.dataUrl === "string"
-                  ? dataUrlToBytes(annotated.dataUrl, {
-                      defaultMimeType: "image/jpeg",
-                    }).buffer
-                  : undefined
-              );
-        annotatedBytes = await withTimeout(
-          annotateTask,
-          1500,
-          "ANNOTATION_TIMEOUT",
-          this.abortController.signal
+        annotatedBytes = await this.annotateRawFrame(
+          session,
+          rawDataUrl,
+          annotatePayload
         );
 
         if (!annotatedBytes) {
@@ -739,7 +849,9 @@ export class InteractionCapture {
           tabId: realTabId,
         },
       });
-      const assetResult = await this.repository.saveEvidenceAssetWithinBudget({
+      const asset: Parameters<
+        InteractionRepository["saveEvidenceAssetWithinBudget"]
+      >[0] = {
         id: assetId,
         sessionId: session.id,
         interactionId: interaction.id,
@@ -749,7 +861,18 @@ export class InteractionCapture {
         width: vp.width,
         height: vp.height,
         createdAtEpochMs: Date.now(),
-      });
+      };
+      const assetResult =
+        interaction.kind === "circle_highlight"
+          ? await this.saveCircleScreenshotAssetIfActive(
+              session,
+              interaction,
+              asset,
+              rawDataUrl,
+              vp
+            )
+          : await this.repository.saveEvidenceAssetWithinBudget(asset);
+      if (!assetResult) return;
       if (!assetResult.stored) {
         await this.persist(session.id, interaction.id, {
           type: "screenshot-unavailable",
@@ -852,6 +975,169 @@ export class InteractionCapture {
         }
       }
     }
+  }
+
+  private rememberCircleRawFrame(key: string, frame: CircleRawFrame): void {
+    this.pruneCircleRawFrames(frame.capturedAt);
+    // 重新插入可把最新帧移到 Map 尾部，保证容量淘汰时先删最旧项。
+    this.circleRawFrames.delete(key);
+    this.circleRawFrames.set(key, frame);
+    while (
+      this.circleRawFrames.size > InteractionCapture.MAX_CIRCLE_RAW_FRAMES
+    ) {
+      const oldestKey = this.circleRawFrames.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.circleRawFrames.delete(oldestKey);
+    }
+  }
+
+  private pruneCircleRawFrames(now = Date.now()): void {
+    for (const [key, frame] of this.circleRawFrames) {
+      if (now - frame.capturedAt > InteractionCapture.CIRCLE_RAW_FRAME_TTL_MS) {
+        this.circleRawFrames.delete(key);
+      }
+    }
+  }
+
+  private async updateCircleBoundsImpl(
+    payload: UpdateCircleBoundsPayload,
+    nonce: string | undefined,
+    sender: chrome.runtime.MessageSender
+  ): Promise<void> {
+    const session = await this.repository.getActiveSession();
+    if (!session || !this.isAccepted(session, sender, nonce ?? session.nonce))
+      return;
+
+    const key = `${session.id}:${payload.interactionId}`;
+    await this.enqueue(key, async () => {
+      const previous = await this.repository.getInteraction(
+        payload.interactionId
+      );
+      if (
+        !previous ||
+        previous.sessionId !== session.id ||
+        previous.status === "cancelled" ||
+        previous.kind !== "circle_highlight"
+      ) {
+        return;
+      }
+
+      const updated = applyInteractionEvent(previous, {
+        type: "circle-bounds-updated",
+        bounds: payload.bounds,
+        ellipse: payload.ellipse,
+        coordinates: payload.coordinates,
+        element: payload.element,
+      });
+      if (!updated || updated === previous) return;
+      const next = sanitizeInteractionRecord(
+        updated,
+        session.options.privacyMode
+      );
+      const stored = await this.repository.saveInteractionWithinBudget(next);
+      if (!stored.stored) return;
+
+      const rawFrame = this.circleRawFrames.get(key);
+      if (
+        !session.options.captureScreenshots ||
+        !rawFrame ||
+        Date.now() - rawFrame.capturedAt >
+          InteractionCapture.CIRCLE_RAW_FRAME_TTL_MS
+      ) {
+        return;
+      }
+
+      try {
+        const bytes = await this.annotateRawFrame(
+          session,
+          rawFrame.rawDataUrl,
+          {
+            clientX: next.coordinates.clientX,
+            clientY: next.coordinates.clientY,
+            viewportWidth: rawFrame.viewport.width,
+            viewportHeight: rawFrame.viewport.height,
+            highlightBox: payload.bounds,
+          }
+        );
+        if (!bytes) return;
+        await this.repository.saveEvidenceAssetWithinBudget({
+          id: `asset-interaction-${payload.interactionId}`,
+          sessionId: session.id,
+          interactionId: payload.interactionId,
+          kind: "interaction-screenshot",
+          mimeType: "image/jpeg",
+          bytes,
+          width: rawFrame.viewport.width,
+          height: rawFrame.viewport.height,
+          createdAtEpochMs: Date.now(),
+        });
+      } catch {
+        // 边界元数据已成功落库，截图重绘失败不应把有效更新回退为失败。
+      }
+    });
+  }
+
+  private async supersedeImpl(
+    sessionId: string,
+    interactionId: string
+  ): Promise<void> {
+    const key = `${sessionId}:${interactionId}`;
+    this.circleRawFrames.delete(key);
+    const result = await this.enqueue(key, async () => {
+      // 排队中的截图可能刚写入缓存，进入临界区后再删一次，避免缓存复活。
+      this.circleRawFrames.delete(key);
+      const previous = await this.repository.getInteraction(interactionId);
+      if (
+        !previous ||
+        previous.sessionId !== sessionId ||
+        previous.status === "cancelled"
+      ) {
+        return { persisted: false as const };
+      }
+
+      let next = applyInteractionEvent(previous, { type: "superseded" });
+      if (!next || next === previous) return { persisted: false as const };
+      if (next.screenshot?.status === "pending") {
+        next = {
+          ...next,
+          screenshot: {
+            status: "unavailable",
+            issue: t("screenshotUnavailable"),
+          },
+        };
+      }
+
+      const stored = await this.repository.saveInteractionWithinBudget(next);
+      if (!stored.stored) {
+        if (!this.repository.saveInteraction) {
+          return { persisted: false as const };
+        }
+        await this.repository.saveInteraction(next);
+      }
+      return { persisted: true as const, previous };
+    });
+    if (!result.persisted) return;
+
+    const previous = result.previous;
+    const delta: Extract<RecordingSessionEvent, { type: "quality-delta" }> = {
+      type: "quality-delta",
+      delta: {
+        interactionCount: -1,
+        ...(previous.status === "confirmed"
+          ? { confirmedInteractionCount: -1 }
+          : {}),
+      },
+    };
+    if (previous.screenshot.status === "captured") {
+      if (previous.screenshot.source === "primary") {
+        delta.delta.primaryScreenshotCount = -1;
+      } else {
+        delta.delta.fallbackScreenshotCount = -1;
+      }
+    } else if (previous.screenshot.status === "unavailable") {
+      delta.delta.unavailableScreenshotCount = -1;
+    }
+    await this.writeSessionEvent(sessionId, delta);
   }
 
   private async cancelInteraction(

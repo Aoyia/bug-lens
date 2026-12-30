@@ -12,6 +12,7 @@ import {
   type IssueFlowCoordinator,
 } from "../../src/entrypoints/content/collector/issue-flow-coordinator.ts";
 import { DomObserver } from "../../src/entrypoints/content/collector/dom-observer.ts";
+import { SelectionOverlay } from "../../src/entrypoints/content/collector/selection-overlay.ts";
 import { resolveCircleTargetSnapshot } from "../../src/entrypoints/content/collector/region-target-resolver.ts";
 import { isIgnoredOverlayElement } from "../../src/shared/dom/element-picker.ts";
 
@@ -1215,7 +1216,7 @@ test("Shadow DOM circle overlay controls are ignored by element picking and DomO
   }
 });
 
-test("circle detection handler is transient and emits no interaction RPCs", () => {
+test("circle detection handler 在悬浮按钮出现前提交可截图的 circle_highlight", () => {
   const source = readFileSync(
     resolve(process.cwd(), "src/entrypoints/content/interaction-collector.ts"),
     "utf8"
@@ -1228,13 +1229,35 @@ test("circle detection handler is transient and emits no interaction RPCs", () =
   assert.ok(handlerStart >= 0 && handlerEnd > handlerStart);
   const handler = source.slice(handlerStart, handlerEnd);
 
-  assert.match(handler, /circleOverlay\.show\(/);
+  assert.match(handler, /const initialTarget = resolveCircleTargetSnapshot\(/);
+  assert.match(handler, /const circleInteractionId = crypto\.randomUUID\(\)/);
+  assert.match(handler, /sessionId:\s*activeSession\.nonce/);
+  assert.match(handler, /kind:\s*"circle_highlight"/);
+  assert.match(handler, /status:\s*"confirmed"/);
+  assert.match(handler, /screenshot:\s*\{ status:\s*"pending" \}/);
+  assert.match(handler, /metadata:\s*\{\s*circleGesture:/);
+  assert.match(
+    handler,
+    /message\(\s*"interaction\/confirmed",\s*\{ interaction: record \},\s*activeSession\.nonce\s*\)/
+  );
   assert.match(handler, /onMarkIssue:\s*\(finalRect\)\s*=>/);
+  assert.match(handler, /onRectAdjusted:\s*\(nextRect\)\s*=>/);
   assert.match(handler, /issueFlow\?\.beginIssueFromCircleGesture\(/);
-  assert.doesNotMatch(handler, /interaction\/confirmed/);
-  assert.doesNotMatch(handler, /interaction\/update-circle-bounds/);
-  assert.doesNotMatch(handler, /captureFrameworkTick\("interaction"\)/);
+  assert.match(handler, /interaction\/update-circle-bounds/);
+  assert.match(
+    handler,
+    /interaction\/update-circle-bounds[\s\S]*?activeSession\.nonce/
+  );
+  assert.match(handler, /sourceInteractionId:\s*circleInteractionId/);
   assert.doesNotMatch(handler, /scheduleIdleTask/);
+
+  const confirmedIndex = handler.indexOf('"interaction/confirmed"');
+  const tickIndex = handler.indexOf('captureFrameworkTick("interaction")');
+  const showIndex = handler.indexOf("circleOverlay.show(");
+  assert.ok(
+    confirmedIndex >= 0 && confirmedIndex < tickIndex && tickIndex < showIndex,
+    "必须先提交 interaction/confirmed 并请求框架采样，再显示会遮挡页面的悬浮控件"
+  );
 });
 
 function makeCircleTargetSnapshot() {
@@ -1253,6 +1276,370 @@ function makeCircleTargetSnapshot() {
     computedStyle: {},
   };
 }
+
+test("SelectionOverlay 仅在存在待处理来源时附带 sourceInteractionId", async () => {
+  const prevChrome = (globalThis as any).chrome;
+  const prevWindow = (globalThis as any).window;
+  const prevDocument = (globalThis as any).document;
+  const prevLocation = (globalThis as any).location;
+  const prevRaf = (globalThis as any).requestAnimationFrame;
+  const sent: any[] = [];
+
+  (globalThis as any).window = {
+    innerWidth: 1000,
+    innerHeight: 800,
+    scrollX: 4,
+    scrollY: 8,
+    devicePixelRatio: 2,
+  };
+  (globalThis as any).document = { title: "Selection source" };
+  (globalThis as any).location = { href: "https://example.test/selection" };
+  (globalThis as any).requestAnimationFrame = (callback: () => void) => {
+    callback();
+    return 1;
+  };
+  (globalThis as any).chrome = {
+    runtime: {
+      sendMessage: async (message: any) => {
+        sent.push(message);
+        return { ok: true, scene: { id: `scene-${sent.length}` } };
+      },
+    },
+  };
+
+  const capture = async (sourceInteractionId?: string) => {
+    const overlay = new SelectionOverlay({
+      getSession: () => ({
+        sessionId: "session-selection",
+        nonce: "nonce-selection",
+        privacyMode: "safe",
+      }),
+      getPendingSourceInteractionId: () => sourceInteractionId,
+      onCaptureComplete: () => {},
+      onCancel: () => {},
+      onError: () => {},
+      getEditorElement: () => undefined,
+      shortcutKeyText: "Alt+S",
+    });
+    (overlay as any)._isActive = true;
+    (overlay as any).teardownUi = () => {};
+    (overlay as any).captureMulti(
+      [
+        {
+          kind: "element",
+          target: makeCircleTargetSnapshot(),
+          box: {
+            xRatio: 0.12,
+            yRatio: 0.125,
+            widthRatio: 0.08,
+            heightRatio: 0.05,
+          },
+        },
+      ],
+      undefined
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+
+  try {
+    await capture("circle-reselect-1");
+    assert.equal(sent[0].type, "issue-scene/capture");
+    assert.equal(sent[0].payload.sourceInteractionId, "circle-reselect-1");
+
+    await capture();
+    assert.equal(sent[1].type, "issue-scene/capture");
+    assert.equal("sourceInteractionId" in sent[1].payload, false);
+  } finally {
+    (globalThis as any).chrome = prevChrome;
+    (globalThis as any).window = prevWindow;
+    (globalThis as any).document = prevDocument;
+    (globalThis as any).location = prevLocation;
+    if (prevRaf === undefined) {
+      delete (globalThis as any).requestAnimationFrame;
+    } else {
+      (globalThis as any).requestAnimationFrame = prevRaf;
+    }
+  }
+});
+
+async function runWithIssueFlowHarness(
+  run: (harness: {
+    coordinator: IssueFlowCoordinator;
+    sent: any[];
+    getPendingSourceInteractionId(): string | undefined;
+    sourceAtOverlayOpen: Array<string | undefined>;
+    simulateEditorReselect(): void;
+    closeEditor(restoreWidget?: boolean): void;
+    skipExpected(): void;
+    cancelExpected(): void;
+    cancelOverlay(): void;
+    errorOverlay(): void;
+    stopAfterCommit(): void;
+    completeOverlayCapture(): void;
+    resetUi(): void;
+    flush(): Promise<void>;
+  }) => Promise<void> | void,
+  sendMessage: (message: any) => Promise<any> = async () => ({
+    ok: true,
+    scene: { id: "scene-circle" },
+  })
+) {
+  const prevChrome = (globalThis as any).chrome;
+  const prevWindow = (globalThis as any).window;
+  const prevDocument = (globalThis as any).document;
+  const prevLocation = (globalThis as any).location;
+  const prevRaf = (globalThis as any).requestAnimationFrame;
+  const sent: any[] = [];
+  const sourceAtOverlayOpen: Array<string | undefined> = [];
+  let hooks: any;
+  let editorOpen = false;
+  let overlayActive = false;
+  let expectedOpen = false;
+
+  const widget = {
+    isSaving: false,
+    isClosing: false,
+    shortcutKeyText: "Alt+S",
+    setSuppressedForSubflow: () => {},
+    setIssueSelecting: () => {},
+    setHiddenForCapture: () => {},
+    unmount: () => {},
+    mount: () => {},
+    showToast: () => {},
+  };
+
+  (globalThis as any).window = {
+    innerWidth: 1000,
+    innerHeight: 800,
+    scrollX: 0,
+    scrollY: 0,
+    devicePixelRatio: 1,
+  };
+  (globalThis as any).document = { title: "Circle Reselect" };
+  (globalThis as any).location = { href: "https://example.test/reselect" };
+  (globalThis as any).requestAnimationFrame = (callback: () => void) => {
+    callback();
+    return 1;
+  };
+  (globalThis as any).chrome = {
+    runtime: {
+      sendMessage: async (message: any) => {
+        sent.push(message);
+        return sendMessage(message);
+      },
+    },
+  };
+
+  const coordinator = createIssueFlowCoordinator({
+    widget: widget as any,
+    getSession: () => ({
+      sessionId: "session-reselect",
+      nonce: "nonce-reselect",
+      privacyMode: "safe",
+    }),
+    getIsMac: () => false,
+    isTopFrame: true,
+    captureFrameworkTick: () => {},
+    createUi: (capturedHooks) => {
+      hooks = capturedHooks;
+      return {
+        editor: {
+          get isOpen() {
+            return editorOpen;
+          },
+          get element() {
+            return undefined;
+          },
+          open() {
+            editorOpen = true;
+          },
+          close() {
+            editorOpen = false;
+          },
+        },
+        overlay: {
+          get isActive() {
+            return overlayActive;
+          },
+          open() {
+            overlayActive = true;
+            sourceAtOverlayOpen.push(
+              capturedHooks.getPendingSourceInteractionId()
+            );
+          },
+          close() {
+            overlayActive = false;
+          },
+        },
+        expectedCard: {
+          get isOpen() {
+            return expectedOpen;
+          },
+          open() {
+            expectedOpen = true;
+          },
+          close() {
+            expectedOpen = false;
+          },
+        },
+      };
+    },
+  });
+
+  try {
+    await run({
+      coordinator,
+      sent,
+      getPendingSourceInteractionId: () =>
+        hooks.getPendingSourceInteractionId(),
+      sourceAtOverlayOpen,
+      simulateEditorReselect() {
+        editorOpen = false;
+        hooks.onEditorClose(true);
+        hooks.onReselect();
+      },
+      closeEditor(restoreWidget = true) {
+        editorOpen = false;
+        hooks.onEditorClose(restoreWidget);
+      },
+      skipExpected() {
+        expectedOpen = false;
+        hooks.onExpectedSkip();
+      },
+      cancelExpected() {
+        expectedOpen = false;
+        hooks.onExpectedCancel();
+      },
+      cancelOverlay() {
+        overlayActive = false;
+        hooks.onOverlayCancel();
+      },
+      errorOverlay() {
+        overlayActive = false;
+        hooks.onOverlayError("capture failed");
+      },
+      stopAfterCommit() {
+        editorOpen = false;
+        hooks.onStopAfterCommit();
+      },
+      completeOverlayCapture() {
+        overlayActive = false;
+        hooks.onOverlayCaptureComplete({ id: "scene-selection" } as any);
+      },
+      resetUi() {
+        editorOpen = false;
+        overlayActive = false;
+        expectedOpen = false;
+      },
+      flush: () => new Promise((resolve) => setTimeout(resolve, 0)),
+    });
+  } finally {
+    (globalThis as any).chrome = prevChrome;
+    (globalThis as any).window = prevWindow;
+    (globalThis as any).document = prevDocument;
+    (globalThis as any).location = prevLocation;
+    if (prevRaf === undefined) {
+      delete (globalThis as any).requestAnimationFrame;
+    } else {
+      (globalThis as any).requestAnimationFrame = prevRaf;
+    }
+  }
+}
+
+test("IssueFlowCoordinator 多次重选持续携带 Circle 来源，新开普通选区时清除", async () => {
+  await runWithIssueFlowHarness(async (harness) => {
+    harness.coordinator.beginIssueFromCircleGesture({
+      sourceInteractionId: "circle-source",
+      observedAtEpochMs: 1,
+      target: makeCircleTargetSnapshot(),
+      highlightRect: { left: 100, top: 90, width: 120, height: 60 },
+    });
+    await harness.flush();
+    assert.equal(harness.sent[0].payload.sourceInteractionId, "circle-source");
+    assert.equal(harness.getPendingSourceInteractionId(), "circle-source");
+
+    harness.simulateEditorReselect();
+    assert.equal(
+      harness.getPendingSourceInteractionId(),
+      "circle-source",
+      "IssueEditor 的 close 回调与 onReselect 在同一调用栈内执行时应保留来源"
+    );
+    harness.skipExpected();
+    assert.deepEqual(harness.sourceAtOverlayOpen, ["circle-source"]);
+
+    harness.completeOverlayCapture();
+    assert.equal(harness.getPendingSourceInteractionId(), "circle-source");
+    harness.simulateEditorReselect();
+    harness.skipExpected();
+    assert.deepEqual(harness.sourceAtOverlayOpen, [
+      "circle-source",
+      "circle-source",
+    ]);
+
+    harness.coordinator.beginIssueSelection();
+    assert.equal(harness.getPendingSourceInteractionId(), undefined);
+    assert.equal(
+      harness.sourceAtOverlayOpen.length,
+      2,
+      "普通选区请求在已有选区激活时也应先清掉 Circle 来源"
+    );
+  });
+});
+
+test("IssueFlowCoordinator 在各结束与错误路径清除未消费的 Circle 来源", async () => {
+  await runWithIssueFlowHarness(async (harness) => {
+    const enterCircleEditor = async (sourceInteractionId: string) => {
+      harness.resetUi();
+      harness.coordinator.beginIssueFromCircleGesture({
+        sourceInteractionId,
+        observedAtEpochMs: 1,
+        target: makeCircleTargetSnapshot(),
+        highlightRect: { left: 100, top: 90, width: 120, height: 60 },
+      });
+      await harness.flush();
+      assert.equal(
+        harness.getPendingSourceInteractionId(),
+        sourceInteractionId
+      );
+    };
+
+    await enterCircleEditor("editor-close");
+    harness.closeEditor();
+    assert.equal(harness.getPendingSourceInteractionId(), undefined);
+    await Promise.resolve();
+    harness.skipExpected();
+    assert.equal(
+      harness.sourceAtOverlayOpen.at(-1),
+      undefined,
+      "非同步的下一次 onReselect 不得消费已过期的来源"
+    );
+
+    await enterCircleEditor("expected-cancel");
+    harness.simulateEditorReselect();
+    harness.cancelExpected();
+    assert.equal(harness.getPendingSourceInteractionId(), undefined);
+
+    await enterCircleEditor("overlay-cancel");
+    harness.simulateEditorReselect();
+    harness.skipExpected();
+    harness.cancelOverlay();
+    assert.equal(harness.getPendingSourceInteractionId(), undefined);
+
+    await enterCircleEditor("overlay-error");
+    harness.simulateEditorReselect();
+    harness.skipExpected();
+    harness.errorOverlay();
+    assert.equal(harness.getPendingSourceInteractionId(), undefined);
+
+    await enterCircleEditor("commit-stop");
+    harness.stopAfterCommit();
+    assert.equal(harness.getPendingSourceInteractionId(), undefined);
+
+    await enterCircleEditor("remove-ui");
+    harness.coordinator.removeIssueUi();
+    assert.equal(harness.getPendingSourceInteractionId(), undefined);
+  });
+});
 
 test("IssueFlowCoordinator.beginIssueFromCircleGesture 跳过前置卡片和选区并直开编辑器", async () => {
   const prevChrome = (globalThis as any).chrome;
@@ -1370,6 +1757,7 @@ test("IssueFlowCoordinator.beginIssueFromCircleGesture 跳过前置卡片和选�
 
     const target = makeCircleTargetSnapshot();
     coordinator.beginIssueFromCircleGesture({
+      sourceInteractionId: "circle-interaction-1",
       observedAtEpochMs: 1234,
       target,
       highlightRect: { left: 100, top: 90, width: 120, height: 60 },
@@ -1379,7 +1767,7 @@ test("IssueFlowCoordinator.beginIssueFromCircleGesture 跳过前置卡片和选�
     assert.equal(rafCalls, 2);
     assert.equal(sent.length, 1);
     assert.equal(sent[0].type, "issue-scene/capture");
-    assert.equal("sourceInteractionId" in sent[0].payload, false);
+    assert.equal(sent[0].payload.sourceInteractionId, "circle-interaction-1");
     assert.equal(sent[0].payload.target, target);
     assert.deepEqual(sent[0].payload.annotation.targetBox, {
       xRatio: 0.1,
@@ -1425,6 +1813,7 @@ test("IssueFlowCoordinator.beginIssueFromCircleGesture 截图失败时恢复截�
   const prevLocation = (globalThis as any).location;
   const prevRaf = (globalThis as any).requestAnimationFrame;
   const events: string[] = [];
+  let hooks: any;
 
   const widget = {
     isSaving: false,
@@ -1476,27 +1865,31 @@ test("IssueFlowCoordinator.beginIssueFromCircleGesture 截图失败时恢复截�
       getIsMac: () => false,
       isTopFrame: true,
       captureFrameworkTick: () => {},
-      createUi: () => ({
-        editor: {
-          isOpen: false,
-          element: undefined,
-          open() {},
-          close() {},
-        },
-        overlay: {
-          isActive: false,
-          open() {},
-          close() {},
-        },
-        expectedCard: {
-          isOpen: false,
-          open() {},
-          close() {},
-        },
-      }),
+      createUi: (capturedHooks) => {
+        hooks = capturedHooks;
+        return {
+          editor: {
+            isOpen: false,
+            element: undefined,
+            open() {},
+            close() {},
+          },
+          overlay: {
+            isActive: false,
+            open() {},
+            close() {},
+          },
+          expectedCard: {
+            isOpen: false,
+            open() {},
+            close() {},
+          },
+        };
+      },
     });
 
     coordinator.beginIssueFromCircleGesture({
+      sourceInteractionId: "circle-capture-failure",
       observedAtEpochMs: 1,
       target: makeCircleTargetSnapshot(),
       highlightRect: { left: 100, top: 100, width: 80, height: 40 },
@@ -1511,6 +1904,7 @@ test("IssueFlowCoordinator.beginIssueFromCircleGesture 截图失败时恢复截�
     ]);
     assert.equal(events.at(-2), "hidden:false");
     assert.ok(events.some((event) => event.startsWith("toast:")));
+    assert.equal(hooks.getPendingSourceInteractionId(), undefined);
   } finally {
     (globalThis as any).chrome = prevChrome;
     (globalThis as any).window = prevWindow;

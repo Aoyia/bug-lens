@@ -34,6 +34,7 @@ type IssueFlowUiPorts = {
 };
 
 type IssueFlowUiHooks = {
+  getPendingSourceInteractionId(): string | undefined;
   onEditorClose(restoreWidget: boolean): void;
   onReselect(): void;
   onStopAfterCommit(): void;
@@ -65,6 +66,8 @@ export function createIssueFlowCoordinator(deps: {
   const { widget } = deps;
   /** 速记卡确认的期望，随 issue-scene/capture 透传，编辑器打开后清空。 */
   let pendingExpected: ExpectedStatement | undefined;
+  let activeSourceInteractionId: string | undefined;
+  let reselectCarryoverId: string | undefined;
 
   let editor: IssueFlowUiPorts["editor"] | undefined;
   let overlay: IssueFlowUiPorts["overlay"] | undefined;
@@ -90,7 +93,14 @@ export function createIssueFlowCoordinator(deps: {
     };
   }
 
-  function beginIssueSelection(anchor?: { x: number; y: number }): void {
+  function openIssueSelectionInternal(
+    anchor?: { x: number; y: number },
+    preserveSource = false
+  ): void {
+    if (!preserveSource) {
+      activeSourceInteractionId = undefined;
+      reselectCarryoverId = undefined;
+    }
     if (!deps.isTopFrame) return;
     if (widget.isSaving || widget.isClosing) return;
     if (overlay?.isActive || editor?.isOpen || expectedCard?.isOpen) return;
@@ -98,9 +108,15 @@ export function createIssueFlowCoordinator(deps: {
     try {
       expectedCard?.open(anchor);
     } catch (error) {
+      activeSourceInteractionId = undefined;
+      reselectCarryoverId = undefined;
       widget.setSuppressedForSubflow(false);
       throw error;
     }
+  }
+
+  function beginIssueSelection(anchor?: { x: number; y: number }): void {
+    openIssueSelectionInternal(anchor, false);
   }
 
   // 速记卡确认/跳过后进入元素选择，并采集当前框架状态作为问题上下文
@@ -114,12 +130,16 @@ export function createIssueFlowCoordinator(deps: {
       overlay?.open();
       deps.captureFrameworkTick("issue-scene");
     } catch (error) {
+      activeSourceInteractionId = undefined;
+      reselectCarryoverId = undefined;
       widget.setSuppressedForSubflow(false);
       throw error;
     }
   }
 
   function onCancel() {
+    activeSourceInteractionId = undefined;
+    reselectCarryoverId = undefined;
     try {
       widget.setIssueSelecting(false);
     } finally {
@@ -134,6 +154,8 @@ export function createIssueFlowCoordinator(deps: {
     if (overlay?.isActive || editor?.isOpen || expectedCard?.isOpen) return;
     const session = deps.getSession();
     if (!session) return;
+    activeSourceInteractionId = input.sourceInteractionId;
+    reselectCarryoverId = undefined;
 
     try {
       widget.setSuppressedForSubflow(true);
@@ -142,6 +164,8 @@ export function createIssueFlowCoordinator(deps: {
       deps.captureFrameworkTick("issue-scene");
       widget.setHiddenForCapture?.(true);
     } catch (error) {
+      activeSourceInteractionId = undefined;
+      reselectCarryoverId = undefined;
       widget.setIssueSelecting(false);
       widget.setSuppressedForSubflow(false);
       widget.setHiddenForCapture?.(false);
@@ -217,6 +241,8 @@ export function createIssueFlowCoordinator(deps: {
         editor?.open(res.scene, res.dataUrl);
       })
       .catch((error) => {
+        activeSourceInteractionId = undefined;
+        reselectCarryoverId = undefined;
         widget.setIssueSelecting(false);
         widget.setSuppressedForSubflow(false);
         widget.setHiddenForCapture?.(false);
@@ -225,6 +251,8 @@ export function createIssueFlowCoordinator(deps: {
   }
 
   function removeIssueUi(): void {
+    activeSourceInteractionId = undefined;
+    reselectCarryoverId = undefined;
     if (deps.isTopFrame) {
       try {
         overlay?.close();
@@ -255,6 +283,7 @@ export function createIssueFlowCoordinator(deps: {
       overlay: new SelectionOverlay({
         getSession: deps.getSession,
         getPendingExpected: () => pendingExpected,
+        getPendingSourceInteractionId: () => activeSourceInteractionId,
         onCaptureComplete: hooks.onOverlayCaptureComplete,
         onCancel: hooks.onOverlayCancel,
         onBeforeCapture: () => widget.setHiddenForCapture?.(true),
@@ -275,7 +304,14 @@ export function createIssueFlowCoordinator(deps: {
     }));
 
   const ui = createUi({
+    getPendingSourceInteractionId: () => activeSourceInteractionId,
     onEditorClose(restoreWidget) {
+      const closedId = activeSourceInteractionId;
+      activeSourceInteractionId = undefined;
+      reselectCarryoverId = closedId;
+      queueMicrotask(() => {
+        if (reselectCarryoverId === closedId) reselectCarryoverId = undefined;
+      });
       try {
         widget.setIssueSelecting(false);
       } finally {
@@ -285,9 +321,14 @@ export function createIssueFlowCoordinator(deps: {
       }
     },
     onReselect() {
-      beginIssueSelection();
+      const carried = reselectCarryoverId;
+      reselectCarryoverId = undefined;
+      activeSourceInteractionId = carried;
+      openIssueSelectionInternal(undefined, true);
     },
     onStopAfterCommit() {
+      activeSourceInteractionId = undefined;
+      reselectCarryoverId = undefined;
       try {
         widget.setIssueSelecting(false);
       } finally {
@@ -303,6 +344,8 @@ export function createIssueFlowCoordinator(deps: {
       try {
         editor?.open(scene, dataUrl);
       } catch (error) {
+        activeSourceInteractionId = undefined;
+        reselectCarryoverId = undefined;
         widget.setSuppressedForSubflow(false);
         widget.setHiddenForCapture?.(false);
         throw error;
@@ -310,6 +353,8 @@ export function createIssueFlowCoordinator(deps: {
     },
     onOverlayCancel: onCancel,
     onOverlayError(message) {
+      activeSourceInteractionId = undefined;
+      reselectCarryoverId = undefined;
       widget.setSuppressedForSubflow(false);
       widget.setHiddenForCapture?.(false);
       widget.showToast(message, 5_500, "error");

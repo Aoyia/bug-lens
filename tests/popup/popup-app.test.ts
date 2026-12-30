@@ -652,11 +652,14 @@ test("OptionsGrid 采集源矩阵包含画圈标记现场，并移除 bodies/ful
     );
   }
   assert.equal(zhDict.circleGesture.message, "画圈标记现场");
-  assert.match(zhDict.circleGestureDesc.message, /不主动采集数据/);
+  assert.equal(
+    zhDict.circleGestureDesc.message,
+    "录屏时识别鼠标画圈手势，自动记录圈选聚焦区域与红框截图；点击“标记现场”可补充描述且不重复记录"
+  );
   assert.equal(enDict.circleGesture.message, "Circle to Mark Scene");
-  assert.match(
+  assert.equal(
     enDict.circleGestureDesc.message,
-    /without logging timeline data/
+    'Detect mouse circling gestures during recording to log the circled area with a highlighted screenshot; clicking "Mark Scene" promotes it without duplicating'
   );
 
   // 严格确保原网格中的 bodies 和 full-response-body 两个 Chip 已从网格中彻底移除

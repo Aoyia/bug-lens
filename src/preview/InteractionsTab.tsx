@@ -248,6 +248,11 @@ export const InteractionsTab = memo(function InteractionsTab({
             <div className="top">
               <strong data-tooltip={displayTitle}>{displayTitle}</strong>
               <div className="item-actions">
+                {primary.kind === "circle_highlight" && (
+                  <span className="badge badge-circle-highlight">
+                    {t("circleHighlightBadge")}
+                  </span>
+                )}
                 {inputLength !== undefined && (
                   <span
                     className="badge badge-input-len"

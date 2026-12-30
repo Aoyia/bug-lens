@@ -374,7 +374,8 @@
 /* 聚合步骤与子步骤 */
 .badge-input-len,
 .badge-enter,
-.badge-count {
+.badge-count,
+.badge-circle-highlight {
   border-radius: 3px;
   padding: 0 4px !important;
   font-weight: 600 !important;
@@ -394,6 +395,11 @@
   color: #475569 !important;
   border: 1px solid #cbd5e1 !important;
   font-weight: 500 !important;
+}
+.badge-circle-highlight {
+  background: #fef2f2 !important;
+  color: #b91c1c !important;
+  border: 1px solid #fecaca !important;
 }
 .highlight-input-detail {
   color: #d97706 !important;

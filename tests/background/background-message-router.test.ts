@@ -91,17 +91,25 @@ test("路由: content/hello 非录制会话返回 active:false", async () => {
 test("路由: content/hello 录制中且 tab 匹配返回 active:true", async () => {
   const { runtime, db } = createTestRuntime();
   const session = makeSession({ id: "sess-hello", status: "RECORDING" });
+  session.options.idlePauseTimeoutMs = 0;
   db.sessions.set(session.id, session);
   db.activeSessionId = session.id;
 
   const result = (await runtime.handleMessage(
     message("content/hello", {}),
     sender(42)
-  )) as { ok: boolean; active: boolean; sessionId?: string; nonce?: string };
+  )) as {
+    ok: boolean;
+    active: boolean;
+    sessionId?: string;
+    nonce?: string;
+    idlePauseTimeoutMs?: number;
+  };
   assert.equal(result.ok, true);
   assert.equal(result.active, true);
   assert.equal(result.sessionId, "sess-hello");
   assert.equal(result.nonce, "nonce-1");
+  assert.equal(result.idlePauseTimeoutMs, 0);
 });
 
 test("路由: framework/state 会话不匹配时返回 stored:false", async () => {
@@ -186,6 +194,58 @@ test("路由: interaction/candidate 转交 interactionCapture", async () => {
   );
   assert.equal((result as { ok: boolean }).ok, true);
   assert.ok(interactionCapture.calls.includes("handle"));
+});
+
+test("路由: interaction/update-circle-bounds 转交 interactionCapture", async () => {
+  const { runtime, interactionCapture } = createTestRuntime();
+  const result = await runtime.handleMessage(
+    message(
+      "interaction/update-circle-bounds",
+      {
+        interactionId: "circle-1",
+        bounds: { left: 10, top: 20, width: 30, height: 40 },
+        ellipse: { cx: 25, cy: 40, rx: 15, ry: 20 },
+        coordinates: {},
+        element: {},
+      },
+      "nonce-1"
+    ),
+    sender(42)
+  );
+
+  assert.equal((result as { ok: boolean }).ok, true);
+  assert.ok(
+    interactionCapture.calls.includes("updateCircleBounds:circle-1:nonce-1")
+  );
+});
+
+test("路由: issue-scene/commit 晋升后 supersede 来源画圈交互", async () => {
+  const { runtime, interactionCapture, issueSceneCapture } =
+    createTestRuntime();
+  issueSceneCapture.commit = async () =>
+    ({
+      id: "scene-1",
+      sessionId: "sess-1",
+      sourceInteractionId: "circle-1",
+    }) as any;
+
+  const result = await runtime.handleMessage(
+    message(
+      "issue-scene/commit",
+      {
+        issueSceneId: "scene-1",
+        nonce: "nonce-1",
+        narrative: { actual: "按钮没有响应" },
+        annotation: {} as any,
+        stopAfterCommit: false,
+      },
+      "nonce-1"
+    ),
+    sender(42)
+  );
+
+  assert.equal((result as { ok: boolean }).ok, true);
+  assert.ok(interactionCapture.calls.includes("supersede:sess-1:circle-1"));
 });
 
 test("路由: issue-scene/cancel 转交 issueSceneCapture", async () => {

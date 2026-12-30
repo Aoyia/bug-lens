@@ -23,6 +23,8 @@ import {
 const TICKET_STEP_MESSAGES = {
   zh: {
     stepClick: "点击",
+    stepCircleHighlight: "画圈聚焦",
+    circleHighlightRegionLabel: "圈选区域",
     stepInput: "输入",
     stepShortcut: "快捷键 $1",
     stepKey: "按键 $1",
@@ -42,6 +44,8 @@ const TICKET_STEP_MESSAGES = {
   },
   en: {
     stepClick: "Click",
+    stepCircleHighlight: "Circle highlight",
+    circleHighlightRegionLabel: "circled region",
     stepInput: "Input",
     stepShortcut: "Shortcut $1",
     stepKey: "Key $1",

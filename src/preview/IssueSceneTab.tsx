@@ -11,6 +11,7 @@ import { formatTime } from "../shared/intl-formatter.ts";
 
 const SEQUENCE_KIND_KEYS: Record<IssueSequenceInteraction["kind"], string> = {
   click: "kindClick",
+  circle_highlight: "kindCircleHighlight",
   input: "kindInput",
   change: "kindChange",
   submit: "kindSubmit",

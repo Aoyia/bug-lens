@@ -23,7 +23,7 @@ type DragState = {
 };
 
 const OVERLAY_HOST_ID = "__wbr_circle_gesture_overlay__";
-const DEFAULT_FADE_IN_DELAY_MS = 50;
+const DEFAULT_FADE_IN_DELAY_MS = 90;
 const DEFAULT_AUTO_DISMISS_MS = 3_500;
 const DEFAULT_TRAIL_DURATION_MS = 800;
 const HOVER_RESUME_GRACE_MS = 1_500;

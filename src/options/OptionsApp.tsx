@@ -168,7 +168,7 @@ function createSampleSnapshot(): EvidencePackageSnapshot {
     session: {
       id: "mock-session-001",
       schemaVersion: 2,
-      extensionVersion: "0.7.52",
+      extensionVersion: "0.7.53",
       status: "PREVIEW_READY",
       target: {
         initialUrl: SAMPLE_URL,
@@ -767,7 +767,7 @@ export function OptionsApp() {
   const version =
     typeof chrome !== "undefined" && chrome.runtime?.getManifest?.()?.version
       ? chrome.runtime.getManifest().version
-      : "0.7.52";
+      : "0.7.53";
 
   return (
     <div className="options-layout">
@@ -1130,6 +1130,26 @@ export function OptionsApp() {
                     onChange={(checked) =>
                       updateRecordingSettings({
                         captureCircleGesture: checked,
+                      })
+                    }
+                  />
+                </SettingRow>
+                <SettingRow
+                  label={t("idlePauseTimeoutLabel")}
+                  desc={t("idlePauseTimeoutDesc")}
+                >
+                  <SegmentedControl
+                    ariaLabel={t("idlePauseTimeoutLabel")}
+                    value={settings.defaultRecording.idlePauseTimeoutMs}
+                    options={[
+                      { value: 30_000, label: t("idlePause30s") },
+                      { value: 60_000, label: t("idlePause1m") },
+                      { value: 300_000, label: t("idlePause5m") },
+                      { value: 0, label: t("idlePauseNever") },
+                    ]}
+                    onChange={(val) =>
+                      updateRecordingSettings({
+                        idlePauseTimeoutMs: val,
                       })
                     }
                   />

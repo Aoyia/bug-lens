@@ -63,6 +63,7 @@ export type SelectionOverlayDeps = {
       }
     | undefined;
   getPendingExpected?(): ExpectedStatement | undefined;
+  getPendingSourceInteractionId?(): string | undefined;
   onCaptureComplete(
     scene: {
       id: string;
@@ -1034,6 +1035,7 @@ export class SelectionOverlay {
 
     const selectionStartedAtEpochMs = this.startedAtEpochMs;
     this.startedAtEpochMs = undefined;
+    const sourceInteractionId = this.deps.getPendingSourceInteractionId?.();
     void new Promise<void>((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
     )
@@ -1044,6 +1046,7 @@ export class SelectionOverlay {
             {
               captureId: crypto.randomUUID(),
               nonce: session.nonce,
+              ...(sourceInteractionId ? { sourceInteractionId } : {}),
               observedAtEpochMs: Date.now(),
               selectionStartedAtEpochMs,
               expectedAtMarkTime: this.deps.getPendingExpected?.(),

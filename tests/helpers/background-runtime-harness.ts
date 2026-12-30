@@ -145,6 +145,12 @@ export class FakeInteractionCapture {
   async upgrade(_interactionId: string, _kind: string) {
     this.calls.push("upgrade");
   }
+  async updateCircleBounds(payload: any, nonce?: string, _sender?: unknown) {
+    this.calls.push(`updateCircleBounds:${payload.interactionId}:${nonce}`);
+  }
+  async supersede(sessionId: string, interactionId: string) {
+    this.calls.push(`supersede:${sessionId}:${interactionId}`);
+  }
   async drain(_timeoutMs?: number, _sessionId?: string) {
     this.calls.push("drain");
     return [];

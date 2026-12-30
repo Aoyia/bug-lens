@@ -268,6 +268,102 @@ test("步骤卡片标题与描述随界面语言（翻译函数）输出中英�
   );
 });
 
+test("circle_highlight 始终作为独立原子卡片，并格式化为语义标题和圈选尺寸", () => {
+  const baseTime = 1800000000000;
+  const namedButton = {
+    tagName: "button",
+    id: "save",
+    classNames: ["primary"],
+    attributes: {},
+    text: "Save changes",
+    accessibleName: "Save changes",
+    boundingBox: { x: 100, y: 120, width: 120, height: 36 },
+    locators: [],
+  };
+  const namedCircle = mockRecord({
+    id: "named-circle",
+    kind: "circle_highlight",
+    createdAt: baseTime + 100,
+    element: namedButton,
+    metadata: {
+      circleGesture: {
+        bounds: { left: 100, top: 120, width: 120, height: 36 },
+        ellipse: { cx: 160, cy: 138, rx: 60, ry: 18 },
+        turns: 1.25,
+        direction: "cw",
+        durationMs: 640,
+      },
+    },
+  });
+  const regionCircle = mockRecord({
+    id: "region-circle",
+    kind: "circle_highlight",
+    createdAt: baseTime + 500,
+    element: {
+      tagName: "region",
+      classNames: [],
+      attributes: {},
+      boundingBox: { x: 20, y: 30, width: 220, height: 140 },
+      locators: [],
+    },
+    metadata: {
+      circleGesture: {
+        bounds: { left: 20, top: 30, width: 219.6, height: 140.2 },
+        ellipse: { cx: 130, cy: 100, rx: 110, ry: 70 },
+        turns: 1.25,
+        direction: "cw",
+        durationMs: 640,
+      },
+    },
+  });
+  const records = [
+    mockRecord({
+      id: "click-before",
+      kind: "click",
+      createdAt: baseTime,
+      element: namedButton,
+    }),
+    namedCircle,
+    mockRecord({
+      id: "click-after",
+      kind: "click",
+      createdAt: baseTime + 300,
+      element: namedButton,
+    }),
+    regionCircle,
+  ];
+
+  const cards = groupInteractions(records, zh, 3000);
+  assert.deepEqual(
+    cards.map((card) => card.id),
+    ["click-before", "named-circle", "click-after", "region-circle"]
+  );
+  assert.deepEqual(
+    cards.map((card) => card.kind),
+    ["atomic", "atomic", "atomic", "atomic"]
+  );
+  assert.equal(cards[1].aggregatedMeta.title, '画圈聚焦 "Save changes"');
+  assert.equal(
+    cards[1].aggregatedMeta.description,
+    "120×36 px · https://www.google.com/webhp"
+  );
+  assert.equal(cards[3].aggregatedMeta.title, "画圈聚焦 圈选区域");
+  assert.equal(
+    cards[3].aggregatedMeta.description,
+    "220×140 px · https://www.google.com/webhp"
+  );
+
+  const englishCards = groupInteractions([namedCircle, regionCircle], en, 3000);
+  assert.equal(
+    englishCards[0].aggregatedMeta.title,
+    'Circle highlight "Save changes"'
+  );
+  assert.equal(
+    englishCards[1].aggregatedMeta.title,
+    "Circle highlight circled region"
+  );
+});
+
 test("操作时间轴（InteractionsTab）卡片标题意图优先语义提升，消除点击 (i) 与裸标签", () => {
   const baseTime = 1718000000000;
   const records = [

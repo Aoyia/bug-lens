@@ -27,7 +27,15 @@ import { formatBytes } from "../domain/byte-format.ts";
 import { useRpc } from "../shared/ui/useRpc.ts";
 import { Icon } from "../shared/ui/Icon.tsx";
 import { copyTextToClipboard } from "../shared/clipboard";
-import { DEFAULT_APP_SETTINGS, loadAppSettings } from "../shared/settings.ts";
+import {
+  DEFAULT_APP_SETTINGS,
+  loadAppSettings,
+  saveAppSettings,
+} from "../shared/settings.ts";
+import {
+  DEFAULT_IDLE_PAUSE_TIMEOUT_MS,
+  normalizeIdlePauseTimeoutMs,
+} from "../shared/recording-defaults.ts";
 import { getSilentExportFailure } from "../domain/silent-export.ts";
 import { incrementPromptCopyCount } from "../diagnostics/diagnostics-store";
 import { useSessionState } from "../shared/ui/useSessionState.ts";
@@ -72,6 +80,7 @@ const INITIAL_REC_OPTS = {
   captureFullResponseBody: false,
   captureFrameworkState: true,
   captureCircleGesture: true,
+  idlePauseTimeoutMs: DEFAULT_IDLE_PAUSE_TIMEOUT_MS,
   privacyMode: "safe" as "safe" | "strict" | "raw",
 };
 type PopupRecOpts = typeof INITIAL_REC_OPTS;
@@ -171,6 +180,13 @@ function mergeStoredRecOpts(
       last.captureCircleGesture,
       prev.captureCircleGesture
     ),
+    idlePauseTimeoutMs:
+      last.idlePauseTimeoutMs !== undefined
+        ? normalizeIdlePauseTimeoutMs(
+            last.idlePauseTimeoutMs,
+            prev.idlePauseTimeoutMs
+          )
+        : prev.idlePauseTimeoutMs,
     privacyMode:
       last.privacyMode === "safe" ||
       last.privacyMode === "strict" ||
@@ -242,6 +258,7 @@ export function PopupApp() {
     captureFullResponseBody,
     captureFrameworkState,
     captureCircleGesture,
+    idlePauseTimeoutMs,
     privacyMode,
   } = recOpts;
 
@@ -361,6 +378,7 @@ export function PopupApp() {
         : false,
       captureFrameworkState,
       captureCircleGesture,
+      idlePauseTimeoutMs,
       privacyMode,
     };
     void chrome.storage.local
@@ -381,6 +399,25 @@ export function PopupApp() {
         captureFullResponseBody: policy === "full",
       })),
     []
+  );
+
+  const handleSetIdlePauseTimeoutMs = useCallback(
+    (ms: number) => {
+      const normalized = normalizeIdlePauseTimeoutMs(ms);
+      setOpt("idlePauseTimeoutMs", normalized);
+      // 同步回 app-settings 且不反向覆盖 last-recording-options，避免与 Options 设置页状态分叉
+      void saveAppSettings(
+        (prev) => ({
+          ...prev,
+          defaultRecording: {
+            ...prev.defaultRecording,
+            idlePauseTimeoutMs: normalized,
+          },
+        }),
+        { mirrorLegacy: false }
+      ).catch(() => undefined);
+    },
+    [setOpt]
   );
 
   useEffect(() => {
@@ -450,6 +487,7 @@ export function PopupApp() {
           ? captureFullResponseBody
           : false,
       captureCircleGesture,
+      idlePauseTimeoutMs,
     };
     void chrome.storage.local
       .set({
@@ -719,6 +757,7 @@ export function PopupApp() {
           onSetResponseBodyPolicy={handleSetResponseBodyPolicy}
           onSetCaptureFrameworkState={(v) => setOpt("captureFrameworkState", v)}
           onSetCaptureCircleGesture={(v) => setOpt("captureCircleGesture", v)}
+          onSetIdlePauseTimeoutMs={handleSetIdlePauseTimeoutMs}
           onSetPrivacyMode={(v) => setOpt("privacyMode", v)}
         />
       </section>

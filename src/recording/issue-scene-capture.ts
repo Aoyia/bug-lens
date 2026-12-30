@@ -487,6 +487,9 @@ export class IssueSceneCapture {
     const base: IssueScene = {
       id: sceneId,
       sessionId: session.id,
+      ...(payload.sourceInteractionId
+        ? { sourceInteractionId: payload.sourceInteractionId }
+        : {}),
       status: "capturing",
       observedAtEpochMs: payload.observedAtEpochMs,
       selectionStartedAtEpochMs: payload.selectionStartedAtEpochMs,

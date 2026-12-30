@@ -1,6 +1,8 @@
 import {
+  DEFAULT_IDLE_PAUSE_TIMEOUT_MS,
   DEFAULT_RECORDING_OPTIONS,
   VIDEO_BITRATE_BY_COMPRESSION,
+  normalizeIdlePauseTimeoutMs,
 } from "./recording-defaults";
 
 export const DIAGNOSTICS_STORAGE_KEY = "bug_lens_diagnostics";
@@ -25,6 +27,7 @@ export interface DefaultRecordingSettings {
   responseBodyPolicy: "disabled" | "standard" | "full";
   captureFrameworkState: boolean;
   captureCircleGesture: boolean;
+  idlePauseTimeoutMs: number;
   privacyMode: "safe" | "strict" | "raw";
 }
 
@@ -68,6 +71,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = Object.freeze({
     responseBodyPolicy: "standard",
     captureFrameworkState: true,
     captureCircleGesture: true,
+    idlePauseTimeoutMs: DEFAULT_IDLE_PAUSE_TIMEOUT_MS,
     privacyMode: "safe",
   }),
   ai: Object.freeze({
@@ -171,6 +175,13 @@ export function mergeAppSettings(
         typeof srcDefaultRec.captureCircleGesture === "boolean"
           ? srcDefaultRec.captureCircleGesture
           : target.defaultRecording.captureCircleGesture,
+      idlePauseTimeoutMs:
+        srcDefaultRec.idlePauseTimeoutMs !== undefined
+          ? normalizeIdlePauseTimeoutMs(
+              srcDefaultRec.idlePauseTimeoutMs,
+              target.defaultRecording.idlePauseTimeoutMs
+            )
+          : target.defaultRecording.idlePauseTimeoutMs,
       privacyMode:
         srcDefaultRec.privacyMode === "raw" ||
         srcDefaultRec.privacyMode === "strict" ||
@@ -289,6 +300,9 @@ export async function loadAppSettings(): Promise<AppSettings> {
                   captureFrameworkState:
                     lastOpts.captureFrameworkState !== false,
                   captureCircleGesture: lastOpts.captureCircleGesture !== false,
+                  idlePauseTimeoutMs: normalizeIdlePauseTimeoutMs(
+                    lastOpts.idlePauseTimeoutMs
+                  ),
                   privacyMode:
                     lastOpts.privacyMode === "raw" ||
                     lastOpts.privacyMode === "strict"
@@ -312,7 +326,8 @@ export async function loadAppSettings(): Promise<AppSettings> {
  * 保存全局配置到 chrome.storage.local
  */
 export async function saveAppSettings(
-  settings: Partial<AppSettings> | ((prev: AppSettings) => AppSettings)
+  settings: Partial<AppSettings> | ((prev: AppSettings) => AppSettings),
+  options?: { mirrorLegacy?: boolean }
 ): Promise<AppSettings> {
   const prev = await loadAppSettings();
   const next =
@@ -322,26 +337,29 @@ export async function saveAppSettings(
 
   try {
     if (typeof chrome !== "undefined" && chrome.storage?.local) {
-      const lastOpts = {
-        captureVideo: next.defaultRecording.captureVideo,
-        captureAudio: next.defaultRecording.captureAudio,
-        captureScreenshots: next.defaultRecording.captureScreenshots,
-        captureConsole: next.defaultRecording.captureConsole,
-        captureNetwork: next.defaultRecording.captureNetwork,
-        captureNetworkBodies:
-          next.defaultRecording.responseBodyPolicy !== "disabled",
-        captureFullResponseBody:
-          next.defaultRecording.responseBodyPolicy === "full",
-        captureFrameworkState: next.defaultRecording.captureFrameworkState,
-        privacyMode: next.defaultRecording.privacyMode,
-        videoBitsPerSecond:
-          VIDEO_BITRATE_BY_COMPRESSION[next.storage.compressionLevel],
-        maxSessionBytes: next.storage.maxSessionBytes,
-      };
-      await chrome.storage.local.set({
+      const payload: Record<string, unknown> = {
         [APP_SETTINGS_STORAGE_KEY]: next,
-        "last-recording-options": lastOpts,
-      });
+      };
+      if (options?.mirrorLegacy !== false) {
+        payload["last-recording-options"] = {
+          captureVideo: next.defaultRecording.captureVideo,
+          captureAudio: next.defaultRecording.captureAudio,
+          captureScreenshots: next.defaultRecording.captureScreenshots,
+          captureConsole: next.defaultRecording.captureConsole,
+          captureNetwork: next.defaultRecording.captureNetwork,
+          captureNetworkBodies:
+            next.defaultRecording.responseBodyPolicy !== "disabled",
+          captureFullResponseBody:
+            next.defaultRecording.responseBodyPolicy === "full",
+          captureFrameworkState: next.defaultRecording.captureFrameworkState,
+          idlePauseTimeoutMs: next.defaultRecording.idlePauseTimeoutMs,
+          privacyMode: next.defaultRecording.privacyMode,
+          videoBitsPerSecond:
+            VIDEO_BITRATE_BY_COMPRESSION[next.storage.compressionLevel],
+          maxSessionBytes: next.storage.maxSessionBytes,
+        };
+      }
+      await chrome.storage.local.set(payload);
     }
   } catch {
     // 忽略异常

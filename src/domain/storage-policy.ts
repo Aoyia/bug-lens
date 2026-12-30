@@ -3,6 +3,7 @@ import {
   DEFAULT_RECORDING_OPTIONS,
   DEFAULT_STORAGE_POLICY,
   VIDEO_BITRATE_BY_COMPRESSION,
+  normalizeIdlePauseTimeoutMs,
 } from "../shared/recording-defaults";
 
 export {
@@ -76,6 +77,7 @@ export function normalizeRecordingOptions(
       value?.captureNetwork !== false,
     captureFrameworkState: value?.captureFrameworkState !== false,
     captureCircleGesture: value?.captureCircleGesture !== false,
+    idlePauseTimeoutMs: normalizeIdlePauseTimeoutMs(value?.idlePauseTimeoutMs),
     mediaTimesliceMs: boundedInteger(
       value?.mediaTimesliceMs,
       1_000,

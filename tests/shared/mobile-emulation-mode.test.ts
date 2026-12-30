@@ -429,10 +429,10 @@ test("双语 messages.json 新增 9 个词条键名完整、JSON 合法且占位
 
   assert.equal(
     t("widgetMobileGuideTip", ["Alt+M"], zhDict as unknown as I18nDict),
-    "点击胶囊操作录制，或按 Alt+M 标点，可上下拖动贴边"
+    "点击胶囊操作录制，或按 Alt+M 圈出问题，可上下拖动贴边"
   );
   assert.equal(
     t("widgetMobileGuideTip", ["Alt+M"], enDict as unknown as I18nDict),
-    "Click the pill to control recording or press Alt+M to mark. Drag to dock left or right."
+    "Click the pill to control recording or press Alt+M to pinpoint an issue. Drag to dock left or right."
   );
 });

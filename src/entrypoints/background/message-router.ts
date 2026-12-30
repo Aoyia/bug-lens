@@ -10,6 +10,7 @@ import { sanitizeText } from "../../domain/privacy-policy";
 import { isMeaningfulFrameworkState } from "../../domain/framework-state-capture";
 import { isTrackedTab } from "../../domain/session-admission";
 import { loadLocaleDict, t } from "../../shared/i18n";
+import { normalizeIdlePauseTimeoutMs } from "../../shared/recording-defaults";
 import { validateStorageHealthUpdate } from "../../storage/storage-health-coordinator";
 import { runMainWorldFrameworkProbe } from "../../screenshot/probes/main-world-probe";
 import { runMainWorldFrameworkStateProbe } from "./main-world-framework-state-probe";
@@ -596,6 +597,9 @@ export function createMessageRouter(
             captureCircleGesture: allowed
               ? session?.options.captureCircleGesture !== false
               : undefined,
+            idlePauseTimeoutMs: allowed
+              ? normalizeIdlePauseTimeoutMs(session?.options.idlePauseTimeoutMs)
+              : undefined,
             health: allowed ? streamHealthMonitor.getHealth() : undefined,
             isPaused: allowed ? Boolean(session?.timeline.isPaused) : undefined,
             pausedDurationMs: allowed
@@ -791,6 +795,13 @@ export function createMessageRouter(
             sender
           );
           return { ok: true };
+        case "interaction/update-circle-bounds":
+          await interactionCapture.updateCircleBounds(
+            incoming.payload,
+            incoming.sessionId,
+            sender
+          );
+          return { ok: true };
         // 候选交互升级为已确认
         case "interaction/upgrade":
           await interactionCapture.upgrade(
@@ -827,6 +838,11 @@ export function createMessageRouter(
             incoming.payload,
             sender
           );
+          if (scene.sourceInteractionId) {
+            await interactionCapture
+              .supersede(scene.sessionId, scene.sourceInteractionId)
+              .catch(() => undefined);
+          }
           if (incoming.payload.stopAfterCommit)
             void lifecycle.stop(`issue-scene:${scene.id}`);
           return { ok: true, scene };

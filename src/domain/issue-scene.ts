@@ -218,7 +218,8 @@ export function buildIssueSequenceContext(input: {
     .filter(
       (item) =>
         item.status !== "cancelled" &&
-        (item.kind as string) !== "circle_highlight" &&
+        // 额外批注只复用已有时序，不能再次把画圈高亮收入问题上下文。
+        item.kind !== "circle_highlight" &&
         item.createdAt >= start &&
         item.createdAt <= end
     )

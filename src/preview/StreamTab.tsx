@@ -188,7 +188,9 @@ export const StreamTab = memo(function StreamTab({
                 );
                 contentHtml = (
                   <>
-                    {data.element.text || data.element.tagName}{" "}
+                    {data.kind === "circle_highlight"
+                      ? `${t("stepCircleHighlight")} ${data.element.text || t("circleHighlightRegionLabel")}`
+                      : data.element.text || data.element.tagName}{" "}
                     <span className="stream-node-meta">{data.page.url}</span>
                   </>
                 );
