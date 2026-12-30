@@ -709,7 +709,7 @@ export class IssueEditor {
               nonce: session.nonce,
               narrative: { actual, expected: currentExpected, note: undefined },
               annotation,
-              stopAfterCommit,
+              stopAfterCommit: false,
             },
             session.sessionId
           )

@@ -14,6 +14,33 @@ export interface ReleaseEntry {
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: "0.7.54",
+    date: "2026-12-30",
+    cliCommand: "npx skills add Aoyia/bug-lens-skill -g -y",
+    highlights: {
+      zh: [
+        {
+          title: "问题现场「保存并结束」对齐导出工作流配置：",
+          desc: "修复桌面端与移动端 H5 问题现场编辑器点击「保存并结束」时跳过用户导出配置的问题。提交问题现场后统一复用录制条的结束导出流程，严格遵循 stopAction（预览 / 静默导出）与 autoCopyPrompt 设置，并完整保留保存进度条、剪贴板自动复制与提示反馈；同时增加保存态与关闭态守卫，防止导出期间误弹新手引导气泡。",
+        },
+        {
+          title: "导出证据包支持基于人工文本的语义化命名：",
+          desc: "导出 ZIP 文件名按「自定义会话标题 → 首个问题现场的实际现象 → 首个问题现场的预期结果」优先级生成确定性可读标签，不回退到页面标题、URL 或报错文案（strict 隐私模式不附加标签），并保留 web-bug-report- 前缀与短 ID、本地时间戳后缀，便于在下载目录中快速辨识。",
+        },
+      ],
+      en: [
+        {
+          title: "Issue Editor Save & Stop Follows Export Workflow Settings: ",
+          desc: "Fixes Save & Stop inside IssueEditor bypassing workflow settings on both desktop and mobile H5. After committing the issue scene, it now reuses the recording widget's stop/export handler so stopAction (preview vs silentExport), autoCopyPrompt, clipboard copy, saving progress bar, and toast feedback stay fully consistent, while guarding the onboarding bubble against flashing during saving or closing.",
+        },
+        {
+          title: "Deterministic Human-Authored Export ZIP Naming: ",
+          desc: "Adds a readable filename label resolved strictly from human-authored text in priority order: custom session title → first non-empty issue scene actual text → first non-empty expected text. Never falls back to page titles, URLs, or errors (omitted in strict privacy mode), while keeping the web-bug-report- prefix, short ID, and local timestamp suffix intact.",
+        },
+      ],
+    },
+  },
+  {
     version: "0.7.53",
     date: "2026-12-30",
     cliCommand: "npx skills add Aoyia/bug-lens-skill -g -y",

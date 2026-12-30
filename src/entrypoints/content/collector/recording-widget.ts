@@ -688,6 +688,7 @@ export class RecordingWidget {
       this.savingKind = kind;
       this.savingExportMode = options?.exportMode ?? "ai";
       this.mobileMenuController.close();
+      this.guideBubbleController.unmount();
       this.isHovering = this.ctx.isDragging = false;
       this.resetDiscardConfirm();
       root.classList.remove("__wbr_idle_dim__");

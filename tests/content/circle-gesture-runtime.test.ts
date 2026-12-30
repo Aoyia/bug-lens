@@ -2020,3 +2020,140 @@ test("IssueFlowCoordinator 默认选区流程在选择阶段保持挂件可见�
     "hidden:false",
   ]);
 });
+
+test("IssueFlowCoordinator 保存并结束会清理状态并复用配置化停止处理器", async () => {
+  const prevChrome = (globalThis as any).chrome;
+  const prevWindow = (globalThis as any).window;
+  const prevDocument = (globalThis as any).document;
+  const prevLocation = (globalThis as any).location;
+  const prevRaf = (globalThis as any).requestAnimationFrame;
+  const events: string[] = [];
+  let hooks: any;
+  let expectedOpen = false;
+  let editorOpen = false;
+
+  (globalThis as any).window = {
+    innerWidth: 1000,
+    innerHeight: 800,
+    scrollX: 0,
+    scrollY: 0,
+    devicePixelRatio: 1,
+  };
+  (globalThis as any).document = { title: "Save and stop" };
+  (globalThis as any).location = { href: "https://example.test/issue" };
+  (globalThis as any).requestAnimationFrame = (callback: () => void) => {
+    callback();
+    return 1;
+  };
+  (globalThis as any).chrome = {
+    runtime: {
+      sendMessage: async () => ({
+        ok: true,
+        scene: { id: "scene-stop-after-commit" },
+      }),
+    },
+  };
+
+  try {
+    const widget = {
+      isSaving: false,
+      isClosing: false,
+      shortcutKeyText: "Alt+S",
+      setSuppressedForSubflow(value: boolean) {
+        events.push(`suppressed:${value}`);
+      },
+      setIssueSelecting(value: boolean) {
+        events.push(`selecting:${value}`);
+      },
+      setHiddenForCapture(value: boolean) {
+        events.push(`hidden:${value}`);
+      },
+      unmount() {
+        events.push("unmount");
+      },
+      mount() {
+        events.push("mount");
+      },
+      showToast() {},
+    };
+    const coordinator = createIssueFlowCoordinator({
+      widget: widget as any,
+      getSession: () => ({
+        sessionId: "session-stop-after-commit",
+        nonce: "nonce-stop-after-commit",
+        privacyMode: "safe",
+      }),
+      getIsMac: () => false,
+      isTopFrame: true,
+      captureFrameworkTick: () => events.push("framework"),
+      onStopAfterCommit: () => events.push("stop-export"),
+      createUi: (capturedHooks) => {
+        hooks = capturedHooks;
+        return {
+          editor: {
+            get isOpen() {
+              return editorOpen;
+            },
+            element: undefined,
+            open() {
+              editorOpen = true;
+            },
+            close() {
+              editorOpen = false;
+            },
+          },
+          overlay: {
+            isActive: false,
+            open() {},
+            close() {},
+          },
+          expectedCard: {
+            get isOpen() {
+              return expectedOpen;
+            },
+            open() {
+              expectedOpen = true;
+            },
+            close() {
+              expectedOpen = false;
+            },
+          },
+        };
+      },
+    });
+
+    coordinator.beginIssueFromCircleGesture({
+      sourceInteractionId: "circle-active",
+      observedAtEpochMs: Date.now(),
+      target: {} as any,
+      highlightRect: { left: 10, top: 10, width: 100, height: 80 },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(editorOpen, true);
+    assert.equal(hooks.getPendingSourceInteractionId(), "circle-active");
+
+    events.length = 0;
+    hooks.onStopAfterCommit();
+
+    assert.equal(hooks.getPendingSourceInteractionId(), undefined);
+    assert.deepEqual(events, [
+      "selecting:false",
+      "suppressed:false",
+      "hidden:false",
+      "mount",
+      "stop-export",
+    ]);
+    assert.equal(
+      events.includes("unmount"),
+      false,
+      "接入真实停止处理器后不得先卸载挂件再导出"
+    );
+  } finally {
+    (globalThis as any).chrome = prevChrome;
+    (globalThis as any).window = prevWindow;
+    (globalThis as any).document = prevDocument;
+    (globalThis as any).location = prevLocation;
+    if (prevRaf === undefined) delete (globalThis as any).requestAnimationFrame;
+    else (globalThis as any).requestAnimationFrame = prevRaf;
+  }
+});

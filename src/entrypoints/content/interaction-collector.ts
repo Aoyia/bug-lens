@@ -717,6 +717,7 @@ if (typeof window !== "undefined") {
         getIsMac: () => isMac,
         isTopFrame,
         captureFrameworkTick,
+        onStopAfterCommit: handleStop,
       });
 
       // 空闲监测：仅在顶层且前景可见窗口运行，统一上报 background 仲裁媒体与全局暂停时长

@@ -1840,6 +1840,41 @@ describe("RecordingWidget - Drag and Idle Dimming", () => {
     );
   });
 
+  test("引导状态读取未完成时进入保存态，读取返回后不得闪现气泡", async () => {
+    const prevChrome = (globalThis as any).chrome;
+    let resolveRead!: (value: { hasSeenWidgetBubble: boolean }) => void;
+    (globalThis as any).chrome = {
+      storage: {
+        local: {
+          get: () =>
+            new Promise<{ hasSeenWidgetBubble: boolean }>((resolve) => {
+              resolveRead = resolve;
+            }),
+        },
+      },
+    };
+
+    try {
+      storageMap.delete("__wbr_widget_bubble_seen__");
+      widget = new RecordingWidget(callbacks);
+      widget.mount();
+      widget.setSavingState(true);
+
+      resolveRead({ hasSeenWidgetBubble: false });
+      await new Promise((resolve) => setImmediate(resolve));
+
+      assert.equal(
+        document.querySelector("#__wbr_widget_bubble__"),
+        null,
+        "保存态下不得出现引导气泡"
+      );
+      assert.equal((widget as any).guideBubbleController.isShowing(), false);
+    } finally {
+      widget?.unmount();
+      (globalThis as any).chrome = prevChrome;
+    }
+  });
+
   test("引导气泡展示时 mouseleave 不启动闲置变淡，关闭气泡后才恢复计时", () => {
     storageMap.delete("__wbr_widget_bubble_seen__");
     widget = new RecordingWidget(callbacks);

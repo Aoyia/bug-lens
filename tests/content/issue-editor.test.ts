@@ -1199,3 +1199,83 @@ test("issue-editor: 收敛后的批注引擎精确输出 [0..1] 比例坐标并�
     (globalThis as any).chrome = prevChrome;
   }
 });
+
+test("issue-editor: 保存并结束等待提交成功后再关闭并触发停止", async () => {
+  const { IssueEditor } =
+    await import("../../src/entrypoints/content/collector/issue-editor.ts");
+  const dom = createEditorDomMock();
+  const prevChrome = (globalThis as any).chrome;
+  const prevDoc = (globalThis as any).document;
+  const prevWin = (globalThis as any).window;
+  const prevRaf = (globalThis as any).requestAnimationFrame;
+  (globalThis as any).document = dom.document;
+  (globalThis as any).window = dom.window;
+  (globalThis as any).requestAnimationFrame = (fn: any) => fn();
+
+  const sentMessages: any[] = [];
+  const pendingResponses: Array<(value: any) => void> = [];
+  (globalThis as any).chrome = {
+    runtime: {
+      sendMessage(msg: any) {
+        sentMessages.push(msg);
+        return new Promise((resolve) => pendingResponses.push(resolve));
+      },
+    },
+  };
+
+  const events: string[] = [];
+  let editor!: InstanceType<typeof IssueEditor>;
+  try {
+    editor = new IssueEditor({
+      getSession: () => ({ sessionId: "save-stop-session", nonce: "nonce-1" }),
+      onClose: () => {},
+      onReselect: () => {},
+      onStopAfterCommit: () => {
+        events.push(`stop:open=${editor.isOpen}`);
+      },
+      isMac: true,
+    });
+    editor.open({
+      id: "scene-save-stop",
+      page: { viewport: { width: 1000, height: 800 } },
+      annotation: { point: { xRatio: 0.5, yRatio: 0.5 } } as any,
+    });
+
+    const actualInput = dom.created.find(
+      (el) => "data-issue-actual" in el.attrs
+    );
+    const saveStopBtn = dom.created.find(
+      (el) => "data-issue-save-stop" in el.attrs
+    );
+    assert.ok(actualInput && saveStopBtn);
+    actualInput.value = "点击后没有响应";
+
+    saveStopBtn.listeners.click[0]({});
+    assert.equal(sentMessages[0]?.type, "issue-scene/commit");
+    assert.equal(sentMessages[0].payload.stopAfterCommit, false);
+    assert.equal(editor.isOpen, true);
+    assert.deepEqual(events, []);
+
+    pendingResponses.shift()!({ ok: false, error: "persist failed" });
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(editor.isOpen, true, "提交失败时必须保持编辑器打开");
+    assert.deepEqual(events, [], "提交失败时不得启动停止导出");
+    assert.equal(saveStopBtn.disabled, false);
+
+    saveStopBtn.listeners.click[0]({});
+    assert.equal(sentMessages[1]?.payload.stopAfterCommit, false);
+    pendingResponses.shift()!({ ok: true });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    assert.equal(editor.isOpen, false, "提交成功后必须关闭编辑器");
+    assert.deepEqual(events, ["stop:open=false"]);
+  } finally {
+    editor?.close(false);
+    (globalThis as any).document = prevDoc;
+    (globalThis as any).window = prevWin;
+    (globalThis as any).requestAnimationFrame = prevRaf;
+    (globalThis as any).chrome = prevChrome;
+  }
+});

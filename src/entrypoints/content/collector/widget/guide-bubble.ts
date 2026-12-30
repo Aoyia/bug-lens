@@ -200,6 +200,7 @@ export class WidgetGuideBubbleController {
   }
 
   async checkAndShowInitial(root: HTMLElement): Promise<void> {
+    if (this.ctx.isSaving || this.ctx.isClosing) return;
     try {
       if (typeof chrome !== "undefined" && chrome.storage?.local) {
         if (
@@ -219,6 +220,7 @@ export class WidgetGuideBubbleController {
     } catch {
       return;
     }
+    if (this.ctx.isSaving || this.ctx.isClosing) return;
     this.show(root);
   }
 
@@ -226,6 +228,8 @@ export class WidgetGuideBubbleController {
     if (
       this.bubbleHost ||
       !document.body ||
+      this.ctx.isSaving ||
+      this.ctx.isClosing ||
       (this.ctx.isSuppressed && this.ctx.isMobileMode)
     )
       return;

@@ -22,6 +22,7 @@ import {
   writeEvidenceArchive,
   type ArchiveFile,
 } from "../../export/export-pipeline";
+import { resolveSessionFilenameLabel } from "../../domain/export-filename-label";
 import { buildSessionReportFilename } from "../../shared/export-filename";
 import type { PerfReportData } from "../../shared/dev-profiler";
 import type {
@@ -155,7 +156,11 @@ export async function exportPack(
   }
   const dbQueryDurationMs = performance.now() - tDbStart;
 
-  const filename = buildSessionReportFilename(payload.sessionId);
+  const filename = buildSessionReportFilename(
+    payload.sessionId,
+    undefined,
+    resolveSessionFilenameLabel(snapshot)
+  );
 
   // 2. 静态报告模版加载耗时
   const tTemplateStart = performance.now();

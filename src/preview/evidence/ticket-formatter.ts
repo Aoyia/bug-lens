@@ -4,6 +4,7 @@ import {
   type InteractionRecord,
 } from "../../shared/protocol";
 import { isEn } from "../../shared/i18n.ts";
+import { resolveSessionFilenameLabel } from "../../domain/export-filename-label.ts";
 import { resolveTicketTargetZipName } from "../../shared/export-filename.ts";
 import { escapeHtml } from "../../shared/html-escape.ts";
 import { formatUrlForDisplay } from "../../shared/url-display.ts";
@@ -185,7 +186,9 @@ function buildTicketViewModel(
   const pageUrl = oneLine(session.target?.initialUrl) || unknown;
   const targetZipName = resolveTicketTargetZipName(
     session.id,
-    zipPathOrFilename
+    zipPathOrFilename,
+    undefined,
+    resolveSessionFilenameLabel(snapshot)
   );
 
   let baseActual = "";

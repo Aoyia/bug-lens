@@ -1,6 +1,7 @@
 import { buildExportManifest } from "../export/export-manifest.ts";
 import { createTemporaryArchive } from "../export/archive-destination.ts";
 import { writeEvidenceArchive } from "../export/export-pipeline.ts";
+import { resolveSessionFilenameLabel } from "../domain/export-filename-label.ts";
 import { buildSessionReportFilename } from "../shared/export-filename.ts";
 import { t } from "../shared/i18n.ts";
 import type { ExportArtifact } from "../shared/protocol.ts";
@@ -137,7 +138,11 @@ export class PreviewExportController {
       const snapshot = getSnapshot();
       if (!snapshot || !sessionId) throw new Error(t("loading"));
       const reportAssets = await this.loadAssets();
-      const filename = buildSessionReportFilename(snapshot.session.id);
+      const filename = buildSessionReportFilename(
+        snapshot.session.id,
+        undefined,
+        resolveSessionFilenameLabel(snapshot)
+      );
       temporaryArchive = await createArchive(filename);
       const totalChunks = this.options.getMediaChunkCount();
       await writeArchive({

@@ -302,7 +302,7 @@ fn parse_cli_args(cmd: &str, raw_args: &[String]) -> CliResult<ParsedCliArgs> {
                         || next
                             .strip_prefix("--")
                             .map(|r| r.split('=').next().unwrap_or(r))
-                            .is_some_and(&is_known_flag);
+                            .is_some_and(is_known_flag);
                     if !next_is_known_flag {
                         flags.insert(key, FlagValue::Str(next.clone()));
                         i += 2;

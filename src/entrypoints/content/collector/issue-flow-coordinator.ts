@@ -61,6 +61,7 @@ export function createIssueFlowCoordinator(deps: {
   getIsMac: () => boolean;
   isTopFrame: boolean;
   captureFrameworkTick: (trigger: FrameworkStateTrigger) => void;
+  onStopAfterCommit?: () => void;
   createUi?: (hooks: IssueFlowUiHooks) => IssueFlowUiPorts;
 }): IssueFlowCoordinator {
   const { widget } = deps;
@@ -334,7 +335,12 @@ export function createIssueFlowCoordinator(deps: {
       } finally {
         widget.setSuppressedForSubflow(false);
         widget.setHiddenForCapture?.(false);
-        widget.unmount();
+        if (deps.onStopAfterCommit) {
+          if (deps.getSession()) widget.mount();
+          deps.onStopAfterCommit();
+        } else {
+          widget.unmount();
+        }
       }
     },
     onOverlayCaptureComplete(scene, dataUrl) {

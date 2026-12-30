@@ -1,6 +1,6 @@
 # Chrome Web Store Listing & Submission Guide — Bug Lens
 
-> **Version Alignment**: Manifest `v0.7.53`  
+> **Version Alignment**: Manifest `v0.7.54`  
 > **Target Store**: [Chrome Developer Dashboard](https://chrome.google.com/webstore/devconsole)
 
 ---
@@ -189,7 +189,7 @@ pnpm run typecheck
 pnpm run package
 ```
 
-产物位置：根目录下生成 `dist-zip/bug-lens-v0.7.53.zip`
+产物位置：根目录下生成 `dist-zip/bug-lens-v0.7.54.zip`
 
 ### 步骤 2: 提交至 Chrome Developer Dashboard
 
@@ -207,7 +207,8 @@ pnpm run package
 
 | Version   | Date       | Changes Summary                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Store Status         |
 | :-------- | :--------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------- |
-| `v0.7.53` | 2026-12-30 | Restore automatic circle-gesture highlight collection (`circle_highlight`) with clean highlight-box screenshots and live drag/resize re-annotation, plus three-layer promotion deduplication (`sourceInteractionId`, `supersede`, sequence/export guards) when escalating to an Issue Scene; add configurable idle auto-pause threshold (`30s` / `1m` / `5m` / `Never`) in Popup and Options; sync mobile recording bar stop label (`Stop & Export`), action tooltips, onboarding copy, and live header pause/health badge with desktop.                                    | Ready for Submission |
+| `v0.7.54` | 2026-12-30 | Make IssueEditor Save & Stop reuse the recording widget stop/export workflow on both desktop and mobile H5 so `stopAction` (`preview` / `silentExport`), `autoCopyPrompt`, clipboard copy, saving progress, and toast feedback stay consistent, while guarding the onboarding bubble against flashing during saving/closing; add deterministic human-authored export ZIP filename labels (`customTitle` → first scene `actual` → first scene `expected`, omitted in `strict` mode); fix a Rust clippy lint in `bug-lens-cli`.                                               | Ready for Submission |
+| `v0.7.53` | 2026-12-30 | Restore automatic circle-gesture highlight collection (`circle_highlight`) with clean highlight-box screenshots and live drag/resize re-annotation, plus three-layer promotion deduplication (`sourceInteractionId`, `supersede`, sequence/export guards) when escalating to an Issue Scene; add configurable idle auto-pause threshold (`30s` / `1m` / `5m` / `Never`) in Popup and Options; sync mobile recording bar stop label (`Stop & Export`), action tooltips, onboarding copy, and live header pause/health badge with desktop.                                    | Submitted            |
 | `v0.7.52` | 2026-12-21 | Add quick locate-step action and L shortcut in the screenshot lightbox across Preview and offline HTML reports, jumping directly to grouped interaction cards with tab switching, pulse highlight, smooth scroll, and video seek; prevent synthetic initial pointermove from falsely resuming remote idle pause across tabs; add timeouts to CDP enable/auto-attach (5s) and mobile viewport probe (2s), and restrict rich-text ticket HTML clipboard copy strictly to ticket export mode; stabilize saving progress label timing and harden atomic CLI binary replacement. | Submitted            |
 | `v0.7.51` | 2026-12-17 | Add circle-to-select gesture detection and animated region-target capture overlay during recording; introduce staged saving progress & shimmer indicator on the recording widget; fix multi-tab idle-time drift, page-refresh widget duplication, and paused-interval duration calculation in native Rust CLI; add preview workspace entrance motion, collapsible long URLs in step cards & ticket preview, and shared preview/report theme styles.                                                                                                                         | Submitted            |
 | `v0.7.50` | 2026-12-10 | Add multi-tab video coverage tracking and unified session timeline playback integration across secondary tabs; update bilingual extension listing name & short description for Antigravity and Gemini 4 Neon with manifest short_name; refactor core modules, sync i18n language hot-reload, and guard active theme hover states.                                                                                                                                                                                                                                           | Submitted            |
